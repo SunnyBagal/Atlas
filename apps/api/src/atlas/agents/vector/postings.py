@@ -172,10 +172,11 @@ async def parse(body: Paste, db: DB):
         canonical(s["name"]).lower(): str(s["id"])
         for s in await rows(db, "select id,name from career.skills")
     }
+    regions = (await load_profile(db))["eligibility"]
     if body.csv:
-        jobs, warnings = parse_csv(body.csv, skills)
+        jobs, warnings = parse_csv(body.csv, skills, regions)
     else:
-        job, warnings = parse_text(body.text or "", skills, "Job 1")
+        job, warnings = parse_text(body.text or "", skills, "Job 1", regions)
         jobs = [job]
     return {
         "jobs": jobs,
@@ -413,6 +414,7 @@ async def match_job(id: UUID, db: DB):
             work_mode=item["work_mode"],
             seniority=item["seniority"],
             eligibility_note=item["eligibility_note"],
+            description=item["description"],
             availability=item["availability"],
             checked_at=item["checked_at"],
             closes_on=item["closes_on"],

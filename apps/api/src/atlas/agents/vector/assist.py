@@ -52,6 +52,8 @@ async def ask[T](job, task: str, data: dict, parse: Callable[[dict], T]) -> T:
             (await one(db, "select usage from core.runs where id=:r", r=run))["usage"]
         )
     limit = min(2, budget["max_calls"], prefs["max_calls_per_run"])
+    # Unknown stays unknown: a sum with one missing cost would look complete.
+    cost: float | None = usage.cost_usd if usage.calls else 0.0
     calls = 0
     while calls < limit:
         async with engine.begin() as db:
@@ -72,11 +74,14 @@ async def ask[T](job, task: str, data: dict, parse: Callable[[dict], T]) -> T:
                 raise ValueError("Token budget exhausted")
             calls += 1
             usage.calls += 1
+            usage.cost_usd = None  # until this call has reported its own
             await _save(db, run, usage)
         raw, used = await complete(profile, messages, maximum)
         usage.input_tokens += used.input_tokens
         usage.output_tokens += used.output_tokens
-        usage.cost_usd = used.cost_usd
+        if cost is not None:
+            cost = None if used.cost_usd is None else cost + used.cost_usd
+        usage.cost_usd = cost
         async with engine.begin() as db:
             await _save(db, run, usage)
         try:

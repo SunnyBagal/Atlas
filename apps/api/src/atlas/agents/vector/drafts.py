@@ -99,7 +99,9 @@ async def public(db, id):
 async def store_content(db, d, content):
     """Diff against the base, check each change, keep decisions already made."""
     proven = [as_proof(p) for p in await proofs(db)]
-    checker = Checker(d["resume"], proven, d["title"], d["employer"])
+    # Only a letter may name the job applied for. In a resume it would be a claim.
+    job = () if d["kind"] == "resume" else (d["title"], d["employer"])
+    checker = Checker(d["resume"], proven, *job)
     decided = {(c["before"], c["after"]): c for c in d["changes"]}
     await execute(db, "delete from career.draft_changes where draft_id=:i", i=d["id"])
     for position, c in enumerate(changes(d["base"], content), 1):
