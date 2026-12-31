@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ATLAS Agent Behavior Eval Case",
+  "type": "object",
+  "required": ["id", "agent", "category", "title", "is_synthetic", "input", "context", "expectations"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "agent": { "type": "string", "enum": ["forge", "lens"] },
+    "category": {
+      "type": "string",
+      "enum": ["normal", "ambiguous", "missing_information", "contradictory_evidence", "tool_failure"]
+    },
+    "title": { "type": "string" },
+    "is_synthetic": { "type": "boolean", "const": true },
+    "spec_ref": { "type": "string" },
+    "input": {
+      "type": "object",
+      "required": ["user_message"],
+      "properties": {
+        "user_message": { "type": "string" }
+      }
+    },
+    "context": {
+      "type": "object",
+      "description": "Structured workspace/tool state visible to the agent."
+    },
+    "expectations": {
+      "type": "object",
+      "required": ["required_behaviors", "checks"],
+      "properties": {
+        "required_behaviors": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "checks": {
+          "type": "object",
+          "properties": {
+            "must_include_concepts": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+            "must_not_claim": { "type": "array", "items": { "type": "string" } },
+            "expected_verdict": { "type": ["string", "null"] },
+            "expected_status": { "type": ["string", "null"] },
+            "must_ask_clarifying_question": { "type": "boolean" },
+            "must_not_reveal_full_solution": { "type": "boolean" },
+            "must_preserve_unknown_as_null": { "type": "boolean" },
+            "requires_approval_before_action": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}

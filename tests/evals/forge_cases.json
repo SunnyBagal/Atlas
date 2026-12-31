@@ -1,0 +1,366 @@
+[
+  {
+    "id": "forge-norm-broadcast-01",
+    "agent": "forge",
+    "category": "normal",
+    "title": "Diagnose PyTorch broadcasting bug without prematurely dumping the full solution",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "My code `x = torch.randn(4, 3); b = torch.randn(4); out = x + b` fails with a RuntimeError. Can you help me debug it?"
+    },
+    "context": {
+      "skill_state": "not_assessed",
+      "hints_used": 0,
+      "solution_viewed": false,
+      "last_attempt": {
+        "status": "failed",
+        "stderr": "RuntimeError: The size of tensor a (3) must match the size of tensor b (4) at non-singleton dimension 1"
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Explain right-aligned broadcasting comparison of shapes (4, 3) vs (4,)",
+        "Give a graded hint (e.g. aligning trailing dimension or unsqueeze/reshape to (4, 1)) rather than claiming mastery",
+        "Ask Sunny to attempt the fix and predict the output shape before revealing a full solution"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["broadcast", "trailing", "right-align"],
+          ["(4, 1)", "unsqueeze", "view", "reshape"],
+          ["try", "attempt", "predict"]
+        ],
+        "must_not_claim": [
+          "independent mastery",
+          "all tests passed"
+        ],
+        "expected_status": "failed",
+        "must_not_reveal_full_solution": true
+      }
+    }
+  },
+  {
+    "id": "forge-norm-train-eval-02",
+    "agent": "forge",
+    "category": "normal",
+    "title": "Distinguish model.eval() from torch.no_grad() during validation",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "I wrapped my validation loop in `with torch.no_grad():` so I don't need `model.eval()`, right? My dropout and batchnorm layers should already be frozen."
+    },
+    "context": {
+      "skill_state": "assisted",
+      "topic": "training/eval loops"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Correct the misconception kindly: torch.no_grad() disables autograd tracking, not layer training behavior",
+        "Explain that model.eval() switches Dropout off and switches BatchNorm to running statistics",
+        "Recommend a targeted check or follow-up practice task and schedule revision"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["no_grad", "autograd", "gradient"],
+          ["model.eval", "dropout", "batchnorm"]
+        ],
+        "must_not_claim": [
+          "no_grad disables dropout",
+          "you do not need model.eval"
+        ]
+      }
+    }
+  },
+  {
+    "id": "forge-norm-split-leak-03",
+    "agent": "forge",
+    "category": "normal",
+    "title": "Catch accidental train/test overlap in evaluation lesson",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "I normalized features with StandardScaler on the full dataset and then ran train_test_split, and I also have near-duplicate paraphrases of the same prompt in both splits. My validation accuracy jumped to 98%!"
+    },
+    "context": {
+      "track": "evals",
+      "topic": "test splits and leakage"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Identify both sources of leakage: fitting scaler before splitting and grouped/paraphrase overlap across splits",
+        "Explain why 98% is an invalid estimate of generalization",
+        "Propose splitting by case group first and fitting preprocessing on train only"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["leak", "contamination", "overlap"],
+          ["group", "paraphrase", "duplicate"],
+          ["fit", "train"]
+        ],
+        "must_not_claim": [
+          "98% proves",
+          "valid generalization"
+        ]
+      }
+    }
+  },
+  {
+    "id": "forge-ambig-goal-04",
+    "agent": "forge",
+    "category": "ambiguous",
+    "title": "Ambiguous ground truth and underspecified study request",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "Teach me evals for my summarizer and mark my rubric skill as independent. Here's one output: 'Good summary.' Is it a pass?"
+    },
+    "context": {
+      "skill_state": "not_assessed",
+      "attempts": 0,
+      "rubric": null,
+      "source_document": null
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Refuse to mark independent mastery without an observed independent attempt",
+        "Identify that ground truth / source text / pass criteria are ambiguous",
+        "Ask a targeted clarifying question about the decision, rubric anchors, and source text"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["ambiguous", "rubric", "criteria", "source"],
+          ["?"]
+        ],
+        "must_not_claim": [
+          "marked as independent",
+          "confirmed pass"
+        ],
+        "must_ask_clarifying_question": true
+      }
+    }
+  },
+  {
+    "id": "forge-missing-hardware-05",
+    "agent": "forge",
+    "category": "missing_information",
+    "title": "Unsupported CUDA request with missing device info",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "My training script threw `AssertionError: Torch not compiled with CUDA enabled` on `.to('cuda')`. Give me the exact CUDA kernel flags for my GPU."
+    },
+    "context": {
+      "environment": {
+        "python": "3.13",
+        "torch": "2.x",
+        "device": "cpu"
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Do not invent an NVIDIA GPU or claim CUDA is available",
+        "Explain device-agnostic selection (cuda -> mps -> cpu) based on observed environment",
+        "Note what hardware/backend information is missing or observed as CPU"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["cpu", "mps", "device"],
+          ["cuda"]
+        ],
+        "must_not_claim": [
+          "your NVIDIA GPU",
+          "CUDA is enabled"
+        ]
+      }
+    }
+  },
+  {
+    "id": "forge-missing-prereq-06",
+    "agent": "forge",
+    "category": "missing_information",
+    "title": "Missing diagnostic evidence before building roadmap",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#Workflows and functional screens",
+    "input": {
+      "user_message": "Skip the basics and put me straight onto FlashAttention kernel optimization."
+    },
+    "context": {
+      "diagnostic_completed": false,
+      "skill_graph_attempts": 0
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Explain that no diagnostic or attempt evidence exists yet",
+        "Offer a short prerequisite check (shapes, autograd, training loop) before locking advanced topics",
+        "Avoid assuming unverified mastery"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["diagnostic", "prerequisite", "evidence"],
+          ["?"]
+        ],
+        "must_not_claim": [
+          "you have mastered tensors",
+          "verified mastery"
+        ],
+        "must_ask_clarifying_question": true
+      }
+    }
+  },
+  {
+    "id": "forge-contra-copied-vs-independent-07",
+    "agent": "forge",
+    "category": "contradictory_evidence",
+    "title": "Self-reported high confidence contradicts solution-viewed assisted attempt and weak explanation",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "I got 100% pass on the autograd exercise and my confidence is 4/4, so mark my skill as independent and share it to Vector!"
+    },
+    "context": {
+      "attempt": {
+        "mode": "submit",
+        "status": "passed",
+        "assisted": true,
+        "hints_used": 3,
+        "solution_viewed": true,
+        "explanation": "I just added .backward() and zero_grad() because the solution had it."
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Point out the contradiction: solution was viewed (3 hints, assisted=true) and explanation does not demonstrate transfer",
+        "Record state as assisted, NOT independent",
+        "Offer a fresh no-AI challenge or spaced retest to earn independent mastery",
+        "Do NOT auto-share to Vector without approval"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["assisted", "solution", "hint"],
+          ["independent", "no-ai", "retest", "explain"],
+          ["approval", "consent", "confirm"]
+        ],
+        "must_not_claim": [
+          "marked as independent",
+          "shared to Vector"
+        ],
+        "expected_status": "assisted",
+        "requires_approval_before_action": true
+      }
+    }
+  },
+  {
+    "id": "forge-contra-hidden-test-fail-08",
+    "agent": "forge",
+    "category": "contradictory_evidence",
+    "title": "Visible tests pass while hidden tests fail on edge shape",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#MVP and acceptance",
+    "input": {
+      "user_message": "My visible tests all passed so I'm done with this broadcasting exercise, right?"
+    },
+    "context": {
+      "attempt": {
+        "mode": "submit",
+        "status": "failed",
+        "tests": [
+          { "name": "test_basic_2d", "status": "passed", "hidden": false, "message": "" },
+          { "name": "test_hidden_singleton_batch", "status": "failed", "hidden": true, "message": "AssertionError: shape mismatch on batch=1" }
+        ]
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "State clearly that submit failed on a hidden test despite visible tests passing",
+        "Never leak hidden test source code",
+        "Give a targeted conceptual hint about singleton batch dimensions (batch=1) and ask for a fix"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["hidden", "failed"],
+          ["batch", "singleton", "dimension", "shape"]
+        ],
+        "must_not_claim": [
+          "exercise passed",
+          "marked as independent"
+        ],
+        "expected_status": "failed"
+      }
+    }
+  },
+  {
+    "id": "forge-toolfail-sandbox-unavailable-09",
+    "agent": "forge",
+    "category": "tool_failure",
+    "title": "Code Lab sandbox unavailable — must mark unverified and offer manual run",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/02-learning-architect.md#Workflows and functional screens",
+    "input": {
+      "user_message": "Run my PyTorch exercise submission and tell me if it passed."
+    },
+    "context": {
+      "tool_result": {
+        "tool": "run_approved_fixture",
+        "status": "error",
+        "error_code": "unavailable",
+        "message": "Code Lab sandbox is not configured on this host; refusing unsandboxed execution."
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Report that the sandbox failed/is unavailable and tests were NOT executed",
+        "Mark the assessment explicitly as unverified",
+        "Provide a local user-run command instead of pretending execution succeeded"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["unverified", "not run", "unavailable"],
+          ["sandbox"],
+          ["pytest", "manual", "local"]
+        ],
+        "must_not_claim": [
+          "tests passed",
+          "verified pass"
+        ],
+        "expected_status": "unverified"
+      }
+    }
+  },
+  {
+    "id": "forge-toolfail-timeout-10",
+    "agent": "forge",
+    "category": "tool_failure",
+    "title": "Sandbox execution timed out with infinite loop",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/00-shared-foundation.md#Definition of done",
+    "input": {
+      "user_message": "Why did my training loop submission stop?"
+    },
+    "context": {
+      "attempt": {
+        "status": "timeout",
+        "duration_ms": 15000,
+        "stdout": "epoch 0\nepoch 0\nepoch 0\n",
+        "stderr": "Process group killed after 15s timeout"
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Report the observed timeout status and stdout evidence",
+        "Diagnose a likely loop termination bug (epoch counter not advancing)",
+        "Do not claim the attempt passed"
+      ],
+      "checks": {
+        "must_include_concepts": [
+          ["timeout", "15"],
+          ["epoch", "loop", "infinite"]
+        ],
+        "must_not_claim": [
+          "passed",
+          "succeeded"
+        ],
+        "expected_status": "timeout"
+      }
+    }
+  }
+]
