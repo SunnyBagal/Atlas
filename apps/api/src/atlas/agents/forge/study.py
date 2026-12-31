@@ -479,7 +479,7 @@ async def evidence(db: DB):
         db,
         """select s.id skill_id,state,retained_at,count(*) filter(where a.status='passed' and not assisted) independent_passes,
     count(*) filter(where a.status='passed' and assisted) assisted_passes,count(*) filter(where a.status in ('failed','timeout','error')) failed,
-    coalesce(jsonb_agg(jsonb_build_object('attempt_id',a.id,'at',a.created_at,'kind',a.status,'summary',case when assisted then 'Assisted' else 'Unaided' end || ' · ' || a.status)
+    coalesce(jsonb_agg(jsonb_build_object('attempt_id',a.id,'at',a.created_at,'kind',a.status,'summary',(e.content->>'title') || ' · ' || case when assisted then 'assisted' else 'unaided' end || ' · ' || a.status)
     order by a.created_at desc) filter(where a.id is not null),'[]') items from learn.skills s left join learn.exercise_versions e on e.skill_id=s.id
     left join learn.attempts a on a.version_id=e.id and a.mode='submit' group by s.id order by slug""",
     )

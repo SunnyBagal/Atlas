@@ -113,3 +113,52 @@ async def test_stale_cancel_timeout_sse(client, monkeypatch):
         assert (
             await one(db, "select error from core.runs where id=:id", id=j["run_id"])
         )["error"]["code"] == "timeout"
+
+
+async def test_readable_records(client):
+    """Titles, sentences and grouping the owner reads, not internal ids."""
+    async with engine.begin() as db:
+        a = await artifact(db, "forge", "test", "Broadcast notes", "x", None)
+        b = await artifact(db, "forge", "test", "Second", "y", None)
+        run = await enqueue(db, "lens", "replay", "Golden", {})
+        await claim(db)
+    await client.post(f"runs/{run['id']}/cancel")
+    body = {"to": "vector", "intent": "review", "expected_output": "feedback"}
+    titles = []
+    for ids in ([a], [a, b]):
+        await client.post(
+            "handoffs", json=body | {"artifact_ids": [str(i["id"]) for i in ids]}
+        )
+        titles.append((await client.get("approvals")).json()["items"][0]["title"])
+    assert titles[0] == 'Share "Broadcast notes" with VECTOR'
+    assert titles[1].endswith("and 1 more with VECTOR")
+    said = [i["summary"] for i in (await client.get("activity")).json()["items"]]
+    assert 'LENS replay "Golden" cancelled' in said
+    assert 'FORGE saved "Broadcast notes"' in said
+
+
+async def test_planned_agents_and_unknown_sessions(client):
+    r = await client.post("agents/prism/sessions")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "invalid_state"
+    # A session created before an agent was withdrawn must not run either.
+    async with engine.begin() as db:
+        s = await one(
+            db, "insert into core.sessions(agent) values('prism') returning id"
+        )
+    r = await client.post(f"sessions/{s['id']}/messages", json={"content": "hi"})
+    assert r.status_code == 409
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert (await client.get(f"sessions/{missing}/messages")).status_code == 404
+
+
+async def test_dark_default_keeps_owner_choice(client):
+    from atlas.seed import seed
+
+    assert (await client.get("preferences")).json()["theme"] == "dark"
+    old = """update core.preferences set version=:v,
+    settings=jsonb_set(settings::jsonb,'{theme}','"system"')"""
+    for version, expected in ((1, "dark"), (2, "system")):
+        async with engine.begin() as db:
+            await execute(db, old, v=version)
+            await seed(db)
+        assert (await client.get("preferences")).json()["theme"] == expected

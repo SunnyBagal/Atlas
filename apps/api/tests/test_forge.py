@@ -40,7 +40,9 @@ async def test_forge(client):
     await process(j)
     result = (await client.get("learn/attempts/" + a["id"])).json()
     assert result["status"] == "passed", result
-    assert (await client.get("learn/evidence")).status_code == 200
+    evidence = (await client.get("learn/evidence")).json()["rows"]
+    summaries = [i["summary"] for row in evidence for i in row["items"]]
+    assert summaries == [ex["title"] + " · unaided · passed"]
     review = (await client.get("learn/reviews")).json()["items"][0]
     review_url = "learn/reviews/" + review["id"]
     async with engine.begin() as db:
@@ -48,6 +50,13 @@ async def test_forge(client):
             db,
             "update learn.skills set independent_at=now()-interval '8 days' where state='independent'",
         )
+        await execute(db, "update learn.review_items set due_at=now()")
+    due = [
+        n
+        for n in (await client.get("notifications")).json()["items"]
+        if n["kind"] == "review_due"
+    ]
+    assert len(due) == 1 and due[0]["title"].endswith(("review due", "reviews due"))
     for rating, state in [(3, "retained"), (1, "independent")]:
         await client.post(review_url + "/reveal", json={"answer": "synthetic"})
         assert (

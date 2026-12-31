@@ -100,7 +100,13 @@ async def remember(db: DB, body: MemoryInput):
         f"insert into core.memories({','.join(data)},last_reviewed_at) values({','.join(':' + k for k in data)},now()) returning {MEM}",
         **data,
     )
-    await audit(db, "created", "memory", record["id"], record["status"])
+    await audit(
+        db,
+        "created",
+        "memory",
+        record["id"],
+        f'Memory "{record["subject"]}" saved as {record["status"]}',
+    )
     return record
 
 
@@ -117,7 +123,7 @@ async def revise_memory(id: UUID, body: dict, db: DB):
     except ValidationError:
         raise HTTPException(422, "Invalid memory")
     await execute(db, "delete from core.sources where memory_id=:id", id=id)
-    await audit(db, "updated", "memory", id, "Owner revision")
+    await audit(db, "updated", "memory", id, f'Memory "{data["subject"]}" revised')
     return await one(
         db,
         f"update core.memories set {','.join(k + '=:' + k for k in data)},version=version+1,last_reviewed_at=now() where id=:id returning {MEM}",
@@ -129,7 +135,7 @@ async def revise_memory(id: UUID, body: dict, db: DB):
 @router.delete("/memories/{id}", status_code=204)
 async def delete_memory(id: UUID, db: DB):
     await one(db, "delete from core.memories where id=:id returning id", id=id)
-    await audit(db, "deleted", "memory", id, "Owner deletion")
+    await audit(db, "deleted", "memory", id, "Memory deleted")
 
 
 async def artifact(
@@ -155,7 +161,7 @@ async def artifact(
         d=demo,
         r=run_id,
     )
-    await audit(db, "created", "artifact", r["id"], kind)
+    await audit(db, "created", "artifact", r["id"], f'{agent.upper()} saved "{title}"')
     return r
 
 
@@ -240,7 +246,8 @@ async def transfer(db: DB, body: Transfer, once: Once):
         "artifact_ids": [str(i["id"]) for i in items],
         "hashes": [i["sha256"] for i in items],
     }
-    title = f"Share {len(items)} artifact(s) with {body.to.upper()}"
+    more = f" and {len(items) - 1} more" if len(items) > 1 else ""
+    title = f'Share "{items[0]["title"]}"{more} with {body.to.upper()}'
     a = await one(
         db,
         """insert into core.approvals(agent,action,title,risk,preview,affected,payload_hash,expires_at,run_id)
@@ -271,7 +278,9 @@ async def transfer(db: DB, body: Transfer, once: Once):
             h=h["id"],
             i=i["id"],
         )
-    await audit(db, "proposed", "handoff", h["id"], title)
+    await audit(
+        db, "proposed", "handoff", h["id"], f"Asked to {title[0].lower()}{title[1:]}"
+    )
     return await once.save(
         await one(db, f"select {HAND} from core.handoffs h where id=:id", id=h["id"])
     )
@@ -341,14 +350,17 @@ async def decide(id: UUID, body: Decision, db: DB):
             id=id,
             s="accepted" if approve else "rejected",
         )
-    await audit(db, body.decision, "approval", id, "Owner decision")
-    return await one(
+    decided = await one(
         db,
         f"update core.approvals set status=:s,note=:note where id=:id returning {APP}",
         id=id,
         note=body.note,
         s="approved" if approve else "rejected",
     )
+    await audit(
+        db, body.decision, "approval", id, f"{decided['title']}: {decided['status']}"
+    )
+    return decided
 
 
 @router.get("/activity", response_model=ListPage[Activity])
@@ -376,7 +388,9 @@ async def notifications(db: DB, page: Page):
         db,
         """select id,'approval' kind,title,'/approvals' href,created_at as at from core.approvals where status='pending' and expires_at>now()
     union all select id,'run_failed',title,'/runs',finished_at from core.runs where status='failed'
-    union all select id,'review_due','Practice due','/forge/review',due_at from learn.review_items where due_at<=now() order by at desc""",
+    union all select (array_agg(id order by due_at))[1],'review_due',
+    case count(*) when 1 then '1 review due' else count(*)||' reviews due' end,'/forge/review',max(due_at)
+    from learn.review_items where due_at<=now() having count(*)>0 order by at desc""",
     )
 
 

@@ -46,6 +46,10 @@ async def event(db, id, kind, **data):
     )
 
 
+def sentence(run, status):
+    return f'{run["agent"].upper()} {run["kind"]} "{run["title"]}" {status}'
+
+
 async def enqueue(
     db, agent, kind, title, payload, timeout=120, parent=None, profile=None
 ):
@@ -70,7 +74,7 @@ async def enqueue(
         t=timeout,
     )
     await event(db, run["id"], "status", status="queued")
-    await audit(db, "queued", "run", run["id"], kind)
+    await audit(db, "queued", "run", run["id"], sentence(run, "queued"))
     return run
 
 
@@ -102,7 +106,8 @@ async def finish(db, id, status, result=None, error=None):
             id=id,
             s="cancelled" if status == "cancelled" else "error",
         )
-    await audit(db, status, "run", id, status, "worker")
+    run = await one(db, "select agent,kind,title from core.runs where id=:id", id=id)
+    await audit(db, status, "run", id, sentence(run, status), "worker")
     await event(db, id, "status", status=status)
 
 
