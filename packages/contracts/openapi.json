@@ -27,6 +27,52 @@
         "title": "Action",
         "type": "object"
       },
+      "Activity": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "entity_id": {
+            "format": "uuid",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "entity_kind": {
+            "title": "Entity Kind",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "action",
+          "entity_kind",
+          "entity_id",
+          "summary"
+        ],
+        "title": "Activity",
+        "type": "object"
+      },
       "Agent": {
         "additionalProperties": false,
         "properties": {
@@ -331,6 +377,26 @@
         "title": "Artifact",
         "type": "object"
       },
+      "Assessment": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "roadmap": {
+            "$ref": "#/components/schemas/Roadmap"
+          }
+        },
+        "required": [
+          "results",
+          "roadmap"
+        ],
+        "title": "Assessment",
+        "type": "object"
+      },
       "Attempt": {
         "properties": {
           "assisted": {
@@ -431,8 +497,7 @@
           "tests": {
             "default": [],
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TestResult"
             },
             "title": "Tests",
             "type": "array"
@@ -454,6 +519,77 @@
           "run_id"
         ],
         "title": "Attempt",
+        "type": "object"
+      },
+      "BlindOutput": {
+        "properties": {
+          "output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "title": "BlindOutput",
+        "type": "object"
+      },
+      "BlindReview": {
+        "properties": {
+          "expected_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Text"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "left": {
+            "$ref": "#/components/schemas/BlindOutput"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "right": {
+            "$ref": "#/components/schemas/BlindOutput"
+          }
+        },
+        "required": [
+          "id",
+          "input",
+          "expected_text",
+          "left",
+          "right",
+          "remaining"
+        ],
+        "title": "BlindReview",
         "type": "object"
       },
       "Budget": {
@@ -848,6 +984,38 @@
         "title": "Category",
         "type": "object"
       },
+      "ChatSession": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at"
+        ],
+        "title": "ChatSession",
+        "type": "object"
+      },
       "Comparison": {
         "properties": {
           "adjudicated_counts": {
@@ -1024,6 +1192,34 @@
         "title": "Confirm",
         "type": "object"
       },
+      "Context": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "artifact",
+              "lesson",
+              "attempt",
+              "exercise",
+              "contract",
+              "comparison"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "Context",
+        "type": "object"
+      },
       "Contract": {
         "additionalProperties": false,
         "properties": {
@@ -1042,7 +1238,6 @@
             }
           },
           "critical_case_ids": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -1115,7 +1310,6 @@
             "type": "integer"
           },
           "slices": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -1141,7 +1335,6 @@
             "type": "string"
           },
           "unacceptable_failures": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -1527,6 +1720,72 @@
         "title": "Detail",
         "type": "object"
       },
+      "Diagnostic": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "completed_at",
+          "questions"
+        ],
+        "title": "Diagnostic",
+        "type": "object"
+      },
+      "DiagnosticResult": {
+        "properties": {
+          "correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct"
+          },
+          "explanation_md": {
+            "title": "Explanation Md",
+            "type": "string"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "skill_id": {
+            "format": "uuid",
+            "title": "Skill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "correct",
+          "explanation_md",
+          "question_id",
+          "skill_id"
+        ],
+        "title": "DiagnosticResult",
+        "type": "object"
+      },
       "EvalRun": {
         "properties": {
           "comparison_id": {
@@ -1632,6 +1891,107 @@
         "title": "Evidence",
         "type": "object"
       },
+      "EvidenceItem": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "at",
+          "kind",
+          "summary"
+        ],
+        "title": "EvidenceItem",
+        "type": "object"
+      },
+      "EvidenceMatrix": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "EvidenceMatrix",
+        "type": "object"
+      },
+      "EvidenceRow": {
+        "properties": {
+          "assisted_passes": {
+            "title": "Assisted Passes",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "independent_passes": {
+            "title": "Independent Passes",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "retained_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retained At"
+          },
+          "skill_id": {
+            "format": "uuid",
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "state",
+          "independent_passes",
+          "assisted_passes",
+          "failed",
+          "retained_at",
+          "items"
+        ],
+        "title": "EvidenceRow",
+        "type": "object"
+      },
       "Exercise": {
         "properties": {
           "cycle": {
@@ -1643,8 +2003,7 @@
           },
           "hints_revealed": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/RevealedHint"
             },
             "title": "Hints Revealed",
             "type": "array"
@@ -1697,8 +2056,7 @@
           },
           "tests": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TestSpec"
             },
             "title": "Tests",
             "type": "array"
@@ -1789,6 +2147,31 @@
           "graded_by"
         ],
         "title": "Explanation",
+        "type": "object"
+      },
+      "Feedback": {
+        "properties": {
+          "correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct"
+          },
+          "explanation_md": {
+            "title": "Explanation Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "correct",
+          "explanation_md"
+        ],
+        "title": "Feedback",
         "type": "object"
       },
       "Finding": {
@@ -2018,6 +2401,67 @@
         "title": "Handoff",
         "type": "object"
       },
+      "Health": {
+        "properties": {
+          "db": {
+            "title": "Db",
+            "type": "boolean"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/Isolation"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/Heartbeat"
+          }
+        },
+        "required": [
+          "status",
+          "db",
+          "worker",
+          "sandbox",
+          "version"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "Heartbeat": {
+        "properties": {
+          "alive": {
+            "title": "Alive",
+            "type": "boolean"
+          },
+          "last_heartbeat": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat"
+          }
+        },
+        "required": [
+          "alive",
+          "last_heartbeat"
+        ],
+        "title": "Heartbeat",
+        "type": "object"
+      },
       "Hint": {
         "additionalProperties": false,
         "properties": {
@@ -2031,6 +2475,72 @@
           "level"
         ],
         "title": "Hint",
+        "type": "object"
+      },
+      "Home": {
+        "properties": {
+          "approvals_pending": {
+            "title": "Approvals Pending",
+            "type": "integer"
+          },
+          "next_actions": {
+            "items": {
+              "$ref": "#/components/schemas/NextAction"
+            },
+            "title": "Next Actions",
+            "type": "array"
+          },
+          "recent_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Recent Artifacts",
+            "type": "array"
+          },
+          "recent_runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "title": "Recent Runs",
+            "type": "array"
+          },
+          "usage_today": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "next_actions",
+          "approvals_pending",
+          "recent_artifacts",
+          "recent_runs",
+          "usage_today"
+        ],
+        "title": "Home",
+        "type": "object"
+      },
+      "Isolation": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "reason"
+        ],
+        "title": "Isolation",
         "type": "object"
       },
       "Item": {
@@ -2116,8 +2626,7 @@
           },
           "sections": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/LessonSection"
             },
             "title": "Sections",
             "type": "array"
@@ -2148,6 +2657,97 @@
           "exercise_ids"
         ],
         "title": "Lesson",
+        "type": "object"
+      },
+      "LessonSection": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "intuition",
+              "concept",
+              "example",
+              "prediction",
+              "practice",
+              "recap"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Option"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body_md",
+          "code",
+          "options"
+        ],
+        "title": "LessonSection",
+        "type": "object"
+      },
+      "ListPage_Activity_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[Activity]",
         "type": "object"
       },
       "ListPage_Agent_": {
@@ -2310,6 +2910,33 @@
           "items"
         ],
         "title": "ListPage[Case]",
+        "type": "object"
+      },
+      "ListPage_ChatSession_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatSession"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[ChatSession]",
         "type": "object"
       },
       "ListPage_Comparison_": {
@@ -2501,6 +3128,60 @@
         "title": "ListPage[Memory]",
         "type": "object"
       },
+      "ListPage_Message_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[Message]",
+        "type": "object"
+      },
+      "ListPage_Notification_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[Notification]",
+        "type": "object"
+      },
       "ListPage_Profile_": {
         "properties": {
           "items": {
@@ -2607,6 +3288,33 @@
           "items"
         ],
         "title": "ListPage[Run]",
+        "type": "object"
+      },
+      "ListPage_SearchHit_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[SearchHit]",
         "type": "object"
       },
       "Manual": {
@@ -2902,6 +3610,143 @@
         "title": "MemoryInput",
         "type": "object"
       },
+      "Message": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "run_id",
+          "created_at"
+        ],
+        "title": "Message",
+        "type": "object"
+      },
+      "NextAction": {
+        "properties": {
+          "agent": {
+            "enum": [
+              "helm",
+              "forge",
+              "prism",
+              "vector",
+              "signal",
+              "foundry",
+              "radar",
+              "lens",
+              "loom"
+            ],
+            "title": "Agent",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "title",
+          "detail",
+          "href"
+        ],
+        "title": "NextAction",
+        "type": "object"
+      },
+      "Notification": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approval",
+              "run_failed",
+              "review_due"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "href",
+          "at"
+        ],
+        "title": "Notification",
+        "type": "object"
+      },
+      "Option": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
       "Override": {
         "additionalProperties": false,
         "properties": {
@@ -3074,6 +3919,23 @@
         "title": "Profile",
         "type": "object"
       },
+      "Progress": {
+        "properties": {
+          "completed_sections": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Completed Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "completed_sections"
+        ],
+        "title": "Progress",
+        "type": "object"
+      },
       "Provider": {
         "properties": {
           "configured": {
@@ -3147,6 +4009,68 @@
         "title": "Provider",
         "type": "object"
       },
+      "Question": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "choice",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Option"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "prompt_md": {
+            "title": "Prompt Md",
+            "type": "string"
+          },
+          "skill_id": {
+            "format": "uuid",
+            "title": "Skill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "skill_id",
+          "kind",
+          "prompt_md",
+          "options"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
+      "Reference": {
+        "properties": {
+          "reference_md": {
+            "title": "Reference Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_md"
+        ],
+        "title": "Reference",
+        "type": "object"
+      },
       "Replay": {
         "additionalProperties": false,
         "properties": {
@@ -3172,11 +4096,6 @@
             "type": "string"
           },
           "splits": {
-            "default": [
-              "dev",
-              "calibration",
-              "unassigned"
-            ],
             "items": {
               "enum": [
                 "dev",
@@ -3213,6 +4132,44 @@
           "answer"
         ],
         "title": "Reveal",
+        "type": "object"
+      },
+      "Revealed": {
+        "properties": {
+          "revealed": {
+            "additionalProperties": {
+              "enum": [
+                "a",
+                "b"
+              ],
+              "type": "string"
+            },
+            "title": "Revealed",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revealed"
+        ],
+        "title": "Revealed",
+        "type": "object"
+      },
+      "RevealedHint": {
+        "properties": {
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "body_md"
+        ],
+        "title": "RevealedHint",
         "type": "object"
       },
       "Review": {
@@ -3589,6 +4546,87 @@
         "title": "Save",
         "type": "object"
       },
+      "Schedule": {
+        "properties": {
+          "interval_days": {
+            "title": "Interval Days",
+            "type": "integer"
+          },
+          "next_due_at": {
+            "format": "date-time",
+            "title": "Next Due At",
+            "type": "string"
+          },
+          "skill_state": {
+            "title": "Skill State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "next_due_at",
+          "interval_days",
+          "skill_state"
+        ],
+        "title": "Schedule",
+        "type": "object"
+      },
+      "SearchHit": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "helm",
+                  "forge",
+                  "prism",
+                  "vector",
+                  "signal",
+                  "foundry",
+                  "radar",
+                  "lens",
+                  "loom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "snippet",
+          "agent",
+          "href"
+        ],
+        "title": "SearchHit",
+        "type": "object"
+      },
       "Section": {
         "additionalProperties": false,
         "properties": {
@@ -3602,6 +4640,43 @@
           "section_id"
         ],
         "title": "Section",
+        "type": "object"
+      },
+      "Send": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 24000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Context"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "Send",
         "type": "object"
       },
       "Session": {
@@ -3749,6 +4824,31 @@
         "title": "Skill",
         "type": "object"
       },
+      "Solution": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "explanation_md": {
+            "title": "Explanation Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "explanation_md"
+        ],
+        "title": "Solution",
+        "type": "object"
+      },
       "Spec": {
         "additionalProperties": false,
         "properties": {
@@ -3767,7 +4867,6 @@
             }
           },
           "critical_case_ids": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -3814,7 +4913,6 @@
             "type": "string"
           },
           "slices": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -3832,7 +4930,6 @@
             "type": "string"
           },
           "unacceptable_failures": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -3902,6 +4999,82 @@
           "no_ai"
         ],
         "title": "Submission",
+        "type": "object"
+      },
+      "TestResult": {
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "error",
+              "not_run"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "message",
+          "hidden",
+          "duration_ms"
+        ],
+        "title": "TestResult",
+        "type": "object"
+      },
+      "TestSpec": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "hidden"
+        ],
+        "title": "TestSpec",
         "type": "object"
       },
       "Toggle": {
@@ -4020,6 +5193,22 @@
         "title": "Transfer",
         "type": "object"
       },
+      "Turn": {
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/Message"
+          },
+          "run": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "required": [
+          "message",
+          "run"
+        ],
+        "title": "Turn",
+        "type": "object"
+      },
       "UpdatePrefs": {
         "additionalProperties": false,
         "properties": {
@@ -4129,6 +5318,62 @@
           }
         },
         "title": "Usage",
+        "type": "object"
+      },
+      "UsageDay": {
+        "properties": {
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "UsageDay",
+        "type": "object"
+      },
+      "UsageHistory": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "title": "Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "UsageHistory",
         "type": "object"
       },
       "Validation": {
@@ -4494,7 +5739,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_Activity_"
+                }
               }
             },
             "description": "Successful Response"
@@ -4603,6 +5850,105 @@
           }
         },
         "summary": "Agent"
+      }
+    },
+    "/api/agents/{slug}/sessions": {
+      "get": {
+        "operationId": "sessions_api_agents__slug__sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Cursor",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_ChatSession_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sessions"
+      },
+      "post": {
+        "operationId": "new_session_api_agents__slug__sessions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Session"
       }
     },
     "/api/approvals": {
@@ -4867,9 +6213,8 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/json": {},
+              "text/markdown": {}
             },
             "description": "Successful Response"
           },
@@ -5886,7 +7231,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BlindReview"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Blind Api Eval Reviews Next Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -5934,7 +7289,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Revealed"
+                }
               }
             },
             "description": "Successful Response"
@@ -6330,7 +7687,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
               }
             },
             "description": "Successful Response"
@@ -6346,7 +7705,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Home"
+                }
               }
             },
             "description": "Successful Response"
@@ -6774,7 +8135,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Diagnostic"
+                }
               }
             },
             "description": "Successful Response"
@@ -6798,7 +8161,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Assessment"
+                }
               }
             },
             "description": "Successful Response"
@@ -6824,7 +8189,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceMatrix"
+                }
               }
             },
             "description": "Successful Response"
@@ -6902,7 +8269,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RevealedHint"
+                }
               }
             },
             "description": "Successful Response"
@@ -6990,7 +8359,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Solution"
+                }
               }
             },
             "description": "Successful Response"
@@ -7131,7 +8502,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Feedback"
+                }
               }
             },
             "description": "Successful Response"
@@ -7179,7 +8552,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Progress"
+                }
               }
             },
             "description": "Successful Response"
@@ -7291,7 +8666,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
               }
             },
             "description": "Successful Response"
@@ -7339,7 +8716,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
               }
             },
             "description": "Successful Response"
@@ -7525,9 +8904,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/x-ndjson": {}
             },
             "description": "Successful Response"
           }
@@ -7752,7 +9129,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_Notification_"
+                }
               }
             },
             "description": "Successful Response"
@@ -8121,8 +9500,10 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -8222,7 +9603,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_SearchHit_"
+                }
               }
             },
             "description": "Successful Response"
@@ -8304,6 +9687,135 @@
         "summary": "Login"
       }
     },
+    "/api/sessions/{id}/messages": {
+      "get": {
+        "operationId": "messages_api_sessions__id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Cursor",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_Message_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Messages"
+      },
+      "post": {
+        "operationId": "send_api_sessions__id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Send"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Turn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send"
+      }
+    },
     "/api/usage": {
       "get": {
         "operationId": "usage_api_usage_get",
@@ -8325,7 +9837,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UsageHistory"
+                }
               }
             },
             "description": "Successful Response"
