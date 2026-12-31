@@ -13,3 +13,5 @@
 - 2026-12-31: **Phase 2 closed.** T-105: 9/9 e2e twice on one database, 6/6 UI checks, 0 P0/P1; four P2 follow-ups assigned to atlas-ui. T-201 rules reviewed early: 2 P1, 1 P2 sent back. T-205 started (independent phase 3 checks).
 - The `atlas` development database already recorded migrations 003 and 004 while they were empty stubs, so it will not get their tables. Before phase 3 goes live: stop the dev stack, RENAME it (keep everything) and create a fresh one.
 - 2026-12-31: T-201 VECTOR backend accepted: 184 tests, lint and types rerun by the orchestrator; sharing, chat and model input read for privacy. AGY starts part 3 of T-205 on VECTOR. T-202 in its final checks.
+- 2026-12-31: T-202 HELM backend accepted: 400 tests (split over two databases), 51 regression tests, lint and types rerun by the orchestrator; privacy boundary read. Its listed choices are accepted.
+- The old development database is kept as `atlas_before_phase3`. A fresh `atlas` at revision 004 is live on port 8000 (API and worker started by the orchestrator; PIDs in its scratchpad). UI workers may now switch to it. Test data goes to separate databases only.
