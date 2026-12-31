@@ -23,3 +23,11 @@ Verified good: file, home, SSH, network, fork, spawn, /tmp, memory and infinite-
 # Round 3 (contract v1.2, from atlas-ui)
 **H1 (P2)** Implement the v1.2 section of API_CONTRACTS.md: share approval title, evidence summary, activity summary, grouped review notification, cleaned stderr (it currently returns absolute local paths), and typed models for health, home, activity, notifications, search, usage, diagnostic, evidence, hints, solution, predictions, reveal, grade and eval/reviews. Re-export openapi.json.
 **G3 verified** by the orchestrator: 11 forging and inspection attempts fail, the real solution passes.
+**G1 verified** with a blocking comparison and with no comparison attached.
+**G2b (P1)** Selection rules are correct, but an unreachable or slow Ollama during seed rewrites every version-1 profile to `mock`. Reproduced: seed normally (4 local models chosen), then seed with Ollama unreachable, and all six become `mock`. It also happened by itself on a fresh database while the Mac was loaded.
+- "Could not check" is not "nothing installed": if `/api/tags` or any `/api/show` fails, never downgrade an existing profile.
+- On a fresh database with Ollama unreachable, store the profile as unconfigured (`mock`) with a flag, re-check on later starts and from Settings, and show it: `/health` gets `models:{status:"ok"|"unconfigured"|"unreachable", detail}`. Chat on such a profile says that no model is connected, not only "Mock response".
+- Use a longer timeout and one retry. Tests: unreachable, slow, partial `/api/show` failure, recovery on next start.
+**G1 verified with a real model** (llama3.2:3b): model text that did not confirm the gate was discarded.
+**H2 (P2)** If the submission lacks the expected function, each visible test shows only its own name as the error (a `KeyError` from the harness). Show the cause once: `Your code must define evaluate_regression (cannot import name ...)`. Hidden tests keep name and status only.
+**H3 (P2)** `Preferences.theme` defaults to `system`; the owner asked for near-black. Default to `dark`; `light` and `system` stay as options. Update untouched preference rows (version 1).
