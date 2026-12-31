@@ -6,7 +6,7 @@ import { useSubject } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
 import type { Contract } from '@/api/types';
 import { cost, date, plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
+import { Button, Empty, Field, InlineError, Changed, Loaded, Overlay, SaveError, toast, toastError } from '@/ui/kit';
 import './shared';
 
 const blank: Partial<Contract> = { name: '', decision: '', target_users: '', task_boundary: '', unit_of_analysis: '', primary_metric: 'pass_rate', slices: [], unacceptable_failures: [], max_regressions: 0, critical_case_ids: [], min_matched: 20, acceptable_drop_pp: 0, budget: { max_calls: 0, max_cost_usd: 0 }, decision_rule: '' };
@@ -21,7 +21,7 @@ export default function Contracts() {
       <div className="split">
         <div><div className="pick-head"><h2>Contracts</h2><Button small onClick={() => void navigate('/lens/contracts/new')}><Plus />New</Button></div>
           {sorted.map((c) => <button type="button" key={c.id} className="pick" aria-current={c.id === current?.id} onClick={() => void navigate(`/lens/contracts/${c.id}`)}><span>{c.name}</span><span className="muted">Revision {c.revision}, {c.status}</span></button>)}</div>
-        {id === 'new' ? <Draft key="new" contract={null} /> : current ? (current.status === 'locked' ? <Locked key={current.id} contract={current} /> : <Draft key={`${current.id}-${current.version}`} contract={current} />)
+        {id === 'new' ? <Page key="new" contract={null} /> : current ? <Page key={current.id} contract={current} />
           : <Empty title="No contract yet" action={<Button variant="primary" onClick={() => void navigate('/lens/contracts/new')}>Write the first one</Button>}>A contract says what you are deciding and which result would stop you, before you see any numbers.</Empty>}
       </div>
     );
@@ -44,30 +44,41 @@ function Locked({ contract: c }: { contract: Contract }) {
   );
 }
 const toLines = (text: string) => text.split('\n').map((x) => x.trim()).filter(Boolean);
-function Draft({ contract }: { contract: Contract | null }) {
+const fill = (c: Contract) => ({ ...c, slicesText: c.slices.join('\n'), failuresText: c.unacceptable_failures.join('\n'), criticalText: c.critical_case_ids.join('\n') });
+/** Unsaved text stays open even when the contract was changed or locked in another tab. */
+function Page({ contract }: { contract: Contract | null }) {
+  const [dirty, setDirty] = useState(!contract);
+  return contract?.status === 'locked' && !dirty ? <Locked contract={contract} /> : <Draft contract={contract} dirty={dirty} setDirty={setDirty} />;
+}
+function Draft({ contract, dirty, setDirty }: { contract: Contract | null; dirty: boolean; setDirty: (dirty: boolean) => void }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const start = contract ?? (blank as Contract);
-  const [form, setForm] = useState({ ...start, slicesText: start.slices.join('\n'), failuresText: start.unacceptable_failures.join('\n'), criticalText: start.critical_case_ids.join('\n') });
+  const [base, setBase] = useState(contract);
+  const [form, setForm] = useState(() => fill(contract ?? (blank as Contract)));
+  const newer = contract !== null && base !== null && contract.version > base.version;
+  if (newer && !dirty) { setBase(contract); setForm(fill(contract)); }
   const [locking, setLocking] = useState(false);
-  const [dirty, setDirty] = useState(!contract);
   const change = (patch: Partial<typeof form>) => { setForm({ ...form, ...patch }); setDirty(true); };
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (form: ReturnType<typeof fill>) => {
       const { name, decision, target_users, task_boundary, unit_of_analysis, primary_metric, max_regressions, min_matched, acceptable_drop_pp, budget, decision_rule } = form;
       const body = { name, decision, target_users, task_boundary, unit_of_analysis, primary_metric, max_regressions, min_matched, acceptable_drop_pp, budget, decision_rule, slices: toLines(form.slicesText), unacceptable_failures: toLines(form.failuresText), critical_case_ids: toLines(form.criticalText) };
-      return contract ? api.saveContract(contract.id, { ...body, version: contract.version }) : api.createContract(body);
+      return contract ? api.saveContract(contract.id, { ...body, version: base!.version }) : api.createContract(body);
     },
-    onSuccess: async (saved) => { toast('Draft saved'); await client.invalidateQueries({ queryKey: ['eval', 'contracts'] }); void navigate(`/lens/contracts/${saved.id}`); },
+    onSuccess: async (saved, sent) => { toast('Draft saved'); setBase(saved); if (sent === form) setDirty(false); await client.invalidateQueries({ queryKey: ['eval', 'contracts'] }); void navigate(`/lens/contracts/${saved.id}`); },
+    onError: () => client.invalidateQueries({ queryKey: ['eval', 'contracts'] }),
   });
   const lock = useMutation({ mutationFn: () => api.lockContract(contract!.id), onSuccess: () => { setLocking(false); toast('Contract locked'); void client.invalidateQueries({ queryKey: ['eval', 'contracts'] }); } });
   const text = (key: 'name' | 'decision' | 'target_users' | 'task_boundary' | 'unit_of_analysis' | 'decision_rule', label: string, hint?: string, rows?: number) => <Field label={label} hint={hint}>{rows ? <textarea className="input" rows={rows} value={form[key]} onChange={(e) => change({ [key]: e.target.value })} /> : <input className="input" value={form[key]} onChange={(e) => change({ [key]: e.target.value })} />}</Field>;
   const missing = !form.name.trim() || !form.decision.trim();
+  const locked = contract?.status === 'locked';
+  const why = locked ? 'It was locked somewhere else' : missing ? 'Fill in the name and the decision' : dirty ? save.isPending && 'Saving' : 'No unsaved changes';
+  const reload = async () => { await client.invalidateQueries({ queryKey: ['eval', 'contracts'] }); save.reset(); setDirty(false); };
   return (
-    <form className="page contract" onSubmit={(e) => { e.preventDefault(); if (!missing) save.mutate(); }}>
+    <form className="page contract" onSubmit={(e) => { e.preventDefault(); if (!why) save.mutate(form); }}>
       <div className="page-head"><div><h1>{contract ? contract.name : 'New contract'}</h1><p>{contract ? `Revision ${contract.revision}, draft. ` : ''}Write it before you look at results, then lock it.</p></div>
-        <div className="row"><Button type="submit" variant={dirty ? 'primary' : 'default'} why={missing ? 'Fill in the name and the decision' : dirty ? save.isPending && 'Saving' : 'No unsaved changes'}>Save draft</Button><Button variant={dirty ? 'default' : 'primary'} onClick={() => setLocking(true)} why={contract ? (dirty ? 'Save the draft first' : !contract.decision_rule && 'Write the decision rule first') : 'Save the draft first'}>Lock</Button></div></div>
-      <InlineError error={save.error} />
+        <div className="row"><Button type="submit" variant={dirty ? 'primary' : 'default'} why={why}>Save draft</Button><Button variant={dirty ? 'default' : 'primary'} onClick={() => setLocking(true)} why={contract ? (dirty ? 'Save the draft first' : !contract.decision_rule && 'Write the decision rule first') : 'Save the draft first'}>Lock</Button></div></div>
+      {(newer || locked) && dirty ? <Changed locked={locked} reload={() => void reload()} /> : <SaveError error={save.error} reload={() => void reload()} />}
       <section className="stack"><h2>Decision</h2>{text('name', 'Name')}{text('decision', 'What are you deciding?', 'A practical question with a yes or no answer', 2)}</section>
       <section className="stack"><h2>Rule</h2>
         <div className="form-row"><Field label="Lost cases allowed" hint="Empty means no limit"><input className="input" type="number" min={0} value={form.max_regressions ?? ''} onChange={(e) => change({ max_regressions: e.target.value === '' ? null : Number(e.target.value) })} /></Field><Field label="Matched cases needed" hint="Fewer is inconclusive"><input className="input" type="number" min={1} required value={form.min_matched} onChange={(e) => change({ min_matched: Number(e.target.value) })} /></Field><Field label="Accepted drop, points" hint="Paired pass rate"><input className="input" type="number" min={0} step="0.1" required value={form.acceptable_drop_pp} onChange={(e) => change({ acceptable_drop_pp: Number(e.target.value) })} /></Field></div>
