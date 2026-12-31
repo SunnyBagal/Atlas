@@ -94,13 +94,24 @@ test.describe("Cancellation & Approval gates", () => {
       await expect(reloadedPick).toBeVisible();
       await expect(reloadedPick).toContainText("Approved");
 
+      const artifactsApi = await apiGet<{
+        items: Array<{ id: string; title: string }>;
+      }>(page, "/api/artifacts?agent=forge");
+      expect(artifactsApi.status).toBe(200);
+      const savedArtifact = artifactsApi.data.items.find((a) => a.title === workTitle);
+      expect(savedArtifact, `Artifact "${workTitle}" must exist in GET /api/artifacts?agent=forge`).toBeTruthy();
+
       const approvedApi = await apiGet<{
-        items: Array<{ title: string; status: string }>;
+        items: Array<{ title: string; status: string; affected?: string[] }>;
       }>(page, "/api/approvals?status=approved");
       expect(approvedApi.status).toBe(200);
       expect(
-        approvedApi.data.items.some((a) => a.title.includes(workTitle) && a.status === "approved"),
-        "Approved handoff must persist in GET /api/approvals?status=approved",
+        approvedApi.data.items.some(
+          (a) =>
+            a.status === "approved" &&
+            (a.affected?.includes(savedArtifact!.id) || a.title.includes(workTitle)),
+        ),
+        "Approved handoff for the created artifact must persist in GET /api/approvals?status=approved",
       ).toBe(true);
     }
   });

@@ -75,12 +75,24 @@ test.describe("LENS evaluation vertical slice", () => {
     await page.getByLabel("Dataset").selectOption({ label: `${dsName}, version 1` });
     await page.getByRole("group", { name: "A, the baseline" }).getByLabel("Name").fill("baseline-a");
     await page.getByRole("group", { name: "B, the candidate" }).getByLabel("Name").fill("candidate-b");
+
+    // Capture any pre-existing top run link so we never open an older completed comparison
+    const newestRunRow = page.locator("section.runs-list li.run-row").first();
+    const prevTopLink = newestRunRow.getByRole("link", { name: "Open comparison" });
+    const prevTopHref = (await prevTopLink.isVisible())
+      ? await prevTopLink.getAttribute("href")
+      : null;
+
     await page.getByRole("button", { name: "Start run" }).click();
 
-    // Open the completed comparison from the newest run row (index 0 in Runs list)
-    const newestRunRow = page.locator("section.runs-list li.run-row").first();
+    // Wait for the newly created run to finish and expose its own comparison link
     const openComparisonLink = newestRunRow.getByRole("link", { name: "Open comparison" });
     await expect(openComparisonLink).toBeVisible({ timeout: 25_000 });
+    if (prevTopHref) {
+      await expect(openComparisonLink).not.toHaveAttribute("href", prevTopHref, {
+        timeout: 25_000,
+      });
+    }
     await openComparisonLink.click();
 
     // 4. Verify exact golden counts, Blocked gate, and strict regression filtering (c1 shown, c2-c5 hidden)

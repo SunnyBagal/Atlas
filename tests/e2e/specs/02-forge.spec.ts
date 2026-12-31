@@ -16,11 +16,18 @@ test.describe("FORGE learning vertical slice", () => {
     await expect(openLabLink).toBeVisible();
     await openLabLink.click();
 
-    // 2. Code Lab: submit a deliberately failing attempt through the UI
+    // 2. Code Lab: if a previous run left this exercise in an assisted cycle, start a fresh cycle via UI
     await expect(page.getByRole("heading", { name: /^Code Lab:/, level: 1 })).toBeVisible();
     const editor = page.getByRole("textbox", { name: /^Code for / });
     await expect(editor).toBeVisible();
 
+    const newCycleBtn = page.getByRole("button", { name: "Start a new cycle" });
+    if (await newCycleBtn.isVisible()) {
+      await newCycleBtn.click();
+      await expect(newCycleBtn).toBeHidden();
+    }
+
+    // Submit a deliberately failing attempt through the UI
     await replaceCodeMirror(
       page,
       editor,
@@ -35,11 +42,11 @@ test.describe("FORGE learning vertical slice", () => {
       }),
     ).toBeVisible({ timeout: 25_000 });
 
-    // 3. Reveal a graded hint through the UI
-    const hintBtn = page.getByRole("button", { name: /^Show hint \d+ of \d+$/ });
+    // 3. Reveal hint 1 through the UI
+    const hintBtn = page.getByRole("button", { name: /^Show hint 1 of \d+$/ });
     await expect(hintBtn).toBeVisible();
     await hintBtn.click();
-    await expect(page.locator("details[open] > summary", { hasText: /^Hint \d+ of \d+$/ })).toBeVisible();
+    await expect(page.locator("details[open] > summary", { hasText: /^Hint 1 of \d+$/ })).toBeVisible();
 
     // 4. Reveal the solution through the UI confirmation modal, copy its code, and Submit
     await page.getByRole("button", { name: "Reveal the solution" }).click();
