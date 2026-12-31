@@ -145,3 +145,15 @@ FORGE learning artifact -> share to `vector` (approval) -> `/career/inbox` -> ev
 - Pause returns Project plus `affected_commitments:Commitment[]` and `affected_tasks:TaskSummary[]` (open tasks with a due date).
 - Review facts: `commitments_total` = tasks due in that week, not counting dropped ones; `commitments_met` = those completed on or before their due date, in the owner's time zone.
 - Unchanged from v2.1: `TaskSummary` with `finish_condition` and `is_demo`, `overridden` on day availability, times in commitment `conflicts`, `project_id` on Commitment.
+
+# v2.1 amendments: VECTOR (from T-203; these win over v2)
+- **Recommendation order corrected.** 1) any hard `fail` -> `skip`; 2) `fit` null or `confidence < 60` -> `investigate`; 3) `fit >= 70` -> `apply`; 4) `fit >= 45` -> `stretch` with one `closing_step`; 5) else `skip`. Then, if any hard check is `unknown`, `apply` becomes `investigate`; `stretch` and `skip` stay. (v2 would have called a good fit with little known data a stretch.)
+- `fit = round(100 * sum(weight*score) / sum(known weights))`, null when no component is known; `confidence` = sum of known weights.
+- `POST /career/applications/{id}/drafts` -> 202 `{draft, run}`; `POST /career/interviews` -> 202 `{interview, run}`; `POST /career/interviews/{id}/answers` -> 202 `{interview, run}`. `run` is null when no model work is needed (built-in questions).
+- New `GET /career/interviews`, `GET /career/interviews/{id}`. `Interview` gains `created_at, job_id|null, skill_id|null`; `status:"generating"|"ready"|"failed"`.
+- `DraftSummary {id, kind, status, created_at}`; `MatchSummary {id, fit|null, confidence, recommendation, stale}`.
+- `GET /career/matches/compare?a=&b=` takes match ids and returns `{a:Match, b:Match}`.
+- `PATCH /career/jobs/{id}` accepts the complete `requirements` list including `skill_id`; items keep their `id` when sent, new ones have none, missing ones are removed.
+- Final states are `rejected` and `withdrawn`; `offer` can still move.
+- `POST /career/jobs`: exact duplicate = 409 `duplicate`, similar without `allow_similar` = 409 `similar`, both with `details:{id}`.
+- Accepting an unsupported change without `confirm_claim:true` = 422 `claim_not_confirmed`.
