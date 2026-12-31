@@ -32,6 +32,7 @@ Return a dict with exactly these keys:
 Rules:
 
 - A record for an excluded case is ignored, apart from the validity checks below.
-- Only a valid case can pass, whatever `passed` says.
+- Only a valid case can pass, whatever `passed` says. A valid case whose `passed` is `null` counts as
+  valid and not as a pass.
 - Raise `ValueError` if a record has an id that is not in `cases`, if two records share an id, or
   if a status is not one of the three.

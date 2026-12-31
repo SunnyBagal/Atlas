@@ -12,10 +12,9 @@ hints:
     Loop over the cases, not over the records. A loop over records can never notice a case that
     has no record, and it will happily count records for excluded cases.
   - |
-    Index the records by id first, and reject unknown and repeated ids while you do it. Then
-    walk through the eligible cases, look each one up, and add to one counter. Count a pass only
-    in the branch where the output was valid. Compute both rates at the end, handling a zero
-    denominator for each separately.
+    Work in two passes: check and index the records, then go through the eligible cases. Two
+    traps remain: a record that claims a pass without a valid output, and the two denominators,
+    which can be zero independently of each other.
 tests:
   - {name: test_mixed_outcomes, description: "A small run with one case of every kind", hidden: false}
   - {name: test_all_valid, description: "Without failures the two rates are equal", hidden: false}
@@ -24,7 +23,8 @@ tests:
   - {name: test_nothing_valid, description: "Zero passes out of some eligible cases is 0.0, while the conditional rate is None", hidden: true}
   - {name: test_timeout_marked_passed, description: "A timeout or error never counts as a pass", hidden: true}
   - {name: test_excluded_records_are_ignored, description: "Records of excluded cases change nothing except the excluded count", hidden: true}
-  - {name: test_bad_records_raise, description: "Unknown ids, repeated ids and unknown statuses raise ValueError", hidden: true}
+  - {name: test_bad_records_raise, description: "Unknown ids, repeated ids and unknown statuses raise ValueError, also for excluded cases", hidden: true}
+  - {name: test_valid_without_grade, description: "A valid case with passed = null counts as valid and not as a pass", hidden: true}
 solution_md: |
   The key decision is to iterate over **cases**. The dataset defines the denominator, and the
   records only say what happened. A loop over records gives a denominator that depends on which

@@ -60,3 +60,11 @@ def test_bad_records_raise() -> None:
     assert _raises(_cases(1), [{**ok, "id": "nope"}]), "a record for an unknown case should raise"
     assert _raises(_cases(1), [ok, {**ok, "passed": False}]), "two records for one case should raise"
     assert _raises(_cases(1), [{**ok, "status": "done"}]), "an unknown status should raise"
+    excluded = _cases(1, excluded=(0,))
+    assert _raises(excluded, [ok, ok]), "two records for one case should raise, also if the case is excluded"
+    assert _raises(excluded, [{**ok, "status": "done"}]), "an unknown status should raise, also if the case is excluded"
+
+
+def test_valid_without_grade() -> None:
+    r = outcome_report(_cases(2), [{"id": "0", "status": "ok", "passed": None}])
+    assert (r["valid"], r["passes"]) == (1, 0), "an ok record with passed = None is valid and not a pass"
