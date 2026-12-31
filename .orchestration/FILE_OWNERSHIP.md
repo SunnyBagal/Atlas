@@ -1,0 +1,11 @@
+# File ownership (only the owner edits; ask the orchestrator t1b3 for changes elsewhere)
+| Path | Owner |
+|---|---|
+| `Atlas_build/` | nobody, read-only |
+| `.orchestration/*` (except `out/`), root files, `packages/contracts/`, `README.md`, `docs/adr/`, git commits | orchestrator |
+| `apps/api/src/atlas/lens_scorer.py`, `apps/api/tests/test_lens_scorer.py` | orchestrator |
+| `apps/api/` (rest), `infra/`, `scripts/` | atlas-backend (Codex, t1b4) |
+| `apps/web/` | atlas-ui |
+| `curriculum/` | atlas-curriculum |
+| `tests/e2e/`, `tests/evals/`, `experiments/`, `benchmarks/`, `docs/testing/`, `docs/BLOOD_EXPERIMENT.md`, `.tools/` | atlas-qa (AGY, t1b5) |
+| `.orchestration/out/<TASK>.md` and `.done` | the worker holding that task |
