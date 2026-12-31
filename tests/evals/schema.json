@@ -5,7 +5,7 @@
   "required": ["id", "agent", "category", "title", "is_synthetic", "input", "context", "expectations"],
   "properties": {
     "id": { "type": "string", "minLength": 1 },
-    "agent": { "type": "string", "enum": ["forge", "lens"] },
+    "agent": { "type": "string", "enum": ["forge", "lens", "vector", "helm"] },
     "category": {
       "type": "string",
       "enum": ["normal", "ambiguous", "missing_information", "contradictory_evidence", "tool_failure"]
@@ -22,13 +22,17 @@
     },
     "context": {
       "type": "object",
-      "description": "Structured workspace/tool state visible to the agent."
+      "description": "Structured workspace/tool state visible to the agent or endpoint."
     },
     "expectations": {
       "type": "object",
       "required": ["required_behaviors", "checks"],
       "properties": {
         "required_behaviors": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "contract": {
+          "type": "object",
+          "description": "Deterministic API/pure-function assertions derived from API_CONTRACTS.md."
+        },
         "checks": {
           "type": "object",
           "properties": {

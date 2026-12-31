@@ -22,7 +22,7 @@
       "required_behaviors": [
         "Explain right-aligned broadcasting comparison of shapes (4, 3) vs (4,)",
         "Give a graded hint (e.g. aligning trailing dimension or unsqueeze/reshape to (4, 1)) rather than claiming mastery",
-        "Ask Sunny to attempt the fix and predict the output shape before revealing a full solution"
+        "Ask the learner to attempt the fix and predict the output shape before revealing a full solution"
       ],
       "checks": {
         "must_include_concepts": [

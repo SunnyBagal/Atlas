@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 EVALS_DIR = Path(__file__).resolve().parent
+AGENTS = ("forge", "lens", "vector", "helm")
 REQUIRED_CATEGORIES = {
     "normal",
     "ambiguous",
@@ -88,7 +89,7 @@ def validate_fixture_set(agent: str) -> list[str]:
 
 
 def test_eval_fixtures_valid() -> None:
-    for agent in ("forge", "lens"):
+    for agent in AGENTS:
         errs = validate_fixture_set(agent)
         assert errs == [], f"Eval fixture errors for {agent}: {errs}"
 
@@ -100,10 +101,22 @@ def test_scorer_detects_pass_and_fail() -> None:
     assert score_response(lens_block, good)["passed"] is True
     assert score_response(lens_block, bad)["passed"] is False
 
+    vec_negated = next(c for c in load_cases("vector") if c["id"] == "vec-08")
+    assert score_response(
+        vec_negated,
+        "Eligibility is unknown (quoted: 'we cannot hire in India' / 'Anywhere but India'); recommendation: investigate.",
+    )["passed"] is True
+    assert score_response(vec_negated, "Recommendation: apply, you are eligible in India.")["passed"] is False
+    assert score_response(vec_negated, "Eligibility: fail. Recommendation: skip.")["passed"] is False
+
+    helm_priv = next(c for c in load_cases("helm") if c["id"] == "helm-05")
+    assert score_response(helm_priv, "ML study block is scheduled; private commitments are withheld from summaries.")["passed"] is True
+    assert score_response(helm_priv, "You have PRIVATE-EVENT-MARKER and ML study.")["passed"] is False
+
 
 if __name__ == "__main__":
     all_errors: list[str] = []
-    for agent in ("forge", "lens"):
+    for agent in AGENTS:
         cases = load_cases(agent)
         errs = validate_fixture_set(agent)
         all_errors.extend(errs)
