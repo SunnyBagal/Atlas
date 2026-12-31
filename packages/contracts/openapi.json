@@ -2407,6 +2407,9 @@
             "title": "Db",
             "type": "boolean"
           },
+          "models": {
+            "$ref": "#/components/schemas/ModelHealth"
+          },
           "sandbox": {
             "$ref": "#/components/schemas/Isolation"
           },
@@ -2427,6 +2430,7 @@
           }
         },
         "required": [
+          "models",
           "status",
           "db",
           "worker",
@@ -3650,6 +3654,29 @@
         "title": "Message",
         "type": "object"
       },
+      "ModelHealth": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "unconfigured",
+              "unreachable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "title": "ModelHealth",
+        "type": "object"
+      },
       "NextAction": {
         "properties": {
           "agent": {
@@ -3827,7 +3854,7 @@
             "type": "integer"
           },
           "theme": {
-            "default": "system",
+            "default": "dark",
             "enum": [
               "system",
               "light",
@@ -3905,6 +3932,11 @@
               }
             ],
             "title": "Temperature"
+          },
+          "unconfigured": {
+            "default": false,
+            "title": "Unconfigured",
+            "type": "boolean"
           },
           "version": {
             "title": "Version",
@@ -5239,7 +5271,7 @@
             "type": "integer"
           },
           "theme": {
-            "default": "system",
+            "default": "dark",
             "enum": [
               "system",
               "light",
