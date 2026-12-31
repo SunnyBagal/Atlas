@@ -1,0 +1,217 @@
+slug: split-leakage
+skill: split-leakage
+title: Split leakage and grouped data
+objective: Identify the ways test data influences a system before the test, split by the right unit, and audit an existing split.
+est_minutes: 50
+sections:
+  - slug: seen-before
+    kind: intuition
+    title: An exam with familiar questions
+    body_md: |
+      A held-out set has one job: to show how the system does on cases it has not been shaped by.
+      Leakage is any route by which information about those cases reached the system, or the
+      person building it, before the test.
+
+      Leakage never announces itself. It raises the score, and a higher score is what you hoped
+      for. So the usual signal, a result that looks wrong, is missing. You find leakage by
+      checking for it, or after release when performance drops.
+
+      The most common cause is not carelessness with files. It is a split made at the wrong
+      level: the rows were shuffled correctly, and the rows were not independent.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: routes
+    kind: concept
+    title: Five routes into the test set
+    body_md: |
+      1. **Duplicates.** The same input appears on both sides, exactly or with trivial edits such
+         as different capitals, extra spaces or a changed date.
+      2. **Shared source.** Different inputs come from the same document, customer, conversation
+         or template. The system does not need to have seen the *question*. Having seen its
+         siblings is enough.
+      3. **Time.** The training data contains events from after the test case. A forecast tested on
+         March with April in its training data has seen the future.
+      4. **Examples in the prompt.** Few-shot examples were copied from the evaluation set. For
+         LLM systems this is the same as training on it.
+      5. **Decisions.** You tried eight prompts, looked at the held-out score for each and kept the
+         best. Nobody trained on anything, and the score is still too good, because you picked
+         the prompt that fits these particular cases.
+
+      Route 5 is why three sets are useful. Use **dev** to look at failures and change things.
+      Use **calibration** to set thresholds and to check a judge. Use **holdout** once, for the
+      decision. Every look at the holdout that influences a choice uses some of it up. Once its
+      cases have been read and discussed, retire them to dev and collect new ones.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: memoriser
+    kind: example
+    title: "Worked example: a perfect score on pure noise"
+    body_md: |
+      To see how strong the effect is, take data with nothing to learn. There are 2,000 documents
+      with 5 cases each. Every document gets a random label, and its cases share it. The
+      "model" memorises the label of each document it has seen and answers 0 for the rest.
+
+      No model can predict the label of a new document better than chance, so the honest answer
+      is about 50%.
+
+      With a random split over rows, almost every test case has a sibling in the training set,
+      and the memoriser scores 100%. With a split over documents, it scores about 50%.
+
+      The code that shuffles the rows contains no bug. The mistake is the choice of unit.
+    code: |
+      import random
+
+      rng = random.Random(0)
+      cases = [(doc, label) for doc in range(2000) for label in [rng.randint(0, 1)] for _ in range(5)]
+
+      def score(train, test):
+          memory = dict(train)
+          return sum(memory.get(doc, 0) == label for doc, label in test) / len(test)
+
+      rows = cases[:]
+      rng.shuffle(rows)
+      print(f"split by row:      {score(rows[2000:], rows[:2000]):.0%}")  # -> split by row:      100%
+
+      docs = list(range(2000))
+      rng.shuffle(docs)
+      held_out = set(docs[:400])
+      train = [c for c in cases if c[0] not in held_out]
+      test = [c for c in cases if c[0] in held_out]
+      print(f"split by document: {score(train, test):.0%}")  # -> split by document: 51%
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-siblings
+    kind: prediction
+    title: "Predict: how many test cases have a sibling in training?"
+    body_md: |
+      Every document has 3 cases. Someone assigns each **case** at random: 80% train, 20% test.
+
+      Take one case that landed in the test set. How likely is it that at least one of its two
+      siblings is in the training set?
+    code: |
+      both_siblings_in_test = 0.2 * 0.2
+      print(f"{1 - both_siblings_in_test:.0%}")
+    options:
+      - {id: a, text: "20%"}
+      - {id: b, text: "64%"}
+      - {id: c, text: "80%"}
+      - {id: d, text: "96%"}
+    answer: d
+    explanation_md: |
+      The program prints `96%`. The only way to have no sibling in training is for both to land in
+      the test set, which happens with probability 0.2 · 0.2 = 0.04.
+
+      64% is the probability that *both* siblings are in training, and 80% is the probability for
+      one particular sibling. Neither answers the question.
+
+      Larger groups make it worse. With 5 cases per document it is 1 - 0.2**4, or 99.8%. A row
+      split of grouped data is not slightly contaminated. Practically every test case is
+      affected.
+
+  - slug: splitting
+    kind: concept
+    title: Splitting by group, and keeping it stable
+    body_md: |
+      Assign whole groups to a split. Two ways of doing that behave differently later.
+
+      **Shuffle the groups and cut the list.** This gives the exact proportions you asked for. But
+      add one document next month, rerun, and many groups change sides. Cases that you tuned on
+      are now in the holdout.
+
+      **Hash the group name.** Turn a hash of the name into a number between 0 and 1 and compare
+      it with the split boundaries. Each group's side depends on its own name and on nothing
+      else, so new data never moves old data. The price is that proportions are approximate,
+      especially with few or very uneven groups.
+
+      Use a hash from `hashlib`. Python's built-in `hash()` on strings is randomised for each
+      process, so the split would change with every run. Add a **salt**, a fixed text for this
+      dataset, so that two datasets do not share the same assignment by accident.
+
+      Choosing the group takes more thought than the code. Ask what two cases could share that
+      would help on one after seeing the other: a source document, an author, a customer, a
+      template. If there are several candidates, use the broadest one that still leaves enough
+      groups.
+    code: |
+      import hashlib
+
+      def position(group: str, salt: str) -> float:
+          digest = hashlib.sha256(f"{salt}:{group}".encode()).digest()
+          return int.from_bytes(digest[:8], "big") / 2**64  # in [0, 1)
+
+      for group in ("doc-1", "doc-2", "doc-3"):
+          p = position(group, "invoices-v1")
+          print(group, round(p, 2), "holdout" if p < 0.2 else "dev")
+      # -> doc-1 0.34 dev
+      # -> doc-2 0.23 dev
+      # -> doc-3 0.15 holdout
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: auditing
+    kind: concept
+    title: Auditing a split you did not make
+    body_md: |
+      Given a dataset with its split already assigned, look for connections that cross it:
+
+      1. **Normalise, then compare inputs.** Lower-case the text, collapse whitespace, and group
+         identical results. This catches copies with trivial edits. Paraphrases need fuzzier
+         methods, such as shared word sequences or embeddings, and a person to judge the hits.
+      2. **Compare groups.** Any source that appears in two splits is a leak.
+      3. **Follow chains.** Case 1 and case 2 come from the same document, and case 2 and case 3
+         have the same text. Cases 1 and 3 then belong together although they share nothing
+         directly. The units to keep together are the *connected components* of these links.
+
+      Treat an unknown group as unknown. If the source is missing for 300 cases, they are not one
+      group of 300. Do not link them, and report that they could not be checked.
+
+      When you find a leak, do not only delete the affected test cases, since the ones that remain
+      may be easier or harder than before. Reassign whole components, publish a new version of
+      the dataset with the reason, and rerun every system you want to compare.
+    code: |
+      def normalise(text: str) -> str:
+          return " ".join(text.casefold().split())
+
+      print(normalise("  What is the TOTAL?\n") == normalise("what is  the total?"))  # -> True
+      print(normalise("What is the total?") == normalise("What's the total?"))  # -> False
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Split by group** asks for a split that keeps groups together and stays put when the dataset
+      grows. The second requirement rules out the obvious solution.
+
+      **Find the leaks** audits an existing split, including chains and missing group names.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Leakage raises the score, so it does not look like a problem. You have to search for it.
+      - Split by the unit that makes cases related, not by row.
+      - Hash the group with a salt to keep the assignment stable. Never use the built-in `hash()`.
+      - Prompt examples and repeated looks at the holdout leak too.
+      - Audit normalised duplicates, shared groups and the chains that connect them.
+
+      Think of a dataset you have used. What is its group, and was it split by it?
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [grouped-split, find-leaks]

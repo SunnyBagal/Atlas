@@ -1,0 +1,43 @@
+slug: find-leaks
+skill: split-leakage
+title: Find the leaks
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    Case 1 shares a document with case 2, and case 2 shares its text with case 3. Would your
+    code put 1 and 3 in the same cluster?
+  - |
+    Two details break most first versions: clusters that should have been merged when a later
+    case connects them, and cases with no group name that all end up linked to each other.
+  - |
+    Give every case one key for its normalised text and, if known, one key for its group. Cases
+    that share a key are neighbours. Collect connected components, by graph search or
+    union-find, and only then check how many different splits each contains.
+tests:
+  - {name: test_shared_group, description: "A document that appears in two splits is reported", hidden: false}
+  - {name: test_clean_split, description: "Related cases within one split are not reported", hidden: false}
+  - {name: test_duplicate_text, description: "Inputs that differ only in capitals and whitespace are linked", hidden: true}
+  - {name: test_chain, description: "Cases connected through other cases form one cluster", hidden: true}
+  - {name: test_chain_in_any_order, description: "The result does not depend on the order of the cases", hidden: true}
+  - {name: test_unknown_groups_are_not_linked, description: "Cases without a group name are not treated as one group", hidden: true}
+  - {name: test_group_name_equals_text, description: "A group name that equals another case's text does not link them", hidden: true}
+  - {name: test_output_order, description: "Ids within clusters and the clusters themselves are sorted", hidden: true}
+solution_md: |
+  "Belongs together" is transitive, so this is a connected-components problem. Comparing pairs
+  finds direct links and misses chains.
+
+  - The keys `("group", ...)` and `("text", ...)` carry their type. Without it, a group named
+    "total" would match a case whose input is "total".
+  - `group is None` adds no key. Otherwise all cases of unknown origin would form one large,
+    false cluster.
+  - The split is checked at the end, on complete components. In a chain, both ends can be in the
+    same split while the middle is in another.
+
+  The solution uses a graph search over an index from key to cases. Its cost grows with the
+  number of cases, not with the number of pairs.
+rubric:
+  - Explains why links must be followed transitively, with an example of three cases.
+  - Explains how unknown group names are treated and why.
+  - Says what this audit cannot detect, such as paraphrases or leaks through prompt examples.

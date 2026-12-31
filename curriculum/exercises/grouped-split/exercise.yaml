@@ -1,0 +1,42 @@
+slug: grouped-split
+skill: split-leakage
+title: Split by group
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    Suppose tomorrow's dataset has one more group. Which parts of your computation would give a
+    different result for the groups that were already there?
+  - |
+    The decision for a group may use only its name, the salt and the fractions. If your code
+    shuffles or sorts a list of all groups, or uses the built-in `hash`, it uses something else.
+  - |
+    Turn salt and group name into a number in [0, 1) with a hashlib digest. Walk through the
+    fractions, adding them up, and take the first split whose running total exceeds the number.
+    Think about what happens if rounding leaves the final total just below 1.
+tests:
+  - {name: test_groups_stay_together, description: "All cases of a group get the same split", hidden: false}
+  - {name: test_every_case_is_assigned, description: "Every case id gets one of the named splits", hidden: false}
+  - {name: test_fractions, description: "Split sizes are close to the fractions with many groups", hidden: true}
+  - {name: test_stable_when_data_grows, description: "Adding, removing or reordering cases does not move existing groups", hidden: true}
+  - {name: test_salt, description: "A different salt gives a different assignment", hidden: true}
+  - {name: test_no_builtin_hash, description: "The built-in hash(), which differs between processes, is not used", hidden: true}
+  - {name: test_empty_split, description: "A fraction of 0 receives no cases, and a fraction of 1 receives all", hidden: true}
+  - {name: test_invalid_fractions_raise, description: "Fractions that are negative or do not add up to 1 raise ValueError", hidden: true}
+solution_md: |
+  The position of a group depends on the salt and its own name, so nothing about the other
+  groups can move it. That is what makes the split stable while the dataset grows.
+
+  - Shuffling the list of groups with a fixed seed is reproducible for the same data, and
+    reassigns old groups as soon as the list changes.
+  - `hash("doc-1")` differs from one Python process to the next, unless `PYTHONHASHSEED` is set.
+  - `random.Random(f"{salt}:{group}").random()` would also work, because seeding with a string
+    does not use `hash()`. A digest makes the intent clearer and is easy to reproduce in other
+    languages.
+  - Adding 0.7, 0.2 and 0.1 one after the other gives 0.9999999999999999 in floating point. The
+    last split with a non-zero fraction catches the remainder, so every case gets a split.
+rubric:
+  - Explains why the assignment of a group does not depend on the rest of the data.
+  - Explains why the built-in hash is unsuitable.
+  - States the price of hashing, namely approximate proportions, and when it matters.
