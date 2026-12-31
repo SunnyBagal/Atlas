@@ -1,0 +1,3 @@
+# Early review of T-202 planner (orchestrator, 2026-12-31)
+Read `planner.py` and `plugin.py`. Strong: pure, stable order, unknown time stays unknown, reasons never name private records.
+1. **P2 Planning today ignores the time of day.** `propose` always starts at `day_start`, so "Replan" at 14:00 places tasks at 09:00. The host should pass the current time for today: new blocks start no earlier than now (rounded up to 5 minutes), and capacity is limited to the time left until the end of the working window (`day_start` + `weekly_minutes`, or midnight when a commitment runs later). Keep the function pure by adding it to `Day`. Locked blocks stay. Tests: morning, afternoon, late evening with no time left, a future day unaffected.
