@@ -1,0 +1,240 @@
+slug: judge-calibration
+skill: judge-calibration
+title: Calibrating a judge
+objective: Measure an LLM judge against human labels, read its two error rates separately, and correct a pass rate for them.
+est_minutes: 55
+sections:
+  - slug: instrument
+    kind: intuition
+    title: The judge is an instrument, and nobody has tested it
+    body_md: |
+      When a quality cannot be checked in code, a common solution is to ask a model: "Is this
+      summary faithful to the source? Answer pass or fail." The verdicts look like measurements.
+      They are predictions by another model, with their own errors.
+
+      A thermometer that reads two degrees high is still useful once you know about it. A judge is
+      the same. The question is not whether it is perfect. The question is *how* it errs, how
+      often, and whether that could change your decision.
+
+      To find out, you need cases with trusted human labels. The judge is then just a classifier,
+      and you evaluate it like one. The positive class is "pass".
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: two-errors
+    kind: concept
+    title: Two error rates, not one
+    body_md: |
+      Cross the human label with the judge's verdict:
+
+      ```text
+                       judge: pass      judge: fail
+      human: pass      true pass        false fail
+      human: fail      false pass       true fail
+      ```
+
+      ```text
+      false pass rate = false passes / all human fails     bad work that gets through
+      false fail rate = false fails  / all human passes    good work that gets rejected
+      ```
+
+      Note the denominators. Each rate is taken within one row of the table, so neither depends on
+      how many good cases the calibration set happens to have.
+
+      The two errors have different costs. If the judge guards a release, a false pass sends a bad
+      answer to a user, and a false fail costs someone a manual check. If the judge selects
+      training data, it may be the other way round. A single accuracy figure hides which one you
+      have.
+
+      A judge sometimes returns no usable verdict: it refuses, answers "uncertain" or breaks the
+      output format. Count these separately and report the number. They are neither agreement nor
+      disagreement.
+    code: |
+      human = ["pass"] * 6 + ["fail"] * 4
+      judge = ["pass"] * 5 + ["fail"] + ["pass"] * 2 + ["fail"] * 2
+
+      pairs = list(zip(human, judge))
+      false_pass = pairs.count(("fail", "pass")) / human.count("fail")
+      false_fail = pairs.count(("pass", "fail")) / human.count("pass")
+      agreement = sum(h == j for h, j in pairs) / len(pairs)
+      print(f"agreement {agreement:.0%}, false pass {false_pass:.0%}, false fail {false_fail:.0%}")
+      # -> agreement 70%, false pass 50%, false fail 17%
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: lazy-judge
+    kind: example
+    title: "Worked example: 90% agreement with no skill"
+    body_md: |
+      In a set of 100 cases, humans passed 90. Consider a judge that ignores its input and always
+      says "pass". It agrees with the humans on 90 cases. Its false pass rate is 100%.
+
+      **Cohen's kappa** asks how much of the agreement goes beyond what these two sets of verdicts
+      would produce by chance. If the human passes 90% of cases, the judge passes 100% of them,
+      and their verdicts are unrelated, they still agree on
+
+      ```text
+      expected = 0.90 * 1.00 + 0.10 * 0.00 = 0.90
+      kappa    = (observed - expected) / (1 - expected) = (0.90 - 0.90) / 0.10 = 0
+      ```
+
+      Kappa is 1 for perfect agreement, 0 for chance level, and negative for less than chance.
+
+      A second judge fails 8 of the 10 bad cases and also rejects 9 good ones. It agrees on 89
+      cases, which is one *fewer* than the lazy judge. Its kappa is 0.53. On raw agreement you
+      would pick the wrong judge.
+
+      Kappa has limits too. It depends on the share of passes in the sample, so do not compare
+      kappas from samples with different shares. If both raters give the same single label to
+      every case, `expected` is 1 and kappa is undefined, not 1. And "above 0.6 is substantial" is
+      a convention, not a decision rule. Use kappa to notice an agreement that means nothing, and
+      the two error rates to decide.
+    code: |
+      def kappa(tp, false_fail, false_pass, tn):
+          n = tp + false_fail + false_pass + tn
+          observed = (tp + tn) / n
+          human_pass, judge_pass = (tp + false_fail) / n, (tp + false_pass) / n
+          expected = human_pass * judge_pass + (1 - human_pass) * (1 - judge_pass)
+          return observed, (observed - expected) / (1 - expected)
+
+      for name, table in {"always pass": (90, 0, 10, 0), "second judge": (81, 9, 2, 8)}.items():
+          observed, k = kappa(*table)
+          print(f"{name}: agreement {observed:.0%}, kappa {abs(k):.2f}")
+      # -> always pass: agreement 90%, kappa 0.00
+      # -> second judge: agreement 89%, kappa 0.53
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-inflation
+    kind: prediction
+    title: "Predict: what does the judge report?"
+    body_md: |
+      On calibration data, a judge passes 95% of good answers (false fail rate 5%) and also passes
+      30% of bad ones (false pass rate 30%).
+
+      You run it on a new system whose true pass rate is 60%. What pass rate does the judge
+      report, on average?
+    code: |
+      true_rate, passes_good, passes_bad = 0.60, 0.95, 0.30
+      reported = true_rate * passes_good + (1 - true_rate) * passes_bad
+      print(f"{reported:.0%}")
+    options:
+      - {id: a, text: "57%, because it misses 5% of the good answers."}
+      - {id: b, text: "60%, because the errors in both directions cancel out."}
+      - {id: c, text: "69%"}
+      - {id: d, text: "90%, because it adds 30 points of false passes."}
+    answer: c
+    explanation_md: |
+      The program prints `69%`. Per 100 answers, 60 are good and the judge passes 57 of them. 40
+      are bad and it passes 12 of them. Together that is 69.
+
+      Errors cancel only when 5% of the good answers happens to equal 30% of the bad ones in
+      number. That is true at one particular pass rate, about 86%, and nowhere else. Below it
+      this judge flatters, above it the judge is too strict. The bias is therefore not a constant
+      that you can subtract.
+
+  - slug: correction
+    kind: concept
+    title: Undoing a known bias
+    body_md: |
+      The calculation from the prediction can be run backwards. Write `s` for the share of good
+      answers the judge passes and `f` for the share of bad answers it passes:
+
+      ```text
+      reported = true * s + (1 - true) * f
+      true     = (reported - f) / (s - f)
+      ```
+
+      With `s = 0.95`, `f = 0.30` and a report of 0.69, this gives 0.39 / 0.65 = 0.60. This is
+      known as the Rogan-Gladen estimator.
+
+      Three conditions apply:
+
+      - **The judge must discriminate.** `s - f` is the divisor. For a judge that passes good and
+        bad answers equally often it is 0, and the verdicts contain no information to correct.
+        When it is small, small errors in `s` and `f` become large errors in the result.
+      - **The error rates must carry over.** They were measured on the calibration cases. If the
+        new cases are harder, or in another language, the rates may differ.
+      - **Noise can push the result outside 0 to 1.** Clip it, and read it as a sign of how
+        imprecise the estimate is.
+
+      There is a consequence for comparing systems. If `s` and `f` are the same for both, the
+      reported difference is the true one multiplied by `s - f`. A true gain of 10 points shows
+      up as 6.5 points. The judge *shrinks* the difference and keeps its sign. If the judge has a
+      preference, for example for longer answers, then `f` differs between the systems and even
+      the sign can be wrong.
+    code: |
+      s, f = 0.95, 0.30
+
+      def reported(true):
+          return true * s + (1 - true) * f
+
+      print(round((reported(0.60) - f) / (s - f), 2))  # -> 0.6
+      print(round(100 * (reported(0.70) - reported(0.60)), 1))  # -> 6.5
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: protocol
+    kind: concept
+    title: A calibration you can defend
+    body_md: |
+      1. **Write the criterion before labelling**, with examples on both sides of the boundary.
+         If two people cannot apply it consistently, a judge cannot either.
+      2. **Have two people label independently**, at least for part of the set, and measure their
+         agreement. If humans agree at a kappa of 0.5, the criterion is unclear, and a judge that
+         reaches 0.5 is not the main problem.
+      3. **Include enough failures.** The false pass rate has the number of bad cases as its
+         denominator. With 5 bad cases, one verdict moves it by 20 points. Choosing extra bad
+         cases on purpose is fine for the two error rates. It is not fine for raw agreement or
+         kappa, which depend on the mix.
+      4. **Separate tuning from measuring.** If you revise the judge's prompt until it agrees with
+         100 labels, those 100 no longer measure its error. Use other labelled cases for that.
+      5. **Hide what the judge should not know**: which system wrote the answer, and which is the
+         baseline. For pairwise judgements, show both orders and record how often the verdict
+         flips.
+      6. **Recalibrate after a change** of judge model, prompt or task. The error rates belong to
+         that exact combination, so store its version next to them.
+
+      Keep the human label, the judge's verdict and any later override as separate fields. If an
+      override replaces the verdict, you can no longer measure the judge.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Report judge agreement** computes agreement, kappa and both error rates. Several of them
+      can be undefined on real data, and your function has to say so.
+
+      **Correct a pass rate** estimates the error rates from calibration pairs and uses them to
+      undo the judge's bias on new verdicts.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - A judge is a classifier. Measure it on human-labelled cases it was not tuned on.
+      - Report the false pass rate and the false fail rate, each with its denominator.
+      - High raw agreement can mean nothing when one label dominates. Kappa reveals that.
+      - The judge's bias depends on the true pass rate. Correct it with `(reported - f) / (s - f)`.
+      - With equal error rates a judge shrinks differences. With a preference it can reverse them.
+
+      A colleague says: "Our judge agrees with humans 92% of the time." Which two numbers do you
+      ask for next?
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [judge-agreement, corrected-pass-rate]

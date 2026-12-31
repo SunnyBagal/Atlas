@@ -1,0 +1,47 @@
+slug: judge-agreement
+skill: judge-calibration
+title: Report judge agreement
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    For each of the four numbers, what is its denominator, and can that denominator be zero on
+    real data?
+  - |
+    Look at where cases without a verdict go: they should leave every denominator, not only one.
+    Then check that your false pass rate is divided by the human fails and not by all cases or
+    by the judge's passes.
+  - |
+    Validate, then keep only decided pairs, then count the four cells of the table. Everything
+    else follows from those cells. For kappa, compute the expected agreement from how often each
+    side says pass, and handle the situation in which it equals 1 before dividing.
+tests:
+  - {name: test_known_table, description: "Ten cases with values worked out by hand", hidden: false}
+  - {name: test_perfect_judge, description: "A perfect judge has kappa 1 and no errors", hidden: false}
+  - {name: test_always_pass_judge, description: "A judge that always passes has high agreement and kappa 0", hidden: true}
+  - {name: test_undecided_cases, description: "Cases without a verdict are counted apart and leave all rates", hidden: true}
+  - {name: test_single_label, description: "Kappa is None when both sides use one label only", hidden: true}
+  - {name: test_missing_human_class, description: "An error rate without any case in its denominator is None", hidden: true}
+  - {name: test_worse_than_chance, description: "Kappa can be negative", hidden: true}
+  - {name: test_nothing_decided, description: "Every rate is None if there is no decided case", hidden: true}
+  - {name: test_invalid_input_raises, description: "Different lengths and unknown labels raise ValueError", hidden: true}
+solution_md: |
+  All four numbers come from the four cells of the table, so count those first.
+
+  - Cases without a verdict are removed before anything is counted, and reported as `undecided`.
+    Scoring them as "fail" would inflate the false fail rate, and scoring them as disagreement
+    would mix two different problems.
+  - The false pass rate is divided by the human fails. Dividing by the judge's passes gives a
+    different quantity: the share of passed work that is bad. That one depends on the mix of
+    cases.
+  - Kappa is undefined when the expected agreement is 1. That happens only if both sides give the
+    same single label to every case. Such a sample cannot show skill, so the answer is `None`
+    and not 1.0.
+
+  The solution computes the expected agreement from integer counts. That makes the check for 1
+  exact, with no floating-point tolerance.
+rubric:
+  - States the denominator of the false pass rate and of the false fail rate.
+  - Explains, with numbers, how agreement can be high while kappa is 0.
+  - Explains when kappa is undefined and why the function does not return 1.

@@ -1,0 +1,48 @@
+slug: corrected-pass-rate
+skill: judge-calibration
+title: Correct a pass rate
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    Which two numbers describe how this judge errs, and from which of the two inputs can you
+    estimate them?
+  - |
+    The judge's bias is not a fixed offset, so subtracting the average error of the calibration
+    set works only when the new data has the same share of good answers. Check also which cases
+    form the denominator of each error rate.
+  - |
+    Among calibration cases that humans passed, find the share the judge passes. Do the same for
+    those that humans failed. Insert both and the reported rate into the inverted formula from
+    the lesson. Return None before dividing if the gap between the two shares is too small, and
+    limit the result to the valid range.
+tests:
+  - {name: test_lesson_example, description: "Recovers 60% from a reported 69%", hidden: false}
+  - {name: test_perfect_judge, description: "A perfect judge needs no correction", hidden: false}
+  - {name: test_different_mix, description: "Works when the new data has a different share of good answers than the calibration set", hidden: true}
+  - {name: test_unbalanced_calibration, description: "The mix of passes and fails in the calibration set does not matter", hidden: true}
+  - {name: test_clipped, description: "The result stays between 0 and 1", hidden: true}
+  - {name: test_uninformative_judge, description: "A judge that does not separate good from bad, or is reversed, gives None", hidden: true}
+  - {name: test_missing_data, description: "None without verdicts, or without both human labels in the calibration set", hidden: true}
+  - {name: test_threshold_argument, description: "The min_gap argument is respected", hidden: true}
+solution_md: |
+  The two shares are estimated **within** each human label. That makes them independent of how
+  many good and bad cases the calibration set contains, so you may add extra bad cases to
+  measure `f` more precisely.
+
+  The tempting shortcut is to measure how much the judge over-reports on the calibration set and
+  to subtract that. It is right only if the new data has the same true pass rate as the
+  calibration set, and in that case you would hardly need the measurement.
+
+  `None` for a small gap is a refusal to invent a number. With `s - f = 0.02`, an error of one
+  point in the reported rate moves the result by 50 points. A negative gap means that the judge
+  prefers bad answers. The formula would still produce a number, but such a judge should be
+  repaired and not corrected.
+
+  This returns a point estimate. A real report also needs an interval that covers the uncertainty
+  of both samples, for example by bootstrapping the calibration set and the verdicts.
+rubric:
+  - Explains why subtracting a constant bias is wrong, using two different true pass rates.
+  - Explains why the function returns None for a small or negative gap.
+  - Names an assumption about the error rates that the correction depends on.
