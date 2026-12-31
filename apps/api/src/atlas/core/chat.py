@@ -56,7 +56,8 @@ class Send(Input):
 
 
 class ToolRequest(Input):
-    tool: Literal["read_memory", "read_artifact", "read_skill_graph", "read_contract"]
+    # Scope is enforced by tool_call against the agent manifest.
+    tool: str = Field(min_length=1, max_length=64)
     id: UUID | None = None
     query: str = Field("", max_length=200)
 

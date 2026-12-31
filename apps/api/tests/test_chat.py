@@ -207,3 +207,45 @@ async def test_model_defaults(client, monkeypatch):
                 db, "select model from core.model_profiles where profile='balanced'"
             )
         )["model"] == "llama3.1:8b"
+
+
+@pytest.mark.parametrize("name,allowed", [("list_notes", True), ("read_secret", False)])
+async def test_plugin_tools_stay_in_scope(client, monkeypatch, name, allowed):
+    from fastapi import APIRouter
+
+    from atlas.agents.plugin import Plugin
+    from atlas.core.models import Tool
+
+    calls = []
+
+    async def read(id, db):
+        calls.append(id)
+        return ["Synthetic note"]
+
+    tool = Tool(name="list_notes", description="List notes.")
+    plugin = Plugin(
+        slug="forge", router=APIRouter(), tools={"list_notes": (tool, read)}
+    )
+    monkeypatch.setattr(chat, "plugins", lambda: {"forge": plugin})
+    url = await session(client, "forge")
+    async with engine.begin() as db:
+        await execute(
+            db,
+            """update core.agents set manifest=jsonb_set(manifest::jsonb,'{tools}',
+            (manifest->'tools')::jsonb||cast(:t as jsonb)) where slug='forge'""",
+            t=json.dumps([tool.model_dump()]),
+        )
+    replies = iter([json.dumps({"tool": name}), '{"summary":"done"}'])
+    seen = []
+
+    async def fake(profile, messages, max_tokens):
+        seen.append(messages[-1]["content"])
+        return next(replies), Usage(calls=1, input_tokens=10, output_tokens=5)
+
+    monkeypatch.setattr(chat, "complete", fake)
+    turn = (await client.post(url, json={"content": "synthetic"})).json()
+    await run_next()
+    run = (await client.get("runs/" + turn["run"]["id"])).json()
+    assert run["status"] == ("succeeded" if allowed else "failed")
+    assert calls == ([None] if allowed else [])
+    assert ("Synthetic note" in seen[-1]) == allowed
