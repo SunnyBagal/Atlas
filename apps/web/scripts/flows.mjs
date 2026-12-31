@@ -1,5 +1,5 @@
 // Drives the keyboard path and the main workflows in a real browser, against fixtures.
-// Usage: `pnpm flows`. Builds and serves the app itself.
+// Usage: `pnpm flows [part of a name]`. Builds and serves the app itself.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serveFixtures } from './serve.mjs';
@@ -136,6 +136,41 @@ const flows = {
     await page.getByRole('button', { name: 'Reject' }).click();
     await page.getByText('Rejected').first().waitFor();
   },
+  async 'Forge work becomes career evidence, then an application, then a request to Helm'(page) {
+    const go = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).first().click();
+    await page.goto(`${base}/approvals`);
+    await page.getByRole('button', { name: /Centre the columns/ }).first().click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByText('Approved').first().waitFor();
+    await go('Vector');
+    await page.getByRole('heading', { name: 'LLM evaluation engineer' }).waitFor();
+    const need = page.getByRole('row', { name: /Working knowledge of PyTorch/ });
+    await need.getByText('Claimed').waitFor();
+    await go('Profile');
+    await page.getByRole('combobox', { name: /^Skill that Centre the columns/ }).selectOption({ label: 'PyTorch' });
+    await page.getByRole('button', { name: 'Confirm as evidence' }).click();
+    await page.getByRole('region', { name: 'Shared with you' }).waitFor({ state: 'detached' });
+    await go('Opportunities');
+    await page.getByText(/changed after this match was made/).waitFor();
+    await page.getByRole('button', { name: 'Update the match' }).click();
+    await need.getByText('Evidence').waitFor();
+    await go('Pipeline');
+    await page.locator('[data-card="app-1"]').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await dialog(page).getByRole('button', { name: 'I applied' }).click();
+    await page.getByText(/moved to Applied/).waitFor();
+    await page.locator('[data-card="app-1"]').click();
+    await dialog(page).getByLabel('Follow up on').fill('2027-01-15');
+    await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator('[data-card="app-1"]').getByText('Follow up 15 Jan 2027').waitFor();
+    await dialog(page).getByLabel('What should Helm do?').fill('Plan the follow-up');
+    await dialog(page).getByRole('button', { name: 'Ask to share' }).click();
+    await dialog(page).getByRole('button', { name: 'Review the request' }).click();
+    await page.getByRole('button', { name: /Corvid Labs/ }).first().click();
+    await page.getByRole('heading', { name: 'Exactly what will be sent' }).waitFor();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByText('Approved').first().waitFor();
+  },
   async 'assistant: stream, stop'(page) {
     await page.goto(`${base}/forge/review`);
     await page.getByRole('button', { name: 'Assistant' }).click();
@@ -151,7 +186,7 @@ const flows = {
   },
 };
 let failed = 0;
-await Promise.all(Object.entries(flows).map(async ([name, run]) => {
+await Promise.all(Object.entries(flows).filter(([name]) => name.includes(process.argv[2] ?? '')).map(async ([name, run]) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);

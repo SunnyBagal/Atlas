@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import * as career from '../src/features/career/shots.mjs';
+import * as chief from '../src/features/chief/shots.mjs';
 import { serveFixtures } from './serve.mjs';
 
 const out = path.resolve(process.argv[2] ?? 'shots');
@@ -33,6 +35,7 @@ const fixtureScreens = [
   ['overlay-run', '/activity?run=run-4'], ['overlay-artifact', '/artifacts?artifact=art-1'], ['overlay-shortcuts', '/lens/compare/cmp-1', press('?')],
   ['overlay-notifications', '/', click(/^Notifications/)],
   ['approvals', '/approvals'], ['activity', '/activity'], ['memory', '/memory'], ['settings', '/settings'], ['planned', '/prism'],
+  ...career.screens, ...chief.screens,
   ['state-offline', '/lens/compare', null, 'offline'], ['state-error', '/forge/evidence', null, 'errors'],
 ];
 
@@ -64,6 +67,7 @@ async function liveScreens() {
     'lesson-broadcasting': lessons[0]?.id, 'ex-center': code, 'ex-explain-paired': written, 'cmp-1': largest?.id, 'res-008': failed?.case_id,
     'con-1': contracts.find((c) => c.status === 'locked')?.id, 'con-2': contracts.find((c) => c.status === 'draft')?.id,
     'ds-1': datasets.find((d) => d.name === largest?.dataset.name)?.id, 'run-4': runs.find((r) => r.kind === 'replay')?.id, 'art-1': artifacts.find((a) => a.kind === 'report')?.id,
+    ...(await career.liveIds(get)), ...(await chief.liveIds(get)),
   };
   const skip = new Set([assessed ? 'forge-diagnostic' : '', due.length ? '' : 'forge-review-answer']);
   const result = [];
@@ -80,7 +84,7 @@ async function runAxe(page) {
 }
 function layoutProblems() {
   const found = document.documentElement.scrollWidth > innerWidth ? ['page scrolls sideways'] : [];
-  for (const el of document.querySelectorAll('main, .compare-main, .plan-side, .compare-side, .overlay-body, .reader, .lab-scroll, .case-context, .messages, .inspector, .composer, .topbar, .center, .lab-bar')) if (el.scrollWidth > el.clientWidth + 1) found.push(`${el.className || el.tagName} overflows by ${el.scrollWidth - el.clientWidth}`);
+  for (const el of document.querySelectorAll('main, [data-scroll], .compare-main, .plan-side, .compare-side, .overlay-body, .reader, .lab-scroll, .case-context, .messages, .inspector, .composer, .topbar, .center, .lab-bar')) if (el.scrollWidth > el.clientWidth + 1) found.push(`${el.className || el.tagName} overflows by ${el.scrollWidth - el.clientWidth}`);
   // Badges sit outside their icon on purpose.
   for (const el of document.querySelectorAll('.btn, .node > span, h1, .strip-label, .rail-label')) if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline' && !el.matches('.sr, :has(.rail-icon)')) found.push(`"${el.textContent?.slice(0, 30)}" is clipped`);
   return found;
@@ -109,7 +113,7 @@ async function visit(context, [name, url, act, scenario = 'normal'], [width, hei
     for (const text of await page.evaluate(layoutProblems)) report(`${name}: ${text}`, size);
     await page.evaluate(axeSource);
     for (const text of await runAxe(page)) report(`${name}: ${text}`, size);
-    if (width === sizes[0][0] && /^(lens-compare|forge-roadmap|forge-lab)$/.test(name)) {
+    if (width === sizes[0][0] && /^(lens-compare|forge-roadmap|forge-lab|career-opportunities|chief-today)$/.test(name)) {
       await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
       await page.waitForTimeout(100);
       await shoot('-light');
