@@ -1,0 +1,131 @@
+import type { UseQueryResult } from '@tanstack/react-query';
+import { X } from 'lucide-react';
+import { Dialog, Tooltip } from 'radix-ui';
+import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, type Ref, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError } from '@/api/client';
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'default' | 'primary' | 'plain' | 'danger'; small?: boolean; icon?: boolean; ref?: Ref<HTMLButtonElement>;
+  /** Why the action is unavailable right now. The button stays focusable and says so. */
+  why?: string | null | false;
+};
+export function Button({ tip, variant = 'default', small, icon, why, className = '', onClick, children, ...rest }: ButtonProps & { tip?: string }) {
+  const button = (
+    <button type="button" {...rest} className={`btn ${variant} ${small ? 'sm' : ''} ${icon ? 'icon' : ''} ${className}`} aria-disabled={why ? true : rest['aria-disabled']}
+      onClick={(event) => { if (why) event.preventDefault(); else onClick?.(event); }}>
+      {children}
+    </button>
+  );
+  // Always the same tree: a button that becomes available must keep its element, and so its focus.
+  return <Tip text={why || tip}>{button}</Tip>;
+}
+export function IconButton({ label, children, ...rest }: Omit<ButtonProps, 'icon'> & { label: string }) {
+  return <Button variant="plain" icon aria-label={label} tip={label} {...rest}>{children}</Button>;
+}
+export function Tip({ text, children, side }: { text: ReactNode; children: ReactElement; side?: 'right' | 'bottom' }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip.Root open={Boolean(text) && open} onOpenChange={setOpen}>
+      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Tooltip.Portal><Tooltip.Content className="tooltip" sideOffset={6} side={side} collisionPadding={8}>{text}</Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+type OverlayProps = { open: boolean; onClose: () => void; title: ReactNode; kind?: 'center' | 'center wide' | 'sheet' | 'full' | 'left'; actions?: ReactNode; children: ReactNode; bare?: boolean; /** Long text without controls: lets the keyboard scroll it. */ scrolls?: boolean; onKeyDown?: (e: React.KeyboardEvent) => void };
+/** Every modal surface. Remembers what had focus and gives it back, also when opened by URL or shortcut. */
+export function Overlay({ open, onClose, title, kind = 'center', actions, children, bare, scrolls, onKeyDown }: OverlayProps) {
+  const before = useRef<Element | null>(null);
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="scrim" />
+        <Dialog.Content className={`overlay ${kind}`} aria-describedby={undefined} onKeyDown={onKeyDown}
+          onOpenAutoFocus={(event) => {
+            before.current = document.activeElement;
+            // Forms start in their first field. Everything else starts on the surface itself, so no
+            // button opens its tooltip and takes the first Escape.
+            event.preventDefault();
+            const surface = event.currentTarget as HTMLElement;
+            (kind.startsWith('center') ? (surface.querySelector<HTMLElement>('input:not([type="file"]), textarea') ?? surface) : surface).focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const target = before.current;
+            (target instanceof HTMLElement && target.isConnected && target !== document.body ? target : document.getElementById('main'))?.focus();
+          }}>
+          {bare ? <Dialog.Title className="sr">{title}</Dialog.Title> : (
+            <div className="overlay-head">
+              <Dialog.Title asChild><h2 className="clip">{title}</h2></Dialog.Title>
+              {actions}
+              <Dialog.Close asChild><Button variant="plain" icon aria-label="Close"><X /></Button></Dialog.Close>
+            </div>
+          )}
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          {bare ? children : <div className="overlay-body" tabIndex={scrolls ? 0 : undefined}>{children}</div>}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function Loading({ lines = 4, label = 'Loading' }: { lines?: number; label?: string }) {
+  return <div className="skeleton" role="status" aria-label={label}>{Array.from({ length: lines }, (_, i) => <i key={i} style={{ width: `${88 - ((i * 23) % 47)}%` }} />)}</div>;
+}
+export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return <div className="state"><h2>{title}</h2>{children ? <p>{children}</p> : null}{action}</div>;
+}
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Something unexpected happened.');
+export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
+  const offline = error instanceof ApiError && error.offline;
+  const missing = error instanceof ApiError && error.status === 404;
+  return (
+    <div className="state" role="alert">
+      <h1 className="state-title">{offline ? 'The ATLAS API is not answering' : missing ? 'Not found' : 'This did not load'}</h1>
+      <p>{offline ? <>Start it with <code>scripts/dev.sh</code>, then try again.</> : errorText(error)}</p>
+      {retry && !missing ? <Button onClick={retry}>Try again</Button> : null}
+    </div>
+  );
+}
+/** Loading, error, stale-while-offline and data, in one place. */
+export function Loaded<D>({ query, children, lines }: { query: UseQueryResult<D>; children: (data: D) => ReactNode; lines?: number }) {
+  if (query.data !== undefined) {
+    return <>{query.error ? <p className="note warn-edge" role="status">Showing the last copy. The refresh failed: {errorText(query.error)}</p> : null}{children(query.data)}</>;
+  }
+  if (query.error) return <ErrorState error={query.error} retry={() => void query.refetch()} />;
+  return <Loading lines={lines} />;
+}
+export function InlineError({ error }: { error: unknown }) {
+  return error ? <p className="note bad-edge" role="alert">{errorText(error)}</p> : null;
+}
+export function Partial({ more }: { more: string | null | undefined }) {
+  return more ? <p className="muted" style={{ padding: '8px 12px' }}>Only the first page is shown.</p> : null;
+}
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  // The control is always the child, so the wrapping label names it.
+  // oxlint-disable-next-line jsx-a11y/label-has-associated-control
+  return <label className="field"><span>{label}</span>{children}{hint ? <small>{hint}</small> : null}</label>;
+}
+
+type Toast = { id: number; text: string; tone: 'info' | 'bad' };
+let toasts: Toast[] = [];
+let nextToast = 0;
+const listeners = new Set<() => void>();
+const publish = (next: Toast[]) => { toasts = next; for (const fn of listeners) fn(); };
+export function toast(text: string, tone: Toast['tone'] = 'info') {
+  const id = ++nextToast;
+  publish([...toasts.slice(-2), { id, text, tone }]);
+  setTimeout(() => publish(toasts.filter((t) => t.id !== id)), tone === 'bad' ? 9000 : 4500);
+}
+export const toastError = (error: unknown) => toast(errorText(error), 'bad');
+export function Toaster() {
+  const items = useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => toasts);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {items.map((t) => (
+        <div key={t.id} className="toast"><span className={`grow ${t.tone === 'bad' ? 'bad' : ''}`}>{t.text}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => publish(toasts.filter((x) => x.id !== t.id))}><X size={15} /></button></div>
+      ))}
+    </div>
+  );
+}
