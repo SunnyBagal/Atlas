@@ -1,0 +1,448 @@
+namespace lens
+
+const KIND_REGRESSED: u8 = 0
+const KIND_IMPROVED: u8 = 1
+const KIND_BOTH_PASS: u8 = 2
+const KIND_BOTH_FAIL: u8 = 3
+const KIND_UNMATCHED: u8 = 4
+
+const VAL_NONE: u8 = 2
+
+priv struct ScoreError {
+    has_line: bool
+    line: u64
+    code: str
+}
+
+priv fn is_blank_line(line: [u8]) -> bool {
+    for i in 0..line.len {
+        let b = line[i]
+        if b != 32 && b != 9 && b != 13 && b != 10 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn has_only_json_ws(bytes: [u8], from: u64) -> bool {
+    for i in from..bytes.len {
+        let b = bytes[i]
+        if b != 32 && b != 9 && b != 13 && b != 10 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn bytes_eq(a: [u8], b: str) -> bool {
+    let n = b.len()
+    if a.len != n {
+        return false
+    }
+    for i in 0..n {
+        if a[i] != b.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_bit_raw(raw: [u8]) -> Option<u8> {
+    if bytes_eq(raw, "0") || bytes_eq(raw, "-0") {
+        return .Some(0)
+    }
+    if bytes_eq(raw, "1") {
+        return .Some(1)
+    }
+    .None
+}
+
+priv fn validate_value(mut p: std.json.Pull, mut has_dup_key: bool, depth: u64) fails { std.json.Bad } {
+    if depth > 512 {
+        fail std.json.Bad { at: p.offset(), expected: "depth", found: .Other }
+    }
+    let kind = p.peek_kind()?
+    match kind {
+        .Null => p.read_null()?
+        .Bool => { let _ = p.read_bool()? }
+        .Number => { let _ = p.read_raw()? }
+        .Str => { let _ = p.read_str()? }
+        .Array => {
+            p.enter_array()?
+            while p.next_elem_kind()? is .Some(_) {
+                validate_value(mut p, mut has_dup_key, depth + 1)?
+            }
+        }
+        .Object => {
+            p.enter_object()?
+            let keys: Set<str> = Set.new()
+            let key_scratch = std.bytes.Bytes.new()
+            while p.next_field_key_bytes(mut key_scratch)? is .Some(kb) {
+                let k = std.text.from_utf8_slice(kb) catch {
+                    std.Malformed { .. } => fail std.json.Bad { at: p.offset(), expected: "utf8", found: .Other },
+                }
+                if !keys.insert(move k) {
+                    has_dup_key = true
+                }
+                validate_value(mut p, mut has_dup_key, depth + 1)?
+            }
+        }
+    }
+}
+
+priv fn transition_kind(expected: u8, a: u8, b: u8) -> u8 {
+    if a == VAL_NONE || b == VAL_NONE {
+        return KIND_UNMATCHED
+    }
+    if a == expected {
+        if b == expected { KIND_BOTH_PASS } else { KIND_REGRESSED }
+    } else {
+        if b == expected { KIND_IMPROVED } else { KIND_BOTH_FAIL }
+    }
+}
+
+priv fn kind_json_literal(kind: u8) -> str {
+    if kind == KIND_REGRESSED { return "\"regressed\"" }
+    if kind == KIND_IMPROVED { return "\"improved\"" }
+    if kind == KIND_BOTH_PASS { return "\"both_pass\"" }
+    if kind == KIND_BOTH_FAIL { return "\"both_fail\"" }
+    "\"unmatched\""
+}
+
+pub fn score_bytes(input: [u8]) -> std.bytes.Bytes fails { ScoreError } {
+    std.bytes.validate_utf8(input) catch {
+        std.Malformed { .. } => fail ScoreError { has_line: false, line: 0, code: "invalid_utf8" },
+    }
+
+    let transitions: Map<str, u8> = Map.new()
+    let c_regressed: u64 = 0
+    let c_improved: u64 = 0
+    let c_both_pass: u64 = 0
+    let c_both_fail: u64 = 0
+    let c_unmatched: u64 = 0
+    let passes_a: u64 = 0
+    let passes_b: u64 = 0
+
+    let key_scratch = std.bytes.Bytes.with_capacity(32)
+    let line_no: u64 = 1
+    let start: u64 = 0
+    let total = input.len
+
+    while start <= total {
+        let end = start
+        while end < total && input[end] != 10 {
+            end += 1
+        }
+        let line = input[start..end]
+        if !is_blank_line(line) {
+            let p = std.json.Pull.with_surrogates(line, .Reject)
+            let top_kind = p.peek_kind() catch {
+                std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+            }
+            if !(top_kind is .Object) {
+                let nested_dup = false
+                validate_value(mut p, mut nested_dup, 0) catch {
+                    std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                }
+                if !has_only_json_ws(line, p.offset()) {
+                    fail ScoreError { has_line: true, line: line_no, code: "invalid_json" }
+                }
+                if nested_dup {
+                    fail ScoreError { has_line: true, line: line_no, code: "duplicate_key" }
+                }
+                fail ScoreError { has_line: true, line: line_no, code: "not_an_object" }
+            }
+
+            p.enter_object() catch {
+                std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+            }
+
+            let seen_id = false
+            let seen_expected = false
+            let seen_a = false
+            let seen_b = false
+            let has_extra = false
+            let has_dup_key = false
+            let extra_keys: Set<str> = Set.new()
+
+            let id_valid = false
+            let id_val = ""
+            let expected_valid = false
+            let expected_val: u8 = 0
+            let a_valid = false
+            let a_val: u8 = VAL_NONE
+            let b_valid = false
+            let b_val: u8 = VAL_NONE
+
+            loop {
+                key_scratch.clear()
+                let next_k = p.next_field_key_bytes(mut key_scratch) catch {
+                    std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                }
+                let .Some(kb) = next_k else { break }
+
+                if bytes_eq(kb, "id") {
+                    if seen_id { has_dup_key = true }
+                    seen_id = true
+                    let vk = p.peek_kind() catch {
+                        std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                    if vk is .Str {
+                        id_val = p.read_str() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        id_valid = true
+                    } else {
+                        id_valid = false
+                        validate_value(mut p, mut has_dup_key, 1) catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                    }
+                } else if bytes_eq(kb, "expected") {
+                    if seen_expected { has_dup_key = true }
+                    seen_expected = true
+                    let vk = p.peek_kind() catch {
+                        std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                    if vk is .Number {
+                        let raw_num = p.read_raw() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        if parse_bit_raw(raw_num) is .Some(v) {
+                            expected_val = v
+                            expected_valid = true
+                        } else {
+                            expected_valid = false
+                        }
+                    } else {
+                        expected_valid = false
+                        validate_value(mut p, mut has_dup_key, 1) catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                    }
+                } else if bytes_eq(kb, "a") {
+                    if seen_a { has_dup_key = true }
+                    seen_a = true
+                    let vk = p.peek_kind() catch {
+                        std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                    if vk is .Null {
+                        p.read_null() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        a_val = VAL_NONE
+                        a_valid = true
+                    } else if vk is .Number {
+                        let raw_num = p.read_raw() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        if parse_bit_raw(raw_num) is .Some(v) {
+                            a_val = v
+                            a_valid = true
+                        } else {
+                            a_valid = false
+                        }
+                    } else {
+                        a_valid = false
+                        validate_value(mut p, mut has_dup_key, 1) catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                    }
+                } else if bytes_eq(kb, "b") {
+                    if seen_b { has_dup_key = true }
+                    seen_b = true
+                    let vk = p.peek_kind() catch {
+                        std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                    if vk is .Null {
+                        p.read_null() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        b_val = VAL_NONE
+                        b_valid = true
+                    } else if vk is .Number {
+                        let raw_num = p.read_raw() catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                        if parse_bit_raw(raw_num) is .Some(v) {
+                            b_val = v
+                            b_valid = true
+                        } else {
+                            b_valid = false
+                        }
+                    } else {
+                        b_valid = false
+                        validate_value(mut p, mut has_dup_key, 1) catch {
+                            std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                        }
+                    }
+                } else {
+                    has_extra = true
+                    let k = std.text.from_utf8_slice(kb) catch {
+                        std.Malformed { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                    if !extra_keys.insert(move k) {
+                        has_dup_key = true
+                    }
+                    validate_value(mut p, mut has_dup_key, 1) catch {
+                        std.json.Bad { .. } => fail ScoreError { has_line: true, line: line_no, code: "invalid_json" },
+                    }
+                }
+            }
+
+            if !has_only_json_ws(line, p.offset()) {
+                fail ScoreError { has_line: true, line: line_no, code: "invalid_json" }
+            }
+            if has_dup_key {
+                fail ScoreError { has_line: true, line: line_no, code: "duplicate_key" }
+            }
+            if has_extra || !seen_id || !seen_expected || !seen_a || !seen_b {
+                fail ScoreError { has_line: true, line: line_no, code: "wrong_keys" }
+            }
+            if !id_valid || id_val.is_empty() {
+                fail ScoreError { has_line: true, line: line_no, code: "invalid_id" }
+            }
+            if !expected_valid {
+                fail ScoreError { has_line: true, line: line_no, code: "invalid_expected" }
+            }
+            if !a_valid || !b_valid {
+                fail ScoreError { has_line: true, line: line_no, code: "invalid_answer" }
+            }
+            if transitions.contains_str(id_val) {
+                fail ScoreError { has_line: true, line: line_no, code: "duplicate_id" }
+            }
+
+            let kind = transition_kind(expected_val, a_val, b_val)
+            if kind == KIND_REGRESSED { c_regressed += 1 }
+            else if kind == KIND_IMPROVED { c_improved += 1 }
+            else if kind == KIND_BOTH_PASS { c_both_pass += 1 }
+            else if kind == KIND_BOTH_FAIL { c_both_fail += 1 }
+            else { c_unmatched += 1 }
+
+            if a_val == expected_val { passes_a += 1 }
+            if b_val == expected_val { passes_b += 1 }
+            transitions.insert(move id_val, kind)
+        }
+
+        if end == total {
+            break
+        }
+        start = end + 1
+        line_no += 1
+    }
+
+    let eligible = transitions.len()
+    let matched = eligible - c_unmatched
+
+    let out = std.bytes.Bytes.with_capacity(256 + eligible * 24)
+    out.push_str("{\"transitions\":{")
+    let first = true
+    transitions.for_each { k, kind =>
+        if !first {
+            out.push_byte(44)
+        }
+        first = false
+        std.json.push_str(mut out, k)
+        out.push_byte(58)
+        out.push_str(kind_json_literal(kind))
+    }
+    out.push_str("},\"counts\":{\"regressed\":")
+    out.push_u64(c_regressed)
+    out.push_str(",\"improved\":")
+    out.push_u64(c_improved)
+    out.push_str(",\"both_pass\":")
+    out.push_u64(c_both_pass)
+    out.push_str(",\"both_fail\":")
+    out.push_u64(c_both_fail)
+    out.push_str(",\"unmatched\":")
+    out.push_u64(c_unmatched)
+    out.push_str("},\"eligible\":")
+    out.push_u64(eligible)
+    out.push_str(",\"passes_a\":")
+    out.push_u64(passes_a)
+    out.push_str(",\"passes_b\":")
+    out.push_u64(passes_b)
+    out.push_str(",\"matched\":")
+    out.push_u64(matched)
+    out.push_str(",\"matched_delta_pp\":")
+    if matched == 0 {
+        out.push_str("null")
+    } else {
+        let diff: i64 = c_improved.to_i64() - c_regressed.to_i64()
+        let num: i64 = 100 * diff
+        let m_i64: i64 = matched.to_i64()
+        if num % m_i64 == 0 {
+            out.push_i64(num / m_i64)
+        } else {
+            let delta = num.to_f64() / matched.to_f64()
+            if std.f64.trunc(delta) == delta {
+                out.push_i64(delta.to_i64())
+            } else {
+                let fs = ""
+                std.text.push_f64_shortest(mut fs, delta)
+                out.push_str(fs)
+            }
+        }
+    }
+    out.push_str("}\n")
+    move out
+}
+
+pub fn run_cli() -> u8 needs { std.sys.Stdio } {
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("{\"error\":\"io_error\",\"line\":null}")
+            return 2
+        }
+    }
+    let out = score_bytes(input.view_of()) catch {
+        ScoreError { has_line, line, code } => {
+            let err = std.bytes.Bytes.with_capacity(64)
+            err.push_str("{\"error\":")
+            std.json.push_str(mut err, code)
+            err.push_str(",\"line\":")
+            if has_line {
+                err.push_u64(line)
+            } else {
+                err.push_str("null")
+            }
+            err.push_str("}")
+            let err_str = err.to_str() catch {
+                std.Malformed { .. } => "{\"error\":\"internal\",\"line\":null}",
+            }
+            std.sys.Stdio.eprintln(err_str)
+            return 2
+        }
+    }
+    std.sys.Stdio.write_out(out.view_of()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("{\"error\":\"io_error\",\"line\":null}")
+            return 2
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    run_cli()
+}
+
+test "golden five-row fixture" {
+    let input = "{\"id\":\"c1\",\"expected\":1,\"a\":1,\"b\":0}\n{\"id\":\"c2\",\"expected\":0,\"a\":1,\"b\":0}\n{\"id\":\"c3\",\"expected\":1,\"a\":1,\"b\":1}\n{\"id\":\"c4\",\"expected\":0,\"a\":1,\"b\":1}\n{\"id\":\"c5\",\"expected\":1,\"a\":null,\"b\":1}\n"
+    let out = score_bytes(std.bytes.of_str(input).view_of())?
+    assert out.to_str()? == "{\"transitions\":{\"c1\":\"regressed\",\"c2\":\"improved\",\"c3\":\"both_pass\",\"c4\":\"both_fail\",\"c5\":\"unmatched\"},\"counts\":{\"regressed\":1,\"improved\":1,\"both_pass\":1,\"both_fail\":1,\"unmatched\":1},\"eligible\":5,\"passes_a\":2,\"passes_b\":3,\"matched\":4,\"matched_delta_pp\":0}\n"
+}
+
+test "empty input" {
+    let out = score_bytes(std.bytes.of_str("").view_of())?
+    assert out.to_str()? == "{\"transitions\":{},\"counts\":{\"regressed\":0,\"improved\":0,\"both_pass\":0,\"both_fail\":0,\"unmatched\":0},\"eligible\":0,\"passes_a\":0,\"passes_b\":0,\"matched\":0,\"matched_delta_pp\":null}\n"
+}
+
+test "rejects duplicate id and emits empty stdout" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("{\"id\":\"x\",\"expected\":1,\"a\":1,\"b\":1}\n{\"id\":\"x\",\"expected\":1,\"a\":1,\"b\":1}\n")
+        assert run_cli() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "{\"error\":\"duplicate_id\",\"line\":2}\n"
+    }
+}
