@@ -34,7 +34,9 @@ async def complete(profile, messages, max_tokens):
     if provider == "mock":
         return encode(
             {
-                "summary": "Mock response · Synthetic demonstration. No model was called.",
+                "summary": "No model is connected. Open Settings to connect a model. This is a synthetic mock response."
+                if profile.get("unconfigured")
+                else "Mock response · Synthetic demonstration. No model was called.",
                 "uncertainties": ["No live assessment."],
             }
         ), Usage(calls=1, cost_usd=0)

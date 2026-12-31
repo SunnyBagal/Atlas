@@ -23,7 +23,8 @@ from atlas.core.jobs import audit
 from atlas.core.models import Agent, Input, ListPage, Preferences, Profile
 
 router = APIRouter()
-OLLAMA = "http://127.0.0.1:11434"
+from atlas.core.discovery import OLLAMA, refresh
+
 PROVIDERS = {
     "mock": ("Deterministic demo", "in-process", None),
     "ollama": ("Ollama", OLLAMA, None),
@@ -34,23 +35,6 @@ PROVIDERS = {
     ),
     "anthropic": ("Anthropic", "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
 }
-
-
-async def installed():
-    try:
-        async with httpx.AsyncClient(timeout=2, trust_env=False) as c:
-            data = (await c.get(OLLAMA + "/api/tags")).raise_for_status().json()
-            return [
-                {
-                    "id": m["name"],
-                    "kind": "embedding" if "embed" in m["name"].lower() else "chat",
-                }
-                for m in data["models"]
-                if not m.get("remote_host")
-                and not m["name"].endswith((":cloud", "-cloud"))
-            ]
-    except (httpx.HTTPError, KeyError, ValueError):
-        return None
 
 
 class Provider(BaseModel):
@@ -100,11 +84,11 @@ async def allowed(db, id, enabled):
     )
 
 
-async def provider(id, enabled):
+async def provider(id, enabled, installed=None):
     label, url, key = PROVIDERS[id]
     valid = configured(id)
     models = (
-        await installed()
+        installed
         if id == "ollama"
         else ([{"id": "mock", "kind": "chat"}] if not key else [])
     )
@@ -127,9 +111,10 @@ async def provider(id, enabled):
 
 @router.get("/providers", response_model=ListPage[Provider])
 async def providers(db: DB, page: Page):
+    inventory = await refresh(db)
     return page.page(
         [
-            await provider(r["id"], await allowed(db, **r))
+            await provider(r["id"], await allowed(db, **r), inventory)
             for r in await rows(db, "select id,enabled from core.providers order by id")
         ]
     )
@@ -158,10 +143,12 @@ async def toggle(id: str, body: Toggle, db: DB):
         provider_id(id),
         digest(PROVIDERS[id][1]),
     )
-    return await provider(id, body.enabled)
+    return await provider(
+        id, body.enabled, await refresh(db) if id == "ollama" else None
+    )
 
 
-PROFILE = "profile,provider,model,temperature,max_tokens,version"
+PROFILE = "profile,provider,model,temperature,max_tokens,version,unconfigured"
 
 
 @router.get("/model-profiles", response_model=ListPage[Profile])
@@ -185,7 +172,7 @@ async def update_profile(db: DB, profile: str, body: Profile):
         conflict("Local profile requires a local provider")
     return await one(
         db,
-        f"update core.model_profiles set provider=:provider,model=:model,temperature=:temperature,max_tokens=:max_tokens,version=version+1 where profile=:p returning {PROFILE}",
+        f"update core.model_profiles set provider=:provider,model=:model,temperature=:temperature,max_tokens=:max_tokens,version=version+1,unconfigured=false where profile=:p returning {PROFILE}",
         p=profile,
         **body.model_dump(),
     )

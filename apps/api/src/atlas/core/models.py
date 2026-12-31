@@ -27,7 +27,7 @@ class Flags(Input):
 class Preferences(Input):
     version: int = 1
     time_zone: str = "Asia/Kolkata"
-    theme: Literal["system", "light", "dark"] = "system"
+    theme: Literal["system", "light", "dark"] = "dark"
     retention_days: int = Field(90, ge=1, le=3650)
     daily_token_budget: int = Field(50000, ge=0)
     max_calls_per_run: int = Field(3, ge=1, le=20)
@@ -35,6 +35,7 @@ class Preferences(Input):
 
 
 class Profile(Input):
+    unconfigured: bool = False
     version: int
     profile: str | None = None
     provider: Literal["mock", "ollama", "openai_compatible", "anthropic"]
@@ -217,7 +218,13 @@ class Isolation(BaseModel):
     reason: str | None
 
 
+class ModelHealth(BaseModel):
+    status: Literal["ok", "unconfigured", "unreachable"]
+    detail: str
+
+
 class Health(BaseModel):
+    models: ModelHealth
     status: Literal["ok", "degraded"]
     db: bool
     worker: Heartbeat

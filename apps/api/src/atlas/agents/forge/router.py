@@ -373,7 +373,7 @@ async def save(body: Save, db: DB):
     a = await attempt(body.attempt_id, db)
     if a["status"] in ("queued", "running"):
         conflict()
-    content = f"# {body.title}\n\n{body.note}\n\nAttempt {a['id']} · version {a['exercise_version']} · {a['status']} · {'assisted' if a['assisted'] else 'unaided'}\n\n{a['code']}"
+    content = f"# {body.title}\n\n{body.note}\n\nEvidence: self-run, not proctored.\n\nAttempt {a['id']} · version {a['exercise_version']} · {a['status']} · {'assisted' if a['assisted'] else 'unaided'}\n\n{a['code']}"
     return await artifact(db, "forge", "learning", body.title, content, a["run_id"])
 
 

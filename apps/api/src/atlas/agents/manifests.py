@@ -7,21 +7,21 @@ MANIFESTS = {
         "#A99DF8",
         "Practice PyTorch and evaluation skills.",
     ),
-    "prism": ("Research Scientist", "#7CDADF", "Examine research evidence."),
+    "prism": ("Research Scientist", "#62CFEA", "Examine research evidence."),
     "vector": (
         "Career Strategist",
-        "#8EA8FF",
+        "#80AEFF",
         "Plan career moves using approved evidence.",
     ),
-    "signal": ("Content Growth", "#F6BA73", "Draft educational content."),
-    "foundry": ("Product Engineer", "#ACD681", "Build software and review progress."),
-    "radar": ("Product Intelligence", "#76BBFB", "Compare product opportunities."),
+    "signal": ("Content Growth", "#FC9A9E", "Draft educational content."),
+    "foundry": ("Product Engineer", "#F2BE75", "Build software and review progress."),
+    "radar": ("Product Intelligence", "#BEDC82", "Compare product opportunities."),
     "lens": (
         "Evaluation Critic",
         "#FFAA78",
         "Replay saved outputs against a locked contract.",
     ),
-    "loom": ("Agent Architect", "#E89ABE", "Review agent designs and trade-offs."),
+    "loom": ("Agent Architect", "#96A6FF", "Review agent designs and trade-offs."),
 }
 
 

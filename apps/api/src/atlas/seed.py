@@ -6,8 +6,9 @@ from atlas.agents.forge.curriculum import import_curriculum
 from atlas.agents.manifests import MANIFESTS, manifest
 from atlas.core.auth import digest
 from atlas.core.db import DATA, ROOT, WORKSPACE, encode, engine, execute, first
+from atlas.core.discovery import refresh
 from atlas.core.models import Preferences
-from atlas.core.settings import PROVIDERS, installed
+from atlas.core.settings import PROVIDERS
 from atlas.demo import seed_demo
 
 
@@ -36,6 +37,12 @@ async def seed(db):
         db,
         "insert into core.preferences(settings) values(:s) on conflict do nothing",
         s=Preferences.model_validate({}).model_dump_json(exclude={"version"}),
+    )
+    # Rows the owner has never edited follow the current default theme.
+    await execute(
+        db,
+        """update core.preferences set settings=jsonb_set(settings::jsonb,'{theme}','"dark"')
+    where version=1 and settings->>'theme'='system'""",
     )
     for i, slug in enumerate(MANIFESTS, 1):
         prompt = next((ROOT / "Atlas_build/runtime").glob(f"{i:02}-*.md")).read_text()
@@ -68,24 +75,7 @@ async def seed(db):
             id=id,
             e=key is None,
         )
-    available = await installed() or []
-    for p in ("fast", "balanced", "reasoning", "local", "embedding", "judge"):
-        model = next(
-            (
-                m["id"]
-                for m in available
-                if (m["kind"] == "embedding") == (p == "embedding")
-            ),
-            None,
-        )
-        await execute(
-            db,
-            "insert into core.model_profiles(profile,provider,model,temperature,max_tokens) values(:p,:provider,:m,0.2,2048) on conflict do nothing",
-            p=p,
-            provider="ollama" if model else "mock",
-            m=model or "mock",
-        )
-
+    await refresh(db)
     await import_curriculum(db)
 
 
