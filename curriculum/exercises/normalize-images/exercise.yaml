@@ -1,0 +1,41 @@
+slug: normalize-images
+skill: dtype-device
+title: Normalise a batch of images
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    There are three separate changes here: axis order, dtype and scale. Which of them must come
+    before any arithmetic?
+  - |
+    Check two lines closely. The one that reorders axes: does it move axes, or only relabel the
+    same memory? And the one that builds the mean: what shape does it have when it meets
+    `(B, C, H, W)`, and on which device was it created?
+  - |
+    `permute` moves axes and `reshape` does not. The mean and the standard deviation need three
+    properties to fit the images: the requested dtype, the device of the input, and a shape that
+    lines up with the channel axis.
+tests:
+  - {name: test_single_pixel, description: "One pixel with values worked out by hand", hidden: false}
+  - {name: test_shape_and_dtype, description: "Returns (B, C, H, W) in float32", hidden: false}
+  - {name: test_channels_stay_together, description: "Each output channel holds the values of one input channel", hidden: true}
+  - {name: test_width_equals_channels, description: "The mean is applied per channel even when W equals C", hidden: true}
+  - {name: test_requested_dtype, description: "The dtype argument is respected", hidden: true}
+  - {name: test_other_device, description: "Works on a device other than the CPU (checked with the meta device)", hidden: true}
+  - {name: test_rejects_float_images, description: "Images that are already float raise TypeError", hidden: true}
+  - {name: test_input_unchanged, description: "The input batch is not modified", hidden: true}
+solution_md: |
+  - `permute(0, 3, 1, 2)` moves the channel axis. `reshape(B, C, H, W)` gives the same *shape*
+    and scrambles the pixels, because it reads memory in the old order.
+  - Conversion comes first. After it, division by 255 and subtraction happen in floating point.
+  - `torch.tensor(mean, dtype=..., device=images.device)` keeps the function usable on a GPU.
+    Without `device=` it works on the CPU and fails later, somewhere else.
+  - `view(-1, 1, 1)` lines the values up with the channel axis. A bare `(C,)` tensor lines up
+    with the **width**, which raises for most images and is silent when W equals C.
+  - Rejecting float input prevents a common double-scaling bug: images already in 0..1 would be
+    divided by 255 again and come out almost constant.
+rubric:
+  - Explains the difference between permute and reshape for this task.
+  - States where the dtype conversion happens and why it comes first.
+  - Explains how the mean tensor gets its device and its shape.

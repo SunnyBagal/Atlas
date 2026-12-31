@@ -1,0 +1,264 @@
+slug: dtype-device
+skill: dtype-device
+title: Dtypes and devices
+objective: Predict the dtype and device of a result, prevent integer wraparound and precision loss, and write code that runs on any device.
+est_minutes: 45
+sections:
+  - slug: containers
+    kind: intuition
+    title: Every number lives in a fixed-size container
+    body_md: |
+      A Python `int` grows as needed. A tensor element does not. A `uint8` holds 0 to 255 and
+      nothing else, so `10 - 20` cannot be -10. It wraps around to 246, without a warning.
+      A `float16` holds nothing above 65504, and beyond that you get `inf`.
+
+      Two questions decide whether a line of tensor code is right:
+
+      1. **In what dtype is the arithmetic done?** Converting afterwards does not repair a value
+         that already wrapped.
+      2. **Where is each operand stored?** An operation runs on one device. PyTorch will not
+         copy a tensor from CPU to GPU for you.
+
+      Device mistakes almost always raise. Dtype mistakes often do not, so this lesson spends
+      more time on those.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: promotion
+    kind: concept
+    title: Which dtype wins
+    body_md: |
+      For elementwise operations between different dtypes, PyTorch promotes. There are three
+      categories, in order: bool, integer, floating point (complex comes after them). There are
+      also three kinds of operand, from strongest to weakest: tensors with at least one
+      dimension, zero-dimensional tensors, and Python numbers.
+
+      The rule that covers most cases: **a weaker kind of operand changes the result dtype only
+      if its category is higher.**
+
+      - `uint8` tensor + Python `200`: both are integers, so the result stays `uint8`. It can wrap.
+      - `int64` tensor + Python `0.5`: the category goes up, so the result is the default float
+        dtype, `float32`.
+      - `float32` tensor + zero-dimensional `float64` tensor: same category, stays `float32`.
+      - `float32` tensor + one-dimensional `float64` tensor: equal strength, so the wider dtype
+        wins, `float64`.
+
+      The last case is how `float64` spreads through a program. NumPy creates `float64` by
+      default, and `torch.from_numpy` keeps it.
+
+      True division `/` on integers gives a float. `//` stays integer. Summing a `uint8` or bool
+      tensor returns `int64`, so a plain sum does not wrap. `mean()` refuses integer and bool
+      input.
+
+      Matrix multiplication does **not** promote. Mixing dtypes in `@` or passing the wrong
+      dtype to `nn.Linear` raises an error.
+    code: |
+      import torch
+
+      u8 = torch.tensor([100], dtype=torch.uint8)
+      f32 = torch.ones(1)
+
+      print((u8 + 200).tolist(), (u8 + 200).dtype)  # -> [44] torch.uint8
+      print((torch.tensor([1, 2]) + 0.5).dtype)  # -> torch.float32
+      print((f32 + torch.tensor(1.0, dtype=torch.float64)).dtype)  # -> torch.float32
+      print((f32 + torch.tensor([1.0], dtype=torch.float64)).dtype)  # -> torch.float64
+      print(torch.tensor([200, 200], dtype=torch.uint8).sum())  # -> tensor(400)
+
+      try:
+          torch.ones(2, 2) @ torch.ones(2, 2, dtype=torch.float64)
+      except RuntimeError as exc:
+          print(type(exc).__name__)  # -> RuntimeError
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-uint8
+    kind: prediction
+    title: "Predict: the absolute difference of two pixels"
+    body_md: |
+      Two images are stored as `uint8`. This code measures how much one pixel changed. Commit to
+      a value before you choose.
+    code: |
+      import torch
+
+      before = torch.tensor([20], dtype=torch.uint8)
+      after = torch.tensor([10], dtype=torch.uint8)
+      change = (after - before).abs().float()
+      print(change.item())
+    options:
+      - {id: a, text: "10.0"}
+      - {id: b, text: "-10.0"}
+      - {id: c, text: "246.0"}
+      - {id: d, text: "It raises, because uint8 cannot hold a negative number."}
+    answer: c
+    explanation_md: |
+      Prints `246.0`. Work through it in order. `after - before` is computed in `uint8`, where
+      10 - 20 = -10 wraps to 256 - 10 = 246. `abs()` then sees 246, which is already
+      non-negative, and does nothing. `float()` faithfully converts the wrong number.
+
+      Every step is reasonable on its own. The dtype change comes one operation too late.
+      Note the asymmetry as well: with the images swapped, the answer is a correct 10.0. A test
+      in which every pixel gets brighter will not find this bug.
+
+      The fix is to widen before subtracting: `after.to(torch.int16) - before.to(torch.int16)`,
+      or convert both to float.
+
+  - slug: float-precision
+    kind: concept
+    title: What each float dtype can and cannot represent
+    body_md: |
+      | dtype | largest finite value | gap between 1.0 and the next number |
+      |---|---|---|
+      | `float32` | about 3.4e38 | about 1.2e-7 |
+      | `float16` | 65504 | about 9.8e-4 |
+      | `bfloat16` | about 3.4e38 | about 7.8e-3 |
+
+      `float16` runs out of **range**: squaring 300 overflows. `bfloat16` keeps the range of
+      `float32` and gives up **precision**: it has only two to three significant decimal digits.
+
+      The gap grows with the size of the number. In `float32`, the integers stop being exact at
+      2**24 = 16,777,216, and adding 1 there changes nothing. If you add millions of small
+      numbers one by one to a growing `float32` total, the late ones partly vanish. Keep long
+      running totals in a Python float, or in `float64`, and count examples with integers.
+
+      Compare floats with a tolerance (`torch.allclose`), not with `==`.
+    code: |
+      import torch
+
+      print(torch.finfo(torch.float16).max, torch.finfo(torch.bfloat16).eps)  # -> 65504.0 0.0078125
+      print((torch.tensor([300.0], dtype=torch.float16) ** 2).item())  # -> inf
+      print((torch.tensor(1.0, dtype=torch.bfloat16) + 0.003).item())  # -> 1.0
+
+      big = torch.tensor(2.0**24)
+      print((big + 1 == big).item())  # -> True
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: boundaries
+    kind: example
+    title: "Worked example: the dtypes a training step expects"
+    body_md: |
+      Most dtype errors appear where data enters the model. Follow one batch through:
+
+      1. Images arrive as `uint8`. The first layer has `float32` weights, so the images must be
+         converted: `images.float() / 255`.
+      2. Features from NumPy arrive as `float64`. `nn.Linear` rejects them. Convert once at the
+         boundary with `.float()`. Do not convert the model to `float64` to silence the error,
+         because that doubles its memory and MPS does not support `float64` at all.
+      3. Class labels for `F.cross_entropy` are **indices**, so they need an integer dtype:
+         `int64`. In PyTorch 2.16.0, `int32` labels are rejected too.
+      4. Binary labels for `F.binary_cross_entropy_with_logits` are **probabilities**, so they
+         need a float dtype.
+
+      Points 3 and 4 look inconsistent until you ask what the target means. One is used to look
+      something up. The other is used in arithmetic.
+    code: |
+      import numpy as np
+      import torch
+      import torch.nn.functional as F
+
+      print(torch.from_numpy(np.ones(2)).dtype)  # -> torch.float64
+
+      logits = torch.zeros(2, 3)
+      print(round(F.cross_entropy(logits, torch.tensor([1, 2])).item(), 4))  # -> 1.0986
+      for bad in (torch.int32, torch.float32):
+          try:
+              F.cross_entropy(logits, torch.tensor([1, 2], dtype=bad))
+          except RuntimeError:
+              print("rejected", bad)
+      # -> rejected torch.int32
+      # -> rejected torch.float32
+
+      labels = torch.tensor([1, 0])
+      print(round(F.binary_cross_entropy_with_logits(torch.zeros(2), labels.float()).item(), 4))  # -> 0.6931
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: devices
+    kind: concept
+    title: Code that runs on any device
+    body_md: |
+      All tensors in an operation must be on the same device. The exception is a zero-dimensional
+      CPU tensor, which may be combined with a tensor elsewhere, just like a Python number.
+
+      Three habits remove most device errors:
+
+      - **Create new tensors next to an existing one.** Inside a function, write
+        `torch.tensor(values, device=x.device)` or `torch.zeros_like(x)`. A bare
+        `torch.zeros(3)` is created on the CPU and works on your laptop until the day `x` is on
+        a GPU.
+      - **Assign the result when you move a tensor.** `x.to(device)` returns a tensor and leaves
+        `x` where it was. `model.to(device)` is different: it moves the module's parameters in
+        place and returns the same module.
+      - **Take the device from the data, not from a global.** A function that reads `x.device`
+        works for every caller.
+
+      You can test this without a GPU. The `meta` device stores shape, dtype and device but no
+      values, and mixing it with a CPU tensor raises. If a function runs on a `meta` input, it
+      does not secretly create CPU tensors. It cannot run code that reads values, such as
+      `.item()` or `if x.max() > 1`. The exercise tests use this trick.
+
+      Reading a value back (`.item()`, `.tolist()`, `print`) forces an accelerator to finish its
+      queued work. On a GPU, a `.item()` in every step of a tight loop costs time.
+    code: |
+      import torch
+      from torch import nn
+
+      x = torch.ones(2, 3, device="meta")
+
+      try:
+          x - torch.tensor([1.0, 2.0, 3.0])
+      except RuntimeError:
+          print("mixed devices")  # -> mixed devices
+
+      shift = torch.tensor([1.0, 2.0, 3.0], device=x.device)
+      print((x - shift).device, (x * torch.tensor(2.0)).device)  # -> meta meta
+
+      cpu = torch.ones(2)
+      cpu.to("meta")
+      print(cpu.device)  # -> cpu
+
+      layer = nn.Linear(2, 1)
+      layer.to("meta")
+      print(layer.weight.device)  # -> meta
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Fix the frame difference** is a debugging task. The metric is right for some pairs of
+      frames and wrong for others. Find a pair of single-pixel frames that breaks it before you
+      change the code.
+
+      **Normalise a batch of images** combines both halves of the lesson: choose where to
+      convert, get the axes in the right order, and create the constants on the right device.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Arithmetic happens in the promoted dtype of the operands. Widen before you compute.
+      - A Python number or zero-dimensional tensor changes the dtype only if it moves to a higher
+        category.
+      - `uint8` wraps silently. `float16` overflows to `inf`. `bfloat16` rounds coarsely.
+      - Class indices are `int64`. Anything used in arithmetic against logits is float.
+      - Create tensors on `x.device`. Assign the result of `tensor.to(...)`.
+
+      Without running it: what are the dtype and value of
+      `torch.tensor([250], dtype=torch.uint8) + 10`? And of the same expression with `+ 10.0`?
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [fix-frame-difference, normalize-images]

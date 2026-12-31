@@ -1,0 +1,39 @@
+slug: fix-frame-difference
+skill: dtype-device
+title: Fix the frame difference
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    Try one pixel that gets brighter and one that gets darker, by the same amount. Do they give
+    the same result? Should they?
+  - |
+    Look at the dtype of `diff`, and at the dtype the subtraction itself is done in. By the time
+    `abs` runs, the damage is done.
+  - |
+    Widen both frames before subtracting. Your intermediate dtype has to hold every value from
+    -255 to 255, so check that range against the dtype you choose. Validate shapes and dtypes
+    first, so that nothing broadcasts.
+tests:
+  - {name: test_darker_and_brighter, description: "Equal changes in both directions count equally", hidden: false}
+  - {name: test_identical_frames, description: "Identical frames show no change", hidden: false}
+  - {name: test_full_range, description: "The largest possible change is measured correctly", hidden: true}
+  - {name: test_matches_a_plain_loop, description: "Random frames agree with a loop over pixels", hidden: true}
+  - {name: test_threshold_is_strict, description: "A change equal to the threshold does not count as changed", hidden: true}
+  - {name: test_symmetric, description: "Swapping the frames does not change the result", hidden: true}
+  - {name: test_invalid_inputs_raise, description: "Different shapes or a dtype other than uint8 raise ValueError", hidden: true}
+solution_md: |
+  The subtraction ran in `uint8`, so every pixel that got darker by `d` was reported as a
+  change of `256 - d`. Calling `abs()` afterwards cannot help, because 246 is already positive.
+
+  The intermediate dtype must cover -255 to 255. `int16` does. `int8` does not: it stops at 127,
+  so pixels above that wrap during the conversion and the bug moves to bright images. `float32`
+  also works, since it represents all these integers exactly.
+
+  Requiring `uint8` keeps the threshold meaningful. A float image scaled to 0..1 would never
+  exceed a threshold of 25 and would be reported as "no change".
+rubric:
+  - Gives a concrete pair of pixel values that triggered the bug, with the wrong result.
+  - Explains why `abs()` or `.float()` after the subtraction does not help.
+  - Justifies the chosen intermediate dtype by its range.
