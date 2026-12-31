@@ -3,6 +3,7 @@ import math
 import os
 import random
 from collections import defaultdict
+from pathlib import Path
 
 from atlas import lens_scorer as reference
 from atlas.core.db import encode
@@ -28,8 +29,23 @@ async def score(items, opt_in, synthetic):
         data = b"".join((encode(r) + "\n").encode() for r in items)
         if len(data) > 50_000_000:
             raise ValueError("Input exceeds 50 MB")
+        path = Path(binary).resolve(strict=True)
+        if not Path("/usr/bin/sandbox-exec").exists():
+            raise ValueError("Blood isolation unavailable")
+        policy = f"""(version 1)
+        (deny default)
+        (import "dyld-support.sb")
+        (allow sysctl-read)
+        (allow process-exec (literal {json.dumps(str(path))}))
+        (allow file-read* file-map-executable (literal {json.dumps(str(path))}) (subpath "/usr/lib") (subpath "/System/Library"))
+        """
         code, out, _ = await limited(
-            [binary], data, 30, limit=50_000_000, env={}, cwd="/"
+            ["/usr/bin/sandbox-exec", "-p", policy, str(path)],
+            data,
+            30,
+            limit=50_000_000,
+            env={},
+            cwd="/",
         )
         if code == 2:
             raise RuntimeError("Scorer rejected input")

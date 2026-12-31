@@ -119,3 +119,90 @@ async def test_gate_bootstrap(monkeypatch):
     assert gate(c, result, 1, [])["decision"] == "block"
     assert gate(c, result, 0, [])["decision"] == "inconclusive"
     assert gate(c | {"min_matched": 20}, result, 0, [])["decision"] == "pass"
+
+
+async def test_native_scorer(monkeypatch):
+    import pytest
+
+    path = ROOT / "experiments/blood/lens/build/lens"
+    if not path.exists():
+        pytest.skip("Optional Blood binary not built")
+    monkeypatch.setenv("ATLAS_BLOOD_LENS_BIN", str(path))
+    monkeypatch.delenv("BLOOD_EXPERIMENT_LENS", raising=False)
+    fixture = ROOT / "Atlas_build/fixtures"
+    items = [
+        json.loads(line)
+        for line in (fixture / "paired.jsonl").read_text().splitlines()
+        if line
+    ]
+    output, meta = await score(items, True, True)
+    assert meta["engine"] == "blood", meta
+    assert output == json.loads((fixture / "expected.json").read_text())
+    _, fallback = await score(items, True, False)
+    assert fallback["engine"] == "python"
+
+
+async def test_lost_and_excluded(client):
+    data = {
+        "name": "Synthetic missing outputs",
+        "origin": "synthetic",
+        "format": "jsonl",
+        "content": "\n".join(
+            json.dumps(r)
+            for r in [
+                {"id": "lost", "expected": 1, "a": 1, "b": None, "b_status": "timeout"},
+                {"id": "pending", "expected": None, "a": 1, "b": 0},
+                {"id": "sealed", "expected": 1, "a": 0, "b": 1, "split": "holdout"},
+            ]
+        ),
+    }
+    dataset = (await client.post("eval/datasets", json=data)).json()
+    c = (
+        await client.post(
+            "eval/contracts",
+            json={
+                "name": "Synthetic",
+                "min_matched": 20,
+                "critical_case_ids": ["lost"],
+            },
+        )
+    ).json()
+    await client.post("eval/contracts/" + c["id"] + "/lock")
+    payload = {
+        "contract_id": c["id"],
+        "dataset_version_id": dataset["versions"][0]["id"],
+        "a": {"label": "a", "config": {}},
+        "b": {"label": "b", "config": {}},
+        "kind": "replay",
+    }
+    run = (await client.post("eval/runs", json=payload)).json()
+    assert run["total"] == 2
+    async with engine.begin() as db:
+        job = await claim(db)
+    await process(job)
+    cmp = (await client.get("eval/comparisons")).json()["items"][0]
+    assert cmp["matched"] == 0 and cmp["matched_delta_pp"] is None
+    assert cmp["gate"]["decision"] == "block"
+    assert cmp["candidate_lost"] == cmp["awaiting_reference"] == 1
+    assert cmp["variants"]["b"]["conditional_pass_rate"] is None
+    assert cmp["variants"]["b"]["timeout"] == 1
+    assert cmp["variants"]["b"]["excluded"] == 1
+
+
+async def test_demo_preserves_import(client):
+    from atlas.demo import reset, seed_demo
+
+    async with engine.begin() as db:
+        await seed_demo(db)
+        await seed_demo(db)
+    data = {
+        "name": "My synthetic cases",
+        "origin": "synthetic",
+        "format": "csv",
+        "content": "id,expected,a,b\na,1,1,0",
+    }
+    saved = (await client.post("eval/datasets", json=data)).json()
+    await reset()
+    datasets = (await client.get("eval/datasets")).json()["items"]
+    assert len(datasets) == 2 and sum(d["is_demo"] for d in datasets) == 1
+    assert any(d["id"] == saved["id"] for d in datasets)

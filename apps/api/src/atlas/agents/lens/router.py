@@ -157,6 +157,13 @@ class VariantInput(Input):
     config: dict
 
 
+SplitName = Literal["dev", "calibration", "holdout", "unassigned"]
+
+
+def default_splits() -> list[SplitName]:
+    return ["dev", "calibration", "unassigned"]
+
+
 class Replay(Input):
     contract_id: UUID
     dataset_version_id: UUID
@@ -164,7 +171,7 @@ class Replay(Input):
     b: VariantInput
     kind: Literal["replay"]
     splits: list[Literal["dev", "calibration", "holdout", "unassigned"]] = Field(
-        default_factory=lambda: ["dev", "calibration", "unassigned"]
+        default_factory=default_splits
     )
 
 
@@ -502,7 +509,24 @@ async def override(id: UUID, case_id: str, body: Override, db: DB):
     return await detail(id, case_id, db)
 
 
-@router.get("/reviews/next")
+class BlindOutput(BaseModel):
+    output: str | None
+
+
+class BlindReview(BaseModel):
+    id: UUID
+    input: str | None
+    expected_text: str | None
+    left: BlindOutput
+    right: BlindOutput
+    remaining: int
+
+
+class Revealed(BaseModel):
+    revealed: dict[str, Literal["a", "b"]]
+
+
+@router.get("/reviews/next", response_model=BlindReview | None)
 async def blind(comparison_id: UUID, db: DB):
     item = await first(
         db,
@@ -535,7 +559,7 @@ class Verdict(Input):
     note: str | None = None
 
 
-@router.post("/reviews/{id}")
+@router.post("/reviews/{id}", response_model=Revealed)
 async def verdict(id: UUID, body: Verdict, db: DB):
     r = await first(
         db,
