@@ -11,3 +11,4 @@
 | D8 | One scorer reference, `atlas/lens_scorer.py`, used by the app, CLI and Blood parity tests | Prevents two "reference" implementations drifting | - |
 | D9 | Workers share one tree with strict directory ownership; only the orchestrator commits | Simpler than worktrees for disjoint directories | Overlapping work |
 | D10 | Python stays the default LENS scorer; Blood is an opt-in experiment | Blood's CLI is 7-16x faster than the Python CLI, but the app scores rows already in memory, where in-process Python is about 11-220x faster than calling Blood | LENS regularly scores raw JSONL files of 50,000+ rows |
+| D11 | LENS chat may explain a gate decision but never make one; the server states the stored result | Observed: a 3B local model advised shipping a candidate the contract blocks | - |
