@@ -7,3 +7,5 @@
 - 2026-12-31: T-101 M1-M4 checked by running them; found P1 F1 (torch.optim fails in Code Lab). T-104 and T-106 verified. T-107 assigned.
 - 2026-12-31: F1 fixed and verified. New P1s: LENS chat contradicted a contract (G1), wrong default models (G2), forgeable Code Lab results (G3, found by T-107; the orchestrator had wrongly reported this as contained).
 - 2026-12-31: G1 and G3 verified. G2b (silent fallback to mock) found and assigned. First live UI review done: 6 items. The dev database contains e2e test records and must be recreated, after checking for owner data, before handover.
+- 2026-12-31 19:13: Codex reached its usage limit (resets 20:08). Orchestrator temporarily owns `apps/api/` for H1-H3 and J1-J3; Codex must re-read before editing again.
+- 2026-12-31 19:30: T-107 done (9/9 e2e on an isolated stack), T-108 done and checked (15 solutions pass, 72 of 72 wrong answers rejected in the app sandbox). Backend round 4 done. Migrations 001 and 002 pass up and down. Next: T-102 finish, T-105, phase 3 contract.

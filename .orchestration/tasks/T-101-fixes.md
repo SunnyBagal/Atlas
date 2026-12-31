@@ -31,3 +31,8 @@ Verified good: file, home, SSH, network, fork, spawn, /tmp, memory and infinite-
 **G1 verified with a real model** (llama3.2:3b): model text that did not confirm the gate was discarded.
 **H2 (P2)** If the submission lacks the expected function, each visible test shows only its own name as the error (a `KeyError` from the harness). Show the cause once: `Your code must define evaluate_regression (cannot import name ...)`. Hidden tests keep name and status only.
 **H3 (P2)** `Preferences.theme` defaults to `system`; the owner asked for near-black. Default to `dark`; `light` and `system` stay as options. Update untouched preference rows (version 1).
+
+# Round 4 (from T-107, details in out/T-107.md)
+**J1 (P2)** Agents with status `planned` must reject new sessions and messages: 409 `invalid_state`. **J2 (P3)** Messages of an unknown session return 404. **J3 (P3)** Compare the CSRF token with `secrets.compare_digest`.
+
+**Orchestrator, 2026-12-31 19:30 (Codex at its usage limit):** H1, H2, H3, J1, J2, J3 implemented and tested. G2b tests pass. `.env` loading, `.env.example`, `OLLAMA_BASE_URL` (this computer only) and unpublished compose database port added. Compose db, api and worker verified; web image waits for T-102. Codex must re-read these files. Open for Codex: `scripts/agent-evals.py` was denied in its pane and has not been run.

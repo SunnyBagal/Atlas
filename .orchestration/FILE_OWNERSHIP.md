@@ -9,3 +9,4 @@
 | `curriculum/` | atlas-curriculum |
 | `tests/e2e/`, `tests/evals/`, `experiments/`, `benchmarks/`, `docs/testing/`, `docs/BLOOD_EXPERIMENT.md`, `.tools/` | atlas-qa (AGY, t1b5) |
 | `.orchestration/out/<TASK>.md` and `.done` | the worker holding that task |
+- 2026-12-31 19:13: Codex reached its usage limit (resets 20:08). Orchestrator temporarily owns `apps/api/` for H1-H3 and J1-J3; Codex must re-read before editing again.
