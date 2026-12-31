@@ -1,0 +1,182 @@
+# Skills without a lesson are placeholders in the map. A taught skill may only depend on
+# other taught skills, so that nobody is locked behind a lesson that does not exist.
+tracks:
+  - {slug: pytorch, title: PyTorch}
+  - {slug: evals, title: LLM evaluation}
+
+skills:
+  - slug: shapes-broadcasting
+    track: pytorch
+    title: Shapes and broadcasting
+    description: Derive the result shape of any elementwise operation by hand, and spot code that broadcasts when it should have failed.
+    position: 1
+    prerequisites: []
+  - slug: dtype-device
+    track: pytorch
+    title: Dtypes and devices
+    description: Predict the dtype and device of a result, and avoid overflow, silent promotion and cross-device errors.
+    position: 2
+    prerequisites: [shapes-broadcasting]
+  - slug: autograd-mechanics
+    track: pytorch
+    title: Autograd mechanics
+    description: Say what the graph records, where gradients accumulate, and what cuts the graph; derive a small backward pass by hand.
+    position: 3
+    prerequisites: [shapes-broadcasting, dtype-device]
+  - slug: training-loop
+    track: pytorch
+    title: Training and evaluation loops
+    description: Write a training loop and an evaluation loop from scratch, with correct gradient resets, modes and averages.
+    position: 4
+    prerequisites: [autograd-mechanics]
+  - slug: indexing-views
+    track: pytorch
+    title: Indexing, views and memory layout
+    description: Know which operations share storage, what strides are, and when view, reshape, expand or clone is the right call.
+    position: 5
+    prerequisites: [shapes-broadcasting]
+  - slug: modules-state
+    track: pytorch
+    title: Modules, parameters and buffers
+    description: Build nn.Module classes whose parameters, buffers and state_dict behave under training, saving and device moves.
+    position: 6
+    prerequisites: [training-loop]
+  - slug: losses-logits
+    track: pytorch
+    title: Losses and logits
+    description: Choose a loss for the target type, keep it numerically stable, and handle masking, weighting and reduction.
+    position: 7
+    prerequisites: [training-loop]
+  - slug: optimizers-schedules
+    track: pytorch
+    title: Optimizers and schedules
+    description: Explain SGD, momentum and AdamW updates, parameter groups, clipping, warmup and gradient accumulation.
+    position: 8
+    prerequisites: [training-loop]
+  - slug: datasets-dataloaders
+    track: pytorch
+    title: Datasets and dataloaders
+    description: Write datasets, samplers and collate functions, and use workers without duplicated or misordered data.
+    position: 9
+    prerequisites: [dtype-device, training-loop]
+  - slug: debugging-training
+    track: pytorch
+    title: Debugging training runs
+    description: Isolate a failing run with one-batch overfitting, gradient checks, NaN tracing and shape assertions.
+    position: 10
+    prerequisites: [losses-logits, optimizers-schedules]
+  - slug: reproducibility
+    track: pytorch
+    title: Reproducibility and checkpoints
+    description: Control seeds and nondeterminism, and resume from a checkpoint with the same result as an uninterrupted run.
+    position: 11
+    prerequisites: [modules-state, optimizers-schedules, datasets-dataloaders]
+  - slug: profiling
+    track: pytorch
+    title: CPU and GPU profiling
+    description: Measure where time and memory go, allowing for asynchronous devices, warm-up and input stalls.
+    position: 12
+    prerequisites: [datasets-dataloaders]
+  - slug: mixed-precision
+    track: pytorch
+    title: Mixed precision
+    description: Use autocast and loss scaling, and know which operations need full precision.
+    position: 13
+    prerequisites: [dtype-device, losses-logits]
+  - slug: model-implementation
+    track: pytorch
+    title: Implementing a model from a paper
+    description: Implement a small transformer with shape-checked parts, and verify it against a reference.
+    position: 14
+    prerequisites: [indexing-views, modules-state, losses-logits, debugging-training]
+
+  - slug: task-spec-denominators
+    track: evals
+    title: Task specification and denominators
+    description: Turn a decision into a measurable task, and report a pass rate whose numerator and denominator are both defensible.
+    position: 1
+    prerequisites: []
+  - slug: paired-comparison
+    track: evals
+    title: Paired comparison of two systems
+    description: Compare two systems on the same cases using transitions, a matched delta and an interval that respects related cases.
+    position: 2
+    prerequisites: [task-spec-denominators]
+  - slug: split-leakage
+    track: evals
+    title: Split leakage and grouped data
+    description: Keep related cases on one side of a split, and detect the leaks that inflate a score.
+    position: 3
+    prerequisites: [task-spec-denominators]
+  - slug: judge-calibration
+    track: evals
+    title: Judge calibration and agreement
+    description: Measure an LLM judge against human labels, separate its two error rates, and correct for chance agreement.
+    position: 4
+    prerequisites: [task-spec-denominators]
+  - slug: datasets-ground-truth
+    track: evals
+    title: Datasets and ground truth
+    description: Sample cases that represent the decision, record their origin, and quarantine ambiguous references.
+    position: 5
+    prerequisites: [task-spec-denominators, split-leakage]
+  - slug: annotation
+    track: evals
+    title: Annotation and adjudication
+    description: Write labelling guidelines, measure annotator disagreement and resolve it without hiding it.
+    position: 6
+    prerequisites: [datasets-ground-truth, judge-calibration]
+  - slug: deterministic-metrics
+    track: evals
+    title: Deterministic metrics
+    description: Choose exact match, precision, recall, per-field validity or Recall@k according to the cost of each error.
+    position: 7
+    prerequisites: [task-spec-denominators]
+  - slug: uncertainty
+    track: evals
+    title: Uncertainty and sample size
+    description: Pick an interval that matches the sampling design, and plan how many independent cases a decision needs.
+    position: 8
+    prerequisites: [paired-comparison]
+  - slug: judge-bias
+    track: evals
+    title: Judge bias and pairwise preference
+    description: Test a judge for position, length and self-preference effects, and handle ties and order reversals.
+    position: 9
+    prerequisites: [judge-calibration, paired-comparison]
+  - slug: robust-outputs
+    track: evals
+    title: Structured and robust outputs
+    description: Separate parse, schema and content failures, and test how outputs hold up under harmless input changes.
+    position: 10
+    prerequisites: [deterministic-metrics]
+  - slug: rag-groundedness
+    track: evals
+    title: Retrieval and groundedness
+    description: Evaluate retrieval and generation separately, and check support claim by claim.
+    position: 11
+    prerequisites: [deterministic-metrics, judge-calibration]
+  - slug: regression-gates
+    track: evals
+    title: Regression suites and release gates
+    description: Turn failures into regression cases, and write a gate that a better headline score cannot soften.
+    position: 12
+    prerequisites: [paired-comparison]
+  - slug: latency-cost
+    track: evals
+    title: Latency and cost
+    description: Report percentiles with their measurement boundary and count, and keep unknown cost apart from zero cost.
+    position: 13
+    prerequisites: [task-spec-denominators]
+  - slug: tracing
+    track: evals
+    title: Tracing and failure diagnosis
+    description: Record enough of a run to replay it, and find the first wrong step rather than the last visible one.
+    position: 14
+    prerequisites: [task-spec-denominators]
+  - slug: tool-call-evaluation
+    track: evals
+    title: Tool-call and agent evaluation
+    description: Grade tool selection, arguments and final state separately, using mocks for external effects.
+    position: 15
+    prerequisites: [tracing, deterministic-metrics]
