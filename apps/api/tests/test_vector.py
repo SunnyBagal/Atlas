@@ -236,6 +236,112 @@ async def test_mvp_flow(client):
     assert asked["title"] == 'Share "Application: Senior ML Engineer at Acme" with HELM'
 
 
+@pytest.mark.parametrize("entry", ["text", "csv", "hand"])
+async def test_a_limit_in_the_body_stops_apply(client, entry):
+    """The P1 of the independent review, for each way to add a job."""
+    india = [{"region": "India", "status": "yes"}]
+    await ok(client.put("career/profile", json=PROFILE | {"eligibility": india}))
+    skill = await ok(client.post("career/skills", json={"name": "PyTorch"}))
+    e = await ok(
+        client.post(
+            "career/evidence",
+            json={"kind": "owner", "title": "t", "skill_ids": [skill["id"]]},
+        )
+    )
+    await ok(client.post(f"career/evidence/{e['id']}/confirm"))
+
+    async def match(limit):
+        text = f"""Title: ML Engineer
+Employer: Boreal Co
+Location: Remote, India
+Seniority: Senior
+
+{limit}
+
+Requirements:
+- PyTorch
+"""
+        table = f'title,company,location,seniority,description,requirements\nML Engineer,Boreal Co,"Remote, India",senior,{limit},PyTorch\n'
+        if entry == "hand":
+            body = {
+                "title": "ML Engineer",
+                "employer": "Boreal Co",
+                "location": "Remote, India",
+                "work_mode": "remote",
+                "seniority": "senior",
+                "description": limit,
+                "requirements": [{"text": "PyTorch"}],
+            }
+        else:
+            sent = {"text": text} if entry == "text" else {"csv": table}
+            parsed = await ok(client.post("career/jobs/parse", json=sent))
+            warned = any("read it yourself" in w for w in parsed["warnings"])
+            assert warned == ("cannot" in limit), parsed["warnings"]
+            body = parsed["jobs"][0]
+        job = await ok(client.post("career/jobs", json=body | {"allow_similar": True}))
+        url = f"career/jobs/{job['id']}"
+        await ok(client.post(url + "/check", json={"availability": "open"}))
+        return await ok(client.post(url + "/match"))
+
+    good = await match("We build evaluation tools.")
+    assert good["recommendation"] == "apply", good
+    bad = await match("We cannot hire in India.")
+    assert bad["fit"] == good["fit"] and bad["recommendation"] == "investigate"
+    check = next(h for h in bad["hard"] if h["name"] == "eligibility")
+    assert check["status"] == "unknown"
+    assert "We cannot hire in India." in check["reason"]
+
+
+@pytest.mark.parametrize(
+    "costs,total", [((0.25, 0.5), 0.75), ((None, 0.5), None), ((0.25, None), None)]
+)
+async def test_repair_calls_add_up_their_cost(client, monkeypatch, costs, total):
+    _, app = await application(client)
+    r = await ok(
+        client.post("career/resumes", json={"name": "r", "content_md": RESUME})
+    )
+    replies = iter(zip(["nonsense", '{"paragraphs":["Hello,"]}'], costs, strict=True))
+
+    async def paid(profile, messages, maximum):
+        text, cost = next(replies)
+        return text, Usage(calls=1, input_tokens=5, output_tokens=5, cost_usd=cost)
+
+    monkeypatch.setattr(assist, "complete", paid)
+    assert (await model_draft(client, app, r, "cover"))["status"] == "review"
+    usage = (await items(client, "runs"))[0]["usage"]
+    assert usage == {
+        "calls": 2,
+        "input_tokens": 10,
+        "output_tokens": 10,
+        "cost_usd": total,
+    }
+
+
+async def test_a_resume_may_not_claim_the_employer(client):
+    """In a letter the job may be named, in a resume that would be a claim."""
+    await use_mock(client)
+    _, app = await application(client)
+    r = await ok(
+        client.post("career/resumes", json={"name": "r", "content_md": RESUME})
+    )
+    line = "- I was interested in the Senior ML Engineer role at Acme\n"
+    for kind, status in (("resume", "unsupported"), ("cover", "supported")):
+        made = await ok(
+            client.post(
+                f"career/applications/{app['id']}/drafts",
+                json={"kind": kind, "resume_id": r["id"]},
+            ),
+            202,
+        )
+        await work()
+        url = f"career/drafts/{made['draft']['id']}"
+        d = await ok(client.get(url))
+        content = (RESUME if kind == "resume" else "") + line
+        body = {"version": d["version"], "content_md": content}
+        d = await ok(client.patch(url, json=body))
+        assert [c["claim_status"] for c in d["changes"]] == [status], kind
+
+
 async def test_empty_data(client):
     p = await ok(client.get("career/profile"))
     assert p["version"] == 0 and p["headline"] == "" and p["seniority"] is None

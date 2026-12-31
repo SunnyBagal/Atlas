@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from atlas.agents.vector import bank, claims, matching, parsing, terms
+from atlas.agents.vector import bank, claims, matching, parsing, terms, words
 from atlas.agents.vector.claims import Checker, Proof
 from atlas.agents.vector.matching import Job, Profile, Requirement, Skill
 
@@ -257,8 +257,8 @@ def test_no_evidence_is_never_reported_as_evidence():
         ("Python and R", "unknown"),
         ("Python, C", "unknown"),
         ("Python and C++", "gap"),
-        ("Python for R&D and go to market work", "evidence"),
-        ("Python. Go to market experience", "evidence"),
+        ("Python for R&D and go to market work", "unknown"),
+        ("Python. Go to market experience", "unknown"),
     ],
 )
 def test_or_only_joins_neighbours(text, expected):
@@ -369,7 +369,8 @@ def test_parse_text():
         ("PyTorch", "required", "id-1", None),
         ("Kubernetes", "preferred", None, None),
     ]
-    assert warnings == []
+    # A sentence about whom they hire is pointed out, and nothing else.
+    assert len(warnings) == 1 and "sponsorship is not available" in warnings[0]
 
 
 def test_parse_reports_what_it_cannot_read():
@@ -570,6 +571,214 @@ def test_question_bank():
     everything = bank.choose([], 10)
     assert len({q.prompt for q in everything}) == 10
     assert all(q.criteria and q.explanation and q.exercise_hint for q in bank.BANK)
+
+
+# Findings of the independent review (T-205) and wordings of our own
+
+LIMITS = """We cannot hire in India.
+Hiring in India is paused.
+Anywhere but India.
+Not for people in Bangalore.
+Our entity there was closed, so no new staff can join.
+This role is closed to South Asia.
+Indian nationals are not eligible.
+Everyone welcome, save for India.
+We employ people only where we have an office.
+We hire across all regions but one.
+Must be in Canada.
+Preference goes to Canada-based engineers.
+You will be employed through our Polish company.
+Only locals, please.
+Remote within the EU.
+Candidates must hold a German passport.
+Unavailable in the following:
+We can\u200bnot hire in In\u200bdia.""".splitlines()
+
+
+@pytest.mark.parametrize("limit", LIMITS)
+@pytest.mark.parametrize("where", ["description", "requirement"])
+def test_a_limit_anywhere_in_the_listing_is_quoted(limit, where):
+    body = f"We build tools.\n\n{limit}\n\nYou will write reports."
+    job = edit(GOOD, eligibility_note=None, location="Remote, India")
+    owner = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
+    assert run(job, owner)["recommendation"] == "apply"
+    if where == "description":
+        job = edit(job, description=body)
+    else:
+        job = edit(job, requirements=(*REQUIREMENTS, Requirement("r3", limit)))
+    r = run(job, owner)
+    check = next(h for h in r["hard"] if h["name"] == "eligibility")
+    assert check["status"] == "unknown" and r["recommendation"] != "apply"
+    assert limit.replace("\u200b", "")[:40] in check["reason"]
+
+
+def test_a_limit_beats_a_clear_note_and_covers_a_list():
+    owner = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
+    for body in (
+        "We cannot hire in India.",
+        "Not available in:\n- Pakistan\n- India",
+        "Excluded:\n\nIndia",
+    ):
+        job = edit(GOOD, eligibility_note="Open to India", description=body)
+        assert hard(run(job, owner))["eligibility"] == "unknown", body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "We build evaluation tools. You will train PyTorch models.",
+        "We are hiring a senior engineer. The ideal candidate has strong skills.",
+        "Location: Remote, India\nOpen to candidates in India.",
+        "Location:\nPune, India",
+    ],
+)
+def test_harmless_listings_stay_ok(body):
+    job = edit(GOOD, eligibility_note=None, location="Pune, India", description=body)
+    owner = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
+    assert hard(run(job, owner))["eligibility"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "Exclude, India",
+        "Barred, India",
+        "Cannot, India",
+        "Sorry, India",
+        "India (closed)",
+        "Remote (ex. India)",
+        "India - no",
+        "Everywhere / not India",
+        "non-India",
+        "India?",
+    ],
+)
+def test_a_location_must_be_wholly_known(place):
+    job = edit(GOOD, eligibility_note=None, location=place)
+    for status in ("yes", "no"):
+        r = run(job, edit(OWNER, eligibility=[{"region": "India", "status": status}]))
+        assert hard(r)["eligibility"] == "unknown"
+
+
+def test_the_owners_own_town_is_a_known_place():
+    job = edit(GOOD, eligibility_note=None, location="Smallville, India")
+    owner = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
+    assert hard(run(job, owner))["eligibility"] == "unknown"
+    owner = edit(owner, locations=["Smallville"])
+    assert hard(run(job, owner))["eligibility"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "text,state,named",
+    [
+        ("PyTorch and vLLM", "unknown", "vLLM"),
+        (
+            "PyTorch and Triton, or equivalent GPU kernel experience",
+            "unknown",
+            "Triton",
+        ),
+        ("PyTorch, vLLM", "unknown", "vLLM"),
+        ("PyTorch plus vLLM", "unknown", "vLLM"),
+        ("PyTorch & vLLM", "unknown", "vLLM"),
+        ("PyTorch/vLLM", "unknown", "vLLM"),
+        ("PyTorch with vllm", "unknown", "vllm"),
+        ("PyTorch (including TensorRT)", "unknown", "TensorRT"),
+        ("PyTorch; DeepSpeed", "unknown", "DeepSpeed"),
+        ("PyTorch as well as Triton", "unknown", "Triton"),
+        ("PyTorch on TPUs", "unknown", "TPUs"),
+        ("PyTorch and strong communication skills", "unknown", "communication"),
+        ("PyTorch and vLLM or Triton", "unknown", "vLLM"),
+        # Everyday words are a demand too when they are a part of their own.
+        ("PyTorch and testing", "unknown", "testing"),
+        ("PyTorch, data analysis", "unknown", "data analysis"),
+        ("Technical writing and PyTorch", "unknown", "Technical writing"),
+        ("PyTorch and Kubernetes and vLLM", "gap", None),
+        ("PyTorch or vLLM", "evidence", None),
+        ("PyTorch, vLLM or Rust", "evidence", None),
+        ("PyTorch, Go or Rust", "evidence", None),
+        ("5+ years of PyTorch experience", "evidence", None),
+        ("3 years or more of PyTorch", "evidence", None),
+        ("Expert in PyTorch, ideally", "evidence", None),
+    ],
+)
+def test_no_part_of_a_requirement_is_dropped(text, state, named):
+    need = Requirement("r", text)
+    # A link to one skill explains one part and must not hide the others.
+    for r in (need, edit(need, skill_id="s1")):
+        found = matching.assess([r], SKILLS[:1])[0]
+        assert found.state == state
+        if named:
+            assert named in " ".join(found.unread)
+    if named:
+        result = run(edit(GOOD, requirements=(need,)), skills=SKILLS[:1])
+        assert any("Not recognised" in x and named in x for x in result["reasons"])
+
+
+def test_a_link_still_explains_a_single_thing():
+    r = Requirement("r", "Tensor kernels", skill_id="s1")
+    assert matching.assess([r], SKILLS)[0].state == "evidence"
+
+
+BASE = "- Built PyTorch evaluation scripts.\n- Reduced latency by 40%\n"
+
+
+@pytest.mark.parametrize(
+    "text,fact",
+    [
+        ("- Built production triton pipelines", "triton"),
+        ("- Used vllm, tensorrt and deepspeed", "tensorrt"),
+        ("- Built pipelines at anthropic and openai", "anthropic"),
+        ("- Led seventeen engineers", "seventeen"),
+        ("- Ran eighty services", "eighty"),
+        ("- Wrote my first paper", "first"),
+        ("- Ranked third", "third"),
+        ("- Led one team", "one"),
+        ("- Led twenty-one people", "twenty-one"),
+        ("- Improved speed tenfold", "tenfold"),
+        ("- Cut the cost by ½", "½"),
+        ("- Worked for several months", "months"),
+        ("- Improved results by 40 percent", "percent"),
+        ("- Used foo_bar", "foo"),
+        ("- Worked at Scale", "Scale"),
+        ("- Used snorkel for labels", "snorkel"),
+        ("- Led the KernelCo team to launch systems.", "KernelCo"),
+        ("- Held the ML Engineer role at KernelCo", "KernelCo"),
+    ],
+)
+def test_invented_facts_need_confirmation(text, fact):
+    proofs = [Proof("e", "Paired replay report")]
+    for checker in (
+        Checker(BASE, proofs),
+        Checker(BASE, proofs, "ML Engineer", "KernelCo"),
+    ):
+        verdict = checker.check(text)
+        assert not verdict.supported and fact in verdict.reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- Built and tested PyTorch evaluation scripts",
+        "- Improved the reliability of evaluation scripts and documented results",
+        "- Reduced latency by 40%",
+        "- I don't ship without tests",
+    ],
+)
+def test_ordinary_rewording_needs_no_confirmation(text):
+    checker = Checker(BASE + "- Wrote tests\n")
+    assert checker.check(text).supported, checker.new_facts(text)
+
+
+def test_the_word_list_holds_no_facts():
+    facts = """one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen
+    eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion
+    zero once twice thrice half quarter double triple dozen couple percent first second third fourth fifth sixth
+    seventh eighth ninth tenth eleventh twelfth twentieth hundredth phd master bachelor degree diploma january may
+    march year years month months week weeks day days hour hours senior staff principal triton snorkel spark ray react
+    rust go scale target square block stripe meta apple oracle notion linear cursor modal flask beam keras"""
+    assert not set(facts.split()) & words.ORDINARY
+    assert all(w == w.lower() for w in words.ORDINARY)
 
 
 # Speed: 500 rows in under 50 ms
