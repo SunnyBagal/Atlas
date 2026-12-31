@@ -157,3 +157,8 @@ FORGE learning artifact -> share to `vector` (approval) -> `/career/inbox` -> ev
 - Final states are `rejected` and `withdrawn`; `offer` can still move.
 - `POST /career/jobs`: exact duplicate = 409 `duplicate`, similar without `allow_similar` = 409 `similar`, both with `details:{id}`.
 - Accepting an unsupported change without `confirm_claim:true` = 422 `claim_not_confirmed`.
+
+# v2.2 amendments: VECTOR eligibility and requirements wording
+- **Eligibility** is decided from clear positive wording only: the region alone, "open to / based in / located in / authorized to work in / candidates in X", or "X only". Then a region the owner marked `yes` gives `ok` and `no` gives `fail`. Any other wording, including every exclusion ("we cannot hire in India", "anywhere but India"), gives `unknown` with the sentence quoted in `reason`, so the result is at most `investigate`. ATLAS never silently skips or approves a job on wording it may have misread.
+- **Requirements.** "or" offers alternatives only between the terms it directly joins, including a comma list that ends in "or". "or equivalent" does not make a requirement proven; the named terms decide. A term too ambiguous to recognise makes the requirement `unknown`.
+- A change with no confirming evidence may be `supported` (it adds no new fact), but its `reason` must say that nothing confirms it.
