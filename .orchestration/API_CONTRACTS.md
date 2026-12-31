@@ -162,3 +162,11 @@ FORGE learning artifact -> share to `vector` (approval) -> `/career/inbox` -> ev
 - **Eligibility** is decided from clear positive wording only: the region alone, "open to / based in / located in / authorized to work in / candidates in X", or "X only". Then a region the owner marked `yes` gives `ok` and `no` gives `fail`. Any other wording, including every exclusion ("we cannot hire in India", "anywhere but India"), gives `unknown` with the sentence quoted in `reason`, so the result is at most `investigate`. ATLAS never silently skips or approves a job on wording it may have misread.
 - **Requirements.** "or" offers alternatives only between the terms it directly joins, including a comma list that ends in "or". "or equivalent" does not make a requirement proven; the named terms decide. A term too ambiguous to recognise makes the requirement `unknown`.
 - A change with no confirming evidence may be `supported` (it adds no new fact), but its `reason` must say that nothing confirms it.
+
+# v2.3 VECTOR: accepted behaviour from T-201
+- `POST /career/applications` for a job that already has one returns that application. `GET /career/jobs?status=` filters `availability`.
+- `/career/stats` covers the last 90 days unless dates are given; responses, interviews and offers count only applications sent in that period.
+- Any non-final status may move to any other; a status date cannot be in the future.
+- A skill is `claimed` when a current resume bullet names it or it has unconfirmed evidence. In a match, a listed skill with neither is `unknown`, and a skill the owner never listed is a `gap`.
+- Interview questions come from the built-in bank, so `run` is null on `POST /career/interviews`. While an answer is graded the interview is `generating`; an answered question cannot be answered again.
+- `completeness.missing` may also list `skills` and `resume`.
