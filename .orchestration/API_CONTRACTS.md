@@ -124,3 +124,15 @@ All v1 conventions apply (lists, errors, `version`, `is_demo`, null = unknown). 
 
 ## Chain that phase 3 must prove
 FORGE learning artifact -> share to `vector` (approval) -> `/career/inbox` -> evidence, confirmed -> match shows the requirement as `evidence` -> application, marked applied by the owner, follow-up date -> share to `helm` (approval) -> `/chief/handoffs/{id}/task` -> plan -> complete with evidence.
+
+# v2.1 amendments: HELM (from T-204; these win over v2)
+- `TaskSummary {id, title, status, finish_condition|null, estimate_minutes|null, due_on|null, project_id|null, pinned, private, is_demo}`.
+- `Plan.diff {base_plan_id, added[], removed[], moved[], kept_locked[]}`, each item `{block_id, task_id|null, title}`. `block_id` is in the base plan for `removed` and in this plan for the others; a moved block is matched to the base plan by `task_id`. Times are read from the two plans. `diff` is null when no accepted plan exists for that date.
+- `GET /chief/today`: `availability {minutes|null, overridden:bool, weekly:Availability}`; `follow_ups [{title, due_on, href, agent}]`. Follow-ups come only from HELM tasks whose `source` is an accepted handoff. HELM never reads VECTOR tables.
+- `PATCH /chief/plans/{id} {version, blocks}`: allowed on `proposed` and `accepted`, else 409 `invalid_state`. It may change `start_at`, `minutes`, `locked` and order of existing blocks, not add or remove any. Returns the Plan with totals and `conflicts` recomputed and `version` raised.
+- New `POST /chief/plans/{id}/discard` -> Plan. Only from `proposed`; the accepted plan stays in force.
+- `GET /chief/commitments?from=&to=` takes dates in the owner's time zone. POST and PATCH return the Commitment plus `conflicts:[{id, title, start_at, end_at}]`.
+- `POST /chief/projects/{id}/pause` -> Project plus `affected_commitments:Commitment[]`. This needs an optional `project_id|null` on Commitment.
+- `PUT /chief/availability/{date}` -> `{date, minutes|null, overridden}`. `{minutes:null}` sets that day to unknown; new `DELETE /chief/availability/{date}` returns it to the weekly value.
+- `start` and `week_start` must be Mondays, else 422. `POST /chief/reviews` for an existing week returns that review unchanged.
+- Accepting a proposal whose tasks or commitments changed = 409 `plan_stale`.
