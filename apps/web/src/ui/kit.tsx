@@ -51,6 +51,9 @@ export function Overlay({ open, onClose, title, kind = 'center', actions, childr
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
+            // The page may have placed the focus already, for example on a card that moved.
+            const now = document.activeElement;
+            if (now && now !== document.body && !(event.currentTarget as HTMLElement | null)?.contains(now)) return;
             const target = before.current;
             (target instanceof HTMLElement && target.isConnected && target !== document.body ? target : document.getElementById('main'))?.focus();
           }}>
@@ -97,6 +100,13 @@ export function Loaded<D>({ query, children, lines }: { query: UseQueryResult<D>
 }
 export function InlineError({ error }: { error: unknown }) {
   return error ? <p className="note bad-edge" role="alert">{errorText(error)}</p> : null;
+}
+/** For a form with a version. After a conflict, what was typed stays until the owner decides. */
+export function SaveError({ error, reload }: { error: unknown; reload: () => void }) {
+  return error instanceof ApiError && error.status === 409 && error.code === 'version_conflict' ? <Changed reload={reload} /> : <InlineError error={error} />;
+}
+export function Changed({ locked, reload }: { locked?: boolean; reload: () => void }) {
+  return <div className="note warn-edge row wrap spread" role="alert"><span className="grow">This was {locked ? 'locked' : 'changed'} somewhere else, so your changes were not saved. They are still here.</span><Button small onClick={reload}>Load the saved version</Button></div>;
 }
 export function Partial({ more }: { more: string | null | undefined }) {
   return more ? <p className="muted" style={{ padding: '8px 12px' }}>Only the first page is shown.</p> : null;
