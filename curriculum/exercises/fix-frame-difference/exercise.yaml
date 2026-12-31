@@ -23,6 +23,7 @@ tests:
   - {name: test_threshold_is_strict, description: "A change equal to the threshold does not count as changed", hidden: true}
   - {name: test_symmetric, description: "Swapping the frames does not change the result", hidden: true}
   - {name: test_invalid_inputs_raise, description: "Different shapes or a dtype other than uint8 raise ValueError", hidden: true}
+  - {name: test_returns_python_floats, description: "Both results are Python floats and not tensors", hidden: true}
 solution_md: |
   The subtraction ran in `uint8`, so every pixel that got darker by `d` was reported as a
   change of `256 - d`. Calling `abs()` afterwards cannot help, because 246 is already positive.

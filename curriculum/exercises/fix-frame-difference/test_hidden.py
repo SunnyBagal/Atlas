@@ -44,3 +44,9 @@ def test_invalid_inputs_raise() -> None:
         except ValueError:
             continue
         raise AssertionError(f"expected ValueError for {prev.shape} {prev.dtype} and {curr.shape} {curr.dtype}")
+
+
+def test_returns_python_floats() -> None:
+    result = frame_change(*_frames(3, (4, 4)))
+    kinds = [type(value).__name__ for value in result]
+    assert kinds == ["float", "float"], f"expected two Python floats, got {kinds}"
