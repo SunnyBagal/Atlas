@@ -50,3 +50,9 @@ def test_threshold_argument() -> None:
     calibration = _calibration(10, 8, 10, 5)  # gap of 0.3
     assert corrected_pass_rate(calibration, [True, False], min_gap=0.5) is None, "a gap of 0.3 is below min_gap 0.5"
     assert corrected_pass_rate(calibration, [True, False], min_gap=0.2) is not None, "a gap of 0.3 is above min_gap 0.2"
+
+
+def test_gap_equal_to_threshold() -> None:
+    calibration = _calibration(4, 3, 4, 2)  # s = 0.75 and f = 0.5, both exact in floating point
+    result = corrected_pass_rate(calibration, [True] * 5 + [False] * 3, min_gap=0.25)
+    assert result == 0.5, f"a gap of exactly min_gap is accepted, expected 0.5, got {result}"

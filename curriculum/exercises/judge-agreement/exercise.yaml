@@ -26,6 +26,7 @@ tests:
   - {name: test_worse_than_chance, description: "Kappa can be negative", hidden: true}
   - {name: test_nothing_decided, description: "Every rate is None if there is no decided case", hidden: true}
   - {name: test_invalid_input_raises, description: "Different lengths and unknown labels raise ValueError", hidden: true}
+  - {name: test_kappa_with_undecided_cases, description: "Kappa, including its chance agreement, is computed over decided cases only", hidden: true}
 solution_md: |
   All four numbers come from the four cells of the table, so count those first.
 

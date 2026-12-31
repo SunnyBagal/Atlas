@@ -58,3 +58,10 @@ def test_invalid_input_raises() -> None:
     assert _raises([None], ["pass"]), "a human label of None should raise"
     assert _raises(["pass"], ["PASS"]), "an unknown verdict should raise"
     assert _raises(["maybe"], [None]), "an unknown human label should raise even if the judge is undecided"
+
+
+def test_kappa_with_undecided_cases() -> None:
+    human = ["pass"] * 5 + ["fail"] * 5 + ["pass", "pass", "fail"]
+    judge = ["pass"] * 4 + ["fail"] + ["pass"] * 2 + ["fail"] * 3 + [None] * 3
+    kappa = agreement_report(human, judge)["kappa"]
+    assert kappa is not None and abs(kappa - 0.4) < 1e-9, f"kappa covers the 10 decided cases only, expected 0.4, got {kappa}"

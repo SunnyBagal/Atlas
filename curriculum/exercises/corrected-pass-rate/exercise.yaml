@@ -26,6 +26,7 @@ tests:
   - {name: test_uninformative_judge, description: "A judge that does not separate good from bad, or is reversed, gives None", hidden: true}
   - {name: test_missing_data, description: "None without verdicts, or without both human labels in the calibration set", hidden: true}
   - {name: test_threshold_argument, description: "The min_gap argument is respected", hidden: true}
+  - {name: test_gap_equal_to_threshold, description: "A gap of exactly min_gap is accepted", hidden: true}
 solution_md: |
   The two shares are estimated **within** each human label. That makes them independent of how
   many good and bad cases the calibration set contains, so you may add extra bad cases to

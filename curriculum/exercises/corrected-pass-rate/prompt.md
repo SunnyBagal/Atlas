@@ -15,4 +15,4 @@ Return `None` if the estimate is not possible or not trustworthy:
 
 - `verdicts` is empty
 - the calibration pairs contain no human pass, or no human fail
-- `s - f` is smaller than `min_gap`
+- `s - f` is smaller than `min_gap` (a gap of exactly `min_gap` is accepted)
