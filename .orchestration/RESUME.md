@@ -1,3 +1,11 @@
+# PAUSED by the owner, 2026-12-31 (about 20:25)
+Do not start work or message workers until the owner says to continue. Last pushed code: `8a8ab4d`.
+- T-208 (AGY, t1b5): interrupted during phase 3 acceptance. No result yet. Its test API, worker and web server (8020, 5203, `atlas_qa`) are still running but idle. The message releasing part 5 is still in its input box, not read. `06-chain.spec.ts` has its uncommitted edits.
+- T-209 (atlas-vector, t1b8): interrupted mid-edit. `agents/vector/**` and its tests are uncommitted and may be broken. Do not commit or run the live backend from them before T-209 is finished and tested.
+- T-203, T-204, T-206, T-206b, T-207: done and committed. t1b4, t1b6, t1b7, t1b9 are idle.
+- The orchestrator's live API and worker on 8000 are stopped. PostgreSQL still runs.
+Next: resume t1b8, then t1b5; finish T-208; close phase 3; update README; write the phase 4 contract (SIGNAL and FOUNDRY).
+
 # Resume here
 Herdr is the `hc` CLI (not `herdr`); read `hc --skill`. Then `hc ls`, `AGENT_ASSIGNMENTS.md`, `TASK_BOARD.md`, `out/`.
 State 2026-12-31: T-103, T-104, T-106 verified. T-101 M1-M4 working with changes requested. T-102 in progress. Contracts are v1.1.
