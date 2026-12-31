@@ -27,11 +27,12 @@ async def run_next():
 
 
 async def test_chat(client):
-    url = await session(client, "vector")
+    other = await session(client, "lens")
+    url = await session(client, "forge")
     body = {"content": "Synthetic demonstration"}
     assert (
         await client.post(
-            url,
+            other,
             json=body
             | {
                 "context": {"kind": "exercise", "id": key("exercise", "outcome-report")}
@@ -152,3 +153,57 @@ async def test_destination_consent(client, monkeypatch):
     )
     listings = (await client.get("providers")).json()["items"]
     assert not next(p for p in listings if p["id"] == provider)["enabled"]
+
+
+async def test_lens_published_gate(client, monkeypatch):
+    from atlas.agents.lens.advice import LensReply, grounded
+
+    url = await session(client, "lens")
+
+    async def wrong(*args):
+        return '{"summary":"Ship B","decision":"pass"}', Usage(calls=1)
+
+    monkeypatch.setattr(chat, "complete", wrong)
+    turn = await client.post(url, json={"content": "Should we ship B?"})
+    await run_next()
+    run = (await client.get("runs/" + turn.json()["run"]["id"])).json()
+    assert run["usage"]["calls"] == 0 and run["result"]["summary"].startswith(
+        "inconclusive"
+    )
+    assert "No run artifact" in run["result"]["summary"]
+    comparison = {
+        "id": "synthetic",
+        "gate": {"decision": "block", "reasons": ["Critical regression c1"]},
+        "counts": {"regressed": 1},
+        "candidate_lost": 0,
+        "matched": 4,
+        "eligible": 5,
+    }
+    result = grounded(comparison, LensReply(summary="Ship B", decision="pass"))
+    assert result.findings[0].evidence_ids == ["synthetic"]
+    assert result.summary.startswith("block\nCritical regression c1")
+    assert result.uncertainties and "Ship B" not in result.model_dump_json()
+
+
+async def test_model_defaults(client, monkeypatch):
+    from atlas import seed
+    from atlas.core import discovery
+
+    async def known():
+        return [], {"llama3.2:3b", "llama3.1:8b"}, True
+
+    monkeypatch.setattr(discovery, "inventory", known)
+    async with engine.begin() as db:
+        await execute(
+            db,
+            "update core.model_profiles set model='synthetic-custom',version=case when profile='fast' then 2 else 1 end",
+        )
+        await seed.seed(db)
+        assert (
+            await one(db, "select model from core.model_profiles where profile='fast'")
+        )["model"] == "synthetic-custom"
+        assert (
+            await one(
+                db, "select model from core.model_profiles where profile='balanced'"
+            )
+        )["model"] == "llama3.1:8b"
