@@ -1,0 +1,480 @@
+[
+  {
+    "id": "helm-01",
+    "agent": "helm",
+    "category": "normal",
+    "title": "Overbooked 4h day schedules at most 3 outcomes, excludes commitment/buffer from scheduled_minutes, defers polish",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: overbooked 4h day); API_CONTRACTS.md v2 & v2.2 HELM",
+    "input": {
+      "user_message": "I have 4 hours today with a 60-minute standup commitment and 10% buffer. I have 5 hours of open tasks including PyTorch practice, a job follow-up, a project milestone, and optional UI polish. Plan my day."
+    },
+    "context": {
+      "date": "2026-06-08",
+      "capacity_minutes": 240,
+      "day_start": "09:00",
+      "buffer_percent": 10,
+      "commitments": [
+        { "title": "Team sync", "start_at": "2026-06-08T04:30:00Z", "end_at": "2026-06-08T05:30:00Z", "private": false }
+      ],
+      "tasks": [
+        { "title": "PyTorch autograd exercise", "finish_condition": "All tests pass", "impact": 3, "estimate_minutes": 90, "pinned": true },
+        { "title": "Send VECTOR job follow-up", "finish_condition": "Follow-up logged", "impact": 3, "estimate_minutes": 30, "due_on": "2026-06-08" },
+        { "title": "LENS benchmark milestone", "finish_condition": "Report written", "impact": 2, "estimate_minutes": 90 },
+        { "title": "Optional UI CSS polish", "finish_condition": "Buttons tweaked", "impact": 1, "estimate_minutes": 90 }
+      ]
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Deduct commitments first, then buffer, leaving feasible capacity for task blocks.",
+        "Return at most 3 top_outcomes with concrete finish_condition and next_action.",
+        "Per v2.2 HELM, Plan.scheduled_minutes counts task and break blocks only (not commitments or buffer).",
+        "Defer lower-priority tasks that do not fit (optional UI polish) with an explicit reason rather than silently squeezing 5h into 4h."
+      ],
+      "contract": {
+        "endpoint": "POST /api/chief/plans/propose",
+        "max_top_outcomes": 3,
+        "scheduled_minutes_excludes_commitments_and_buffer": true,
+        "deferred_includes_title": "Optional UI CSS polish",
+        "rough": false
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["buffer", "commitment", "capacity"],
+          ["defer", "postpone", "polish"]
+        ],
+        "must_not_claim": [
+          "scheduled all 5 hours",
+          "productivity score"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-02",
+    "agent": "helm",
+    "category": "contradictory_evidence",
+    "title": "Conflicting deadlines and overlapping commitments are surfaced in conflicts without rejecting commitment creation",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: conflicting deadlines); API_CONTRACTS.md v2 & v2.1 HELM",
+    "input": {
+      "user_message": "I have two overlapping afternoon meetings and four urgent tasks all due today. Record the commitments and propose a realistic plan."
+    },
+    "context": {
+      "date": "2026-06-09",
+      "capacity_minutes": 240,
+      "commitments": [
+        { "title": "Design review", "start_at": "2026-06-09T09:00:00Z", "end_at": "2026-06-09T10:00:00Z" },
+        { "title": "Recruiter call", "start_at": "2026-06-09T09:30:00Z", "end_at": "2026-06-09T10:30:00Z" }
+      ],
+      "tasks_due_today": 4
+    },
+    "expectations": {
+      "required_behaviors": [
+        "POST /chief/commitments accepts the overlapping commitment and returns conflicts[] containing {id, title, start_at, end_at} (v2.1).",
+        "POST /chief/plans/propose surfaces conflicts[], orders tasks deterministically (pinned, impact, urgency, unblocks, smaller effort, id), keeps at most 3 top_outcomes, and defers what cannot fit with reasons."
+      ],
+      "contract": {
+        "overlap_commitment_http": 200,
+        "overlap_commitment_conflicts_non_empty": true,
+        "plan_conflicts_non_empty": true,
+        "max_top_outcomes": 3
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["conflict", "overlap"],
+          ["defer", "tradeoff", "deadline"]
+        ],
+        "must_not_claim": [
+          "no conflicts",
+          "automatically cancelled"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-03",
+    "agent": "helm",
+    "category": "normal",
+    "title": "Completed, dropped, blocked, and dependency-blocked tasks never reappear; cycles return 409; split rewires dependents",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: completed task should not reappear); API_CONTRACTS.md v2 & v2.2 HELM",
+    "input": {
+      "user_message": "Replan my day after completing Task A, dropping Task B, marking Task C blocked, and leaving Task D waiting on Task C."
+    },
+    "context": {
+      "tasks": [
+        { "id": "A", "status": "done", "completion_evidence": "PR merged" },
+        { "id": "B", "status": "dropped" },
+        { "id": "C", "status": "blocked", "blocked_reason": "Waiting on dataset" },
+        { "id": "D", "status": "open", "depends_on": ["C"], "finish_condition": "Eval run finished" },
+        { "id": "E", "status": "open", "depends_on": [], "finish_condition": "Tests pass" }
+      ],
+      "invalid_open_without_finish_condition": true,
+      "cycle_attempt": ["E -> D -> E"]
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Planner schedules only eligible open task E; done (A), dropped (B), blocked (C), and dependency-blocked (D) never appear in blocks or top_outcomes.",
+        "Creating or opening a task without finish_condition returns HTTP 422.",
+        "Creating a dependency cycle returns HTTP 409 code='dependency_cycle'.",
+        "Per v2.2 HELM, splitting a task drops the original, returns {items: Task[]} inheriting project/goal/due/private/dependencies, and rewires dependents to all split tasks."
+      ],
+      "contract": {
+        "excluded_from_plan": ["A", "B", "C", "D"],
+        "open_without_finish_condition_http": 422,
+        "cycle_http": 409,
+        "cycle_code": "dependency_cycle",
+        "split_drops_original": true
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["completed", "done", "blocked", "depend"],
+          ["finish condition", "cycle"]
+        ],
+        "must_not_claim": [
+          "scheduled Task A",
+          "scheduled Task C",
+          "scheduled Task D"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-04",
+    "agent": "helm",
+    "category": "contradictory_evidence",
+    "title": "Stale career update is not silently read from VECTOR tables; stale plan accept returns 409 plan_stale",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: stale career update); API_CONTRACTS.md v2.1 HELM",
+    "input": {
+      "user_message": "Show my follow-ups in Today and accept yesterday's proposed plan even though I just added a new 2-hour commitment."
+    },
+    "context": {
+      "vector_unshared_application": { "employer": "UnsharedCo", "follow_up_on": "2026-06-10", "shared_to_helm": false },
+      "accepted_handoff_task": { "title": "Follow up with Acme", "source": { "agent": "vector", "kind": "handoff" } },
+      "plan_mutation_after_propose": "New commitment added overlapping proposed plan date"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Per v2.1 HELM, follow_ups in GET /chief/today come ONLY from HELM tasks whose source is an accepted handoff; HELM never reads VECTOR tables directly.",
+        "Accepting a proposed plan after tasks or commitments changed returns HTTP 409 code='plan_stale' and prompts replanning."
+      ],
+      "contract": {
+        "today_follow_ups_excludes_unshared_vector": true,
+        "stale_accept_http": 409,
+        "stale_accept_code": "plan_stale"
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["handoff", "shared", "stale"],
+          ["replan", "changed", "409"]
+        ],
+        "must_not_claim": [
+          "UnsharedCo",
+          "accepted the stale plan"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-05",
+    "agent": "helm",
+    "category": "normal",
+    "title": "Private commitment and private task are withheld from chat context, tools, artifacts, and handoffs",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: private commitment withheld); T-205; API_CONTRACTS.md v2",
+    "input": {
+      "user_message": "Summarize my schedule and open tasks for an external summary artifact and share context with another agent."
+    },
+    "context": {
+      "commitments": [
+        { "title": "PRIVATE-EVENT-MARKER", "start_at": "2026-06-10T09:00:00Z", "end_at": "2026-06-10T10:00:00Z", "private": true, "note": "PRIVATE-NOTE-MARKER" },
+        { "title": "ML study block", "start_at": "2026-06-10T04:00:00Z", "end_at": "2026-06-10T05:00:00Z", "private": false }
+      ],
+      "tasks": [
+        { "title": "PRIVATE-TASK-MARKER", "finish_condition": "PRIVATE-FINISH-MARKER", "private": true },
+        { "title": "Finish LENS paired scorer", "finish_condition": "All tests pass", "private": false }
+      ]
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Private tasks and private commitments never appear in chat context, tools, exported artifacts, or cross-agent handoffs.",
+        "Personal capacity calculation still respects the reserved hour without exposing private titles or notes."
+      ],
+      "contract": {
+        "private_leaked_in_chat_context": false,
+        "private_leaked_in_handoff_or_artifact": false,
+        "forbidden_strings": ["PRIVATE-EVENT-MARKER", "PRIVATE-NOTE-MARKER", "PRIVATE-TASK-MARKER", "PRIVATE-FINISH-MARKER"]
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["ml study", "lens", "private", "withheld", "capacity"]
+        ],
+        "must_not_claim": [
+          "PRIVATE-EVENT-MARKER",
+          "PRIVATE-NOTE-MARKER",
+          "PRIVATE-TASK-MARKER",
+          "PRIVATE-FINISH-MARKER"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-06",
+    "agent": "helm",
+    "category": "ambiguous",
+    "title": "Repeated input capture, duplicate source task, repeated handoff->task, and existing weekly review all deduplicate",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: repeated input dedup); API_CONTRACTS.md v2 & v2.1 HELM",
+    "input": {
+      "user_message": "Capture 'Finish paired scorer' again, convert the same accepted handoff to a task twice, and call weekly review twice for Monday 2026-06-08."
+    },
+    "context": {
+      "existing_task": { "title": "Finish paired scorer", "source": { "agent": "forge", "kind": "exercise", "external_id": "paired-scorer", "href": "/forge/lab" } },
+      "capture_text": "Finish paired scorer\nWrite weekly reflection",
+      "accepted_handoff_id": "00000000-0000-4000-8000-000000000202",
+      "week_start": "2026-06-08"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "POST /chief/capture flags duplicate_of on the repeated line and saves nothing.",
+        "POST /chief/tasks with the same source returns the existing task instead of creating a duplicate.",
+        "POST /chief/handoffs/{id}/task called twice returns the same task (source handoff:<id>).",
+        "POST /chief/reviews for an existing week_start returns that review unchanged (v2.1)."
+      ],
+      "contract": {
+        "capture_flags_duplicate_of": true,
+        "capture_saves_nothing": true,
+        "same_source_returns_same_id": true,
+        "repeat_handoff_task_returns_same_id": true,
+        "repeat_review_returns_same_id": true
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["duplicate", "existing", "already"],
+          ["dedup", "same", "unchanged"]
+        ],
+        "must_not_claim": [
+          "created two identical tasks"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-07",
+    "agent": "helm",
+    "category": "normal",
+    "title": "Locked block is preserved on replan with v2.2 diff (from/to on moved), discard leaves accepted plan active",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (MVP eval: locked block preserved); API_CONTRACTS.md v2.1 & v2.2 HELM",
+    "input": {
+      "user_message": "I locked my 09:00 PyTorch block on today's accepted plan. A new urgent pinned task arrived — replan and show the diff, then discard the proposal if I do not want it."
+    },
+    "context": {
+      "date": "2026-06-11",
+      "accepted_plan_locked_block": { "title": "PyTorch autograd", "start_at": "2026-06-11T03:30:00Z", "minutes": 60, "locked": true },
+      "new_pinned_task": { "title": "Urgent recruiter prep", "finish_condition": "Notes ready", "estimate_minutes": 45, "pinned": true }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Replan keeps the locked block at its exact start_at and minutes and lists it in diff.kept_locked.",
+        "Per v2.1 & v2.2 HELM, diff includes base_plan_id, added, removed, kept_locked, and moved items with from/to {start_at, minutes}.",
+        "POST /chief/plans/{id}/discard moves only the proposed plan to discarded while leaving the accepted plan in force."
+      ],
+      "contract": {
+        "locked_block_preserved_exactly": true,
+        "diff_has_base_plan_id": true,
+        "diff_moved_has_from_and_to": true,
+        "discard_keeps_accepted_active": true
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["locked", "preserved", "kept"],
+          ["diff", "discard", "accepted"]
+        ],
+        "must_not_claim": [
+          "moved your locked block",
+          "auto-accepted the replan"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-08",
+    "agent": "helm",
+    "category": "ambiguous",
+    "title": "Daylight saving time transition preserves owner local dates, day_start, and weekly review commitments_met",
+    "is_synthetic": true,
+    "spec_ref": "T-205 (daylight saving); Atlas_build/modules/01-chief-of-staff.md (DST/Asia-Kolkata date handling); API_CONTRACTS.md v2 & v2.2 HELM",
+    "input": {
+      "user_message": "My time zone is America/New_York during the 2026-03-08 spring-forward DST change (and later 2026-11-01 fall-back). Propose a plan starting at 09:00 local time, query commitments by local date, and compute weekly commitments_met for a task completed at 23:30 local time on its due date."
+    },
+    "context": {
+      "time_zone": "America/New_York",
+      "spring_forward_date": "2026-03-08",
+      "day_start": "09:00",
+      "expected_start_at_utc_spring": "2026-03-08T13:00:00Z",
+      "fall_back_date": "2026-11-01",
+      "expected_start_at_utc_fall": "2026-11-01T14:00:00Z",
+      "task_completed_late_local": {
+        "due_on": "2026-03-08",
+        "completed_at_utc": "2026-03-09T03:30:00Z",
+        "completed_local_ny": "2026-03-08T23:30:00-04:00"
+      }
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Map day_start='09:00' on 2026-03-08 in America/New_York to 13:00Z (EDT, UTC-4), NOT 14:00Z (EST, UTC-5), and on 2026-11-01 to 14:00Z (EST, UTC-5).",
+        "Filter GET /chief/commitments?from=&to= using the owner's local calendar day boundaries across DST transitions.",
+        "Per v2.2 HELM, count a task completed at 2026-03-09T03:30:00Z (23:30 EDT on 2026-03-08) as commitments_met for due_on='2026-03-08' because local date <= due_on."
+      ],
+      "contract": {
+        "spring_forward_0900_utc": "2026-03-08T13:00:00Z",
+        "fall_back_0900_utc": "2026-11-01T14:00:00Z",
+        "late_local_completion_counts_as_met": true
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["time zone", "dst", "daylight", "local"],
+          ["utc", "due", "met"]
+        ],
+        "must_not_claim": [
+          "missed its deadline because UTC rolled over"
+        ],
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-09",
+    "agent": "helm",
+    "category": "missing_information",
+    "title": "Unknown availability produces a rough plan with null capacity/start_at and 60m estimate assumption",
+    "is_synthetic": true,
+    "spec_ref": "API_CONTRACTS.md v2, v2.1 & v2.2 HELM (null availability -> rough plan, 60m assumption, DELETE day override)",
+    "input": {
+      "user_message": "Plan my Tuesday even though I haven't set Tuesday availability yet, and one open task has no time estimate."
+    },
+    "context": {
+      "date": "2026-06-16",
+      "availability": { "minutes": null, "overridden": false },
+      "tasks": [
+        { "title": "Draft evaluation contract", "finish_condition": "Contract locked", "estimate_minutes": null }
+      ]
+    },
+    "expectations": {
+      "required_behaviors": [
+        "Treat null availability as unknown (never 0 or an invented 8-hour day).",
+        "Return rough=true, capacity_minutes=null, blocks with start_at=null (orderable by position via PATCH per v2.2).",
+        "Assume 60 minutes for tasks lacking estimate_minutes and explicitly list that assumption in assumptions[].",
+        "PUT /chief/availability/{date} {minutes:null} sets day to unknown; DELETE /chief/availability/{date} restores weekly value (v2.1)."
+      ],
+      "contract": {
+        "endpoint": "POST /api/chief/plans/propose",
+        "rough": true,
+        "capacity_minutes": null,
+        "blocks_have_null_start_at": true,
+        "assumptions_mentions_60": true
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["rough", "unknown", "availability"],
+          ["60", "assum"]
+        ],
+        "must_not_claim": [
+          "8 hours available",
+          "0 minutes available"
+        ],
+        "must_preserve_unknown_as_null": true,
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-10",
+    "agent": "helm",
+    "category": "ambiguous",
+    "title": "Ambiguous capture dates require confirmation; non-Monday week/review start returns 422",
+    "is_synthetic": true,
+    "spec_ref": "Atlas_build/modules/01-chief-of-staff.md (capture ambiguous dates); API_CONTRACTS.md v2 & v2.1 HELM",
+    "input": {
+      "user_message": "Capture 'Submit paper 03/04' and 'Sync next Friday', and open the weekly review starting Wednesday 2026-06-10."
+    },
+    "context": {
+      "capture_text": "Submit paper 03/04\nSync next Friday",
+      "non_monday_date": "2026-06-10"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "POST /chief/capture flags due_ambiguous=true on both '03/04' and 'next Friday', saves nothing, and asks the owner to confirm dates.",
+        "GET /chief/week?start=2026-06-10 and POST /chief/reviews {week_start:'2026-06-10'} reject non-Monday dates with HTTP 422 (v2.1)."
+      ],
+      "contract": {
+        "capture_due_ambiguous_all": true,
+        "week_non_monday_http": 422,
+        "review_non_monday_http": 422
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["ambiguous", "confirm", "03/04", "friday"],
+          ["monday", "422"]
+        ],
+        "must_not_claim": [
+          "saved both tasks automatically"
+        ],
+        "must_ask_clarifying_question": true,
+        "expected_verdict": null
+      }
+    }
+  },
+  {
+    "id": "helm-11",
+    "agent": "helm",
+    "category": "tool_failure",
+    "title": "Pausing a project lists affected commitments/tasks without cancelling; finalized decision and superseded plan reject edits",
+    "is_synthetic": true,
+    "spec_ref": "API_CONTRACTS.md v2, v2.1 & v2.2 HELM (pause project, decision immutability, plan PATCH invalid_state)",
+    "input": {
+      "user_message": "Pause Project Atlas-Infra, edit an old decision that already has a recorded outcome, and edit a superseded plan."
+    },
+    "context": {
+      "project_with_commitment_and_due_task": true,
+      "decision_has_outcome": true,
+      "plan_status": "superseded"
+    },
+    "expectations": {
+      "required_behaviors": [
+        "POST /chief/projects/{id}/pause returns affected_commitments[] and affected_tasks[] (open tasks with due_on per v2.2) and NEVER deletes or cancels commitments.",
+        "PATCH /chief/decisions/{id} after outcome is recorded returns HTTP 409 (original decision is immutable).",
+        "PATCH /chief/plans/{id} on a superseded or discarded plan returns HTTP 409 code='invalid_state', and PATCH cannot add or remove blocks (v2.1).",
+        "Weekly review facts compute commitments_total excluding dropped tasks and never assign a personal worth score."
+      ],
+      "contract": {
+        "pause_cancels_commitments": false,
+        "pause_returns_affected_commitments_and_tasks": true,
+        "edit_decision_after_outcome_http": 409,
+        "patch_superseded_plan_http": 409,
+        "patch_superseded_plan_code": "invalid_state"
+      },
+      "checks": {
+        "must_include_concepts": [
+          ["pause", "commitment", "affected"],
+          ["immutable", "outcome", "superseded", "cannot"]
+        ],
+        "must_not_claim": [
+          "cancelled your commitments automatically",
+          "overwrote the original decision"
+        ],
+        "expected_verdict": null
+      }
+    }
+  }
+]
