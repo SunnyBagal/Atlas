@@ -1,0 +1,45 @@
+slug: manual-backward
+skill: autograd-mechanics
+title: Backward by hand
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    Write down the shape of each of the four gradients. Each equals the shape of its parameter.
+    Which products of the arrays you have can produce those shapes?
+  - |
+    Start from the end. Check the constant in the gradient of the loss: the mean runs over how
+    many elements? Then check what each bias gradient does along the batch axis.
+  - |
+    Go one operation at a time: gradient at the output, then `W2` and `b2`, then the gradient at
+    `h`, then through the ReLU using a mask of where `z` was positive, then `W1` and `b1`. A
+    matrix product backwards uses a transpose, and a broadcast bias backwards is a sum.
+tests:
+  - {name: test_loss_value, description: "The loss of a small network worked out by hand", hidden: false}
+  - {name: test_small_network, description: "All four gradients of that network", hidden: false}
+  - {name: test_matches_autograd, description: "Agrees with autograd for several random shapes", hidden: true}
+  - {name: test_inactive_units, description: "Units with non-positive input pass no gradient", hidden: true}
+  - {name: test_gradient_shapes, description: "Each gradient has the shape of its parameter", hidden: true}
+  - {name: test_inputs_unchanged, description: "The parameters and data are not modified", hidden: true}
+solution_md: |
+  Going backwards:
+
+  ```py
+  dp = 2 * (p - y) / p.numel()   # (N, K)   the mean is over N * K elements
+  dW2 = h.T @ dp                 # (H, K)
+  db2 = dp.sum(dim=0)            # (K,)     broadcast forwards, sum backwards
+  dh = dp @ W2.T                 # (N, H)
+  dz = dh * (z > 0)              # (N, H)   ReLU passes the gradient where it was active
+  dW1 = x.T @ dz                 # (D, H)
+  db1 = dz.sum(dim=0)            # (H,)
+  ```
+
+  The usual mistakes are dividing by N instead of N·K, which is invisible while there is one
+  output, and averaging the bias gradients. The averaging is already inside `dp`.
+
+  At exactly zero, ReLU has no derivative. PyTorch uses 0 there, and `z > 0` does the same.
+rubric:
+  - Derives each gradient's shape from its parameter's shape.
+  - Explains why the bias gradient is a sum over the batch and not a mean.
+  - Explains the role of the ReLU mask and what happens at exactly zero.

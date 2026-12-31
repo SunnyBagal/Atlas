@@ -1,0 +1,42 @@
+slug: fix-cut-graph
+skill: autograd-mechanics
+title: Repair a cut graph
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    The loss has two terms. For each one, does `requires_grad` hold for the term itself? Check
+    them separately, before they are added together.
+  - |
+    Two different lines each cut the graph. One of them copies numbers into a new tensor. The
+    other is inside the penalty. After you fix the first, `backward()` runs again, and that does
+    not show the second is fine.
+  - |
+    Combine the group losses with an operation that autograd records. Build the penalty from the
+    parameters themselves, with no conversion on the way. Then compare the gradient of a
+    parameter with the value you get by hand for the penalty alone.
+tests:
+  - {name: test_value, description: "The loss value is right for a small example", hidden: false}
+  - {name: test_prediction_gets_a_gradient, description: "backward() runs and reaches the predictions", hidden: false}
+  - {name: test_prediction_gradient_is_correct, description: "The gradient of the predictions matches the formula", hidden: true}
+  - {name: test_penalty_gradient, description: "The penalty contributes to the gradient of the parameters", hidden: true}
+  - {name: test_unequal_groups, description: "Each group has equal weight whatever its size", hidden: true}
+  - {name: test_without_parameters, description: "An empty parameter list gives the group loss alone", hidden: true}
+  - {name: test_finite_differences, description: "The full gradient agrees with a numerical one", hidden: true}
+solution_md: |
+  There are two cuts:
+
+  1. `torch.tensor(losses)` copies the values into a new tensor with no history. `torch.stack`
+     does the same job as a recorded operation. Adding `requires_grad=True` to `torch.tensor`
+     would stop the error and train nothing.
+  2. `float(p.pow(2).sum())` turns the penalty into a Python number. The loss *value* still
+     includes it, so the logged loss looks right, while weight decay has no effect at all.
+
+  The second cut is the dangerous one. Once the first is fixed, `backward()` runs, the model
+  trains, and nothing reports that the penalty is missing. Only a check of the gradient finds
+  it, which is why the finite-difference test exists.
+rubric:
+  - Names both lines that cut the graph and what each one did to the gradient.
+  - Explains why the second cut raised no error after the first was fixed.
+  - Explains why adding requires_grad=True is not a fix.
