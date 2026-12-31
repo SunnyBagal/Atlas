@@ -11,3 +11,7 @@ Section kinds: intuition, concept, example, prediction, practice, recap. `answer
 Tests are plain functions `def test_<name>() -> None` using `assert` with a helpful message, importing the learner's code with `from submission import ...`. No pytest features. Names match `tests[].name`.
 
 Runner (backend): fresh temp dir with `submission.py` + allowed test files, read-only runtime, no network, CPU only, wall timeout `timeout_s`, memory and output caps. A harness imports each test file, runs tests in definition order and writes results to a separate result file, so learner prints cannot forge them. An import error marks tests `error`, never passed. `run` copies visible tests only.
+
+## Clarifications (v1.1)
+- Written exercises contain only `exercise.yaml` and `prompt.md`; `tests: []`, and `solution_md` is the model answer. Their attempts are never auto-`passed`: they end `unverified` until graded against the rubric.
+- `wrong_*.py` files are for `validate.py` only. The importer ignores them and the API never exposes them. `validate.py`, `requirements.txt` and `.venv` are also ignored.
