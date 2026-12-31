@@ -60,5 +60,7 @@ def test_duplicate_ids_raise() -> None:
 def test_invalid_labels_raise() -> None:
     for bad in (2, -1, True, 1.0, "1"):
         assert _raises([_row("x", 1, bad, 1)]), f"a = {bad!r} should raise ValueError"
+        assert _raises([_row("x", 1, 1, bad)]), f"b = {bad!r} should raise ValueError"
+        assert _raises([_row("x", 1, None, bad)]), f"b = {bad!r} should raise ValueError, also if a is None"
         assert _raises([_row("x", bad, 1, 1)]), f"expected = {bad!r} should raise ValueError"
     assert _raises([_row("x", None, 1, 1)]), "expected = None should raise ValueError"

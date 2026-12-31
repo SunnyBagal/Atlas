@@ -25,7 +25,7 @@ tests:
   - {name: test_counts_are_complete, description: "All five transitions are listed even when their count is 0", hidden: true}
   - {name: test_random_rows, description: "Totals are consistent on 500 generated rows", hidden: true}
   - {name: test_duplicate_ids_raise, description: "Two rows with the same id raise ValueError", hidden: true}
-  - {name: test_invalid_labels_raise, description: "Labels such as 2, True, 1.0, '1' or a missing expected value raise ValueError", hidden: true}
+  - {name: test_invalid_labels_raise, description: "Labels such as 2, True, 1.0, '1' or a missing expected value raise ValueError, for expected, a and b", hidden: true}
 solution_md: |
   - Passing means matching `expected`. For a case with `expected = 0`, the answer 0 passes.
   - The check for a missing answer comes first. Without it, `None == expected` is `False`, and a
