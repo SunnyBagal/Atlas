@@ -3,3 +3,4 @@
 - 2026-12-31: T-103 architecture review received; adopted as contract v1.1. T-101 blocked on a Codex permission prompt.
 - 2026-12-31: T-104 first two lessons reviewed and approved; validator confirms solutions pass and starters/wrong solutions fail. Diagnostic, reviews and six lessons remain.
 - 2026-12-31: T-101 unblocked by owner approvals; Python environment synced, Postgres 17 cluster initialized (reported by worker).
+- 2026-12-31: T-103 verified. Blood scorer matches the reference; Python remains default (D10). Benchmarks ran on a busy machine. T-106 assigned.
