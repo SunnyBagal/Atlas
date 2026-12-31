@@ -52,18 +52,20 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * seen, and events the server repeats are skipped.
  */
 export async function followRun(runId: string, { signal, onEvent, onConnection, wait = sleep, maxRetries = 6 }: Options): Promise<void> {
-  let last = 0;
+  let last = -1;
   let failures = 0;
   while (!signal.aborted) {
     let finished = false;
     try {
       const headers: Record<string, string> = { Accept: 'text/event-stream' };
-      if (last) headers['Last-Event-ID'] = String(last);
+      if (last >= 0) headers['Last-Event-ID'] = String(last);
       const res = await send('GET', `/runs/${runId}/events`, { headers, signal });
       if (!res.body) throw new ApiError(0, 'network', 'The event stream was empty.');
       onConnection?.('live');
       const parse = createParser((raw) => {
-        const payload = JSON.parse(raw.data) as Record<string, unknown>;
+        let payload: Record<string, unknown>;
+        // One unreadable frame is skipped. Reconnecting would only fetch it again.
+        try { payload = JSON.parse(raw.data) as Record<string, unknown>; } catch { return; }
         const seq = Number(raw.id ?? payload.seq);
         if (seq <= last) return;
         last = seq;

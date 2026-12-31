@@ -87,8 +87,10 @@ export async function postOnce<T>(path: string, body: unknown): Promise<T> {
   pendingKeys.set(intent, key);
   try {
     const res = await send('POST', path, { body, headers: { 'Idempotency-Key': key } });
+    // The key is kept until the whole answer has arrived.
+    const answer = (await res.json()) as T;
     pendingKeys.delete(intent);
-    return (await res.json()) as T;
+    return answer;
   } catch (error) {
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) pendingKeys.delete(intent);
     throw error;
