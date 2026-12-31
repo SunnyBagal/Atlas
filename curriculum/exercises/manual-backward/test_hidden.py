@@ -1,4 +1,5 @@
 import torch
+from torch.overrides import TorchFunctionMode
 
 from submission import loss_and_grads
 
@@ -53,3 +54,22 @@ def test_inputs_unchanged() -> None:
     with torch.no_grad():
         loss_and_grads(x, y, *params)
     assert all(torch.equal(a, b) for a, b in zip(before, (x, y, *params))), "an input was modified"
+
+
+def test_no_autograd() -> None:
+    class Watch(TorchFunctionMode):
+        """Notes whether any torch call returns a tensor that requires a gradient."""
+
+        recorded = False
+
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            out = func(*args, **(kwargs or {}))
+            for item in out if isinstance(out, (tuple, list)) else (out,):
+                if isinstance(item, torch.Tensor) and item.requires_grad:
+                    self.recorded = True
+            return out
+
+    x, y, params = _problem(3, 2, 4, 2, seed=6)
+    with torch.no_grad(), Watch() as watch:
+        loss_and_grads(x, y, *params)
+    assert not watch.recorded, "a tensor required gradients: write the backward pass out without autograd"

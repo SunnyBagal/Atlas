@@ -22,6 +22,7 @@ tests:
   - {name: test_inactive_units, description: "Units with non-positive input pass no gradient", hidden: true}
   - {name: test_gradient_shapes, description: "Each gradient has the shape of its parameter", hidden: true}
   - {name: test_inputs_unchanged, description: "The parameters and data are not modified", hidden: true}
+  - {name: test_no_autograd, description: "The gradients are computed without autograd: no tensor requires a gradient", hidden: true}
 solution_md: |
   Going backwards:
 

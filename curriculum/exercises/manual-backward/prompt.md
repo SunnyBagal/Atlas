@@ -11,6 +11,7 @@ Write `loss_and_grads(x, y, W1, b1, W2, b2)`. Return `(loss, grads)`, where `los
 tensor and `grads` is a dict with the keys `"W1"`, `"b1"`, `"W2"` and `"b2"`.
 
 - Do not use `backward`, `torch.autograd` or `torch.func`. The tests call your function under
-  `torch.no_grad()`, so nothing is recorded.
+  `torch.no_grad()`. Turning recording back on does not count: no tensor in your function may require
+  gradients.
 - Use the same convention as PyTorch: the derivative of ReLU at 0 is 0.
 - Do not modify the inputs.

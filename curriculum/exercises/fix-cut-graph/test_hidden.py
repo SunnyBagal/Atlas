@@ -29,13 +29,13 @@ def test_penalty_gradient() -> None:
 def test_unequal_groups() -> None:
     pred = torch.tensor([0.0, 0.0, 0.0, 2.0], requires_grad=True)
     loss = balanced_loss(pred, torch.zeros(4), torch.tensor([7, 7, 7, 3]), [], weight=0.0)
-    assert float(loss) == 2.0, f"group losses are 0 and 4, so the balanced loss is 2, got {float(loss)}"
+    assert loss.item() == 2.0, f"group losses are 0 and 4, so the balanced loss is 2, got {loss.item()}"
 
 
 def test_without_parameters() -> None:
     loss = balanced_loss(torch.tensor([2.0], requires_grad=True), torch.zeros(1), torch.tensor([0]), [], weight=1.0)
     assert isinstance(loss, torch.Tensor) and loss.ndim == 0, "expected a scalar tensor"
-    assert float(loss) == 4.0, f"expected 4.0, got {float(loss)}"
+    assert loss.item() == 4.0, f"expected 4.0, got {loss.item()}"
 
 
 def test_finite_differences() -> None:
