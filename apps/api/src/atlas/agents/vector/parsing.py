@@ -7,12 +7,14 @@ change what this code does. Fields that are not found stay None.
 import csv
 import io
 import re
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from .eligibility import Region, doubts
 from .matching import LADDER, seniority_level
-from .terms import find
+from .terms import read
 
 MAX_JOBS = 500
 TRACKING = re.compile(r"^(utm_.*|gclid|fbclid|mc_[ce]id)$", re.IGNORECASE)
@@ -141,9 +143,11 @@ def years(text: str) -> int | None:
 def requirement(text: str, kind: str, skills: dict[str, str]) -> dict[str, Any]:
     """`skills` maps lower-case names of the owner's skills to their ids."""
     text = " ".join(text.split())[:500]
-    terms = find(text, skills)
-    # Linked only when the line is about exactly one skill.
-    linked = skills.get(terms[0].lower()) if len(terms) == 1 else None
+    reading = read(text, skills)
+    terms = [n for g in reading.groups for n in g if n not in reading.strange]
+    # Linked only when the line is about exactly one skill and nothing else.
+    alone = len(terms) == 1 and len(reading.groups) == 1 and not reading.unread
+    linked = skills.get(terms[0].lower()) if alone else None
     return {"text": text, "kind": kind, "skill_id": linked, "years": years(text)}
 
 
@@ -157,7 +161,10 @@ def _blank() -> dict[str, Any]:
 
 
 def _finish(
-    raw: dict[str, str], job: dict[str, Any], label: str
+    raw: dict[str, str],
+    job: dict[str, Any],
+    label: str,
+    regions: Sequence[Region],
 ) -> tuple[dict[str, Any], list[str]]:
     """Normalise the simple fields and say what could not be read."""
     warnings = []
@@ -196,6 +203,21 @@ def _finish(
         )
     else:
         warnings.append(f"{label}: no single seniority level is stated.")
+    limits, _ = doubts(
+        "\n".join(
+            [
+                job["location"] and f"Location: {job['location']}" or "",
+                job["eligibility_note"] or "",
+                job["description"],
+                *(r["text"] for r in job["requirements"]),
+            ]
+        ),
+        regions,
+    )
+    if limits:
+        warnings.append(
+            f'{label}: this may limit where or whom they hire, so read it yourself: "{limits[0][:200]}"'
+        )
     if suspicious(job["description"] + " " + " ".join(raw.values())):
         warnings.append(
             f"{label}: the text contains instructions aimed at an AI. They are kept as text and ignored."
@@ -203,7 +225,12 @@ def _finish(
     return job, warnings
 
 
-def parse_text(text: str, skills: dict[str, str], label: str) -> tuple[dict, list[str]]:
+def parse_text(
+    text: str,
+    skills: dict[str, str],
+    label: str,
+    regions: Sequence[Region] = (),
+) -> tuple[dict, list[str]]:
     job = _blank()
     raw: dict[str, str] = {}
     section: str | None = None
@@ -253,10 +280,12 @@ def parse_text(text: str, skills: dict[str, str], label: str) -> tuple[dict, lis
             raw["eligibility_note"] = rule[0].strip(" -*•\t")
     job["description"] = text.strip()
     job["requirements"] = job["requirements"][:100]
-    return _finish(raw, job, label)
+    return _finish(raw, job, label, regions)
 
 
-def parse_csv(text: str, skills: dict[str, str]) -> tuple[list[dict], list[str]]:
+def parse_csv(
+    text: str, skills: dict[str, str], regions: Sequence[Region] = ()
+) -> tuple[list[dict], list[str]]:
     reader = csv.reader(io.StringIO(text.lstrip("\ufeff")), strict=True)
     jobs: list[dict] = []
     warnings: list[str] = []
@@ -296,7 +325,7 @@ def parse_csv(text: str, skills: dict[str, str]) -> tuple[list[dict], list[str]]
                 warnings.append(
                     f"{label}: the row does not have the same columns as the header."
                 )
-            job, more = _finish(raw, job, label)
+            job, more = _finish(raw, job, label, regions)
             jobs.append(job)
             warnings += more
     except csv.Error as error:

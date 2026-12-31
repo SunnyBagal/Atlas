@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, TypedDict
 
-from .terms import UNCLEAR, alternatives, canonical
+from .eligibility import decide
+from .terms import UNCLEAR, canonical, read
 
 STALE_AFTER = timedelta(days=14)
 WEIGHTS = {"skills": 40, "scope": 20, "location": 15, "learning": 15, "preference": 10}
@@ -45,6 +46,7 @@ class Job:
     work_mode: str | None = None
     seniority: str | None = None
     eligibility_note: str | None = None
+    description: str = ""
     availability: str = "unknown"
     checked_at: datetime | None = None
     closes_on: date | None = None
@@ -103,109 +105,16 @@ def is_stale(
 
 # Hard constraints
 
-REGIONS = {
-    "us": ("us", "u.s.", "usa", "united states"),
-    "uk": ("uk", "u.k.", "united kingdom"),
-    "eu": ("eu", "european union"),
-}
-
-
-# Only these wordings are understood. Everything else is quoted to the owner: a
-# list of exclusions would always miss one ("anywhere but India").
-POSITIVE = (
-    r"(?:(?:applicants |candidates |you )?must be )?"
-    r"(?:(?:open to|based in|located in|authori[sz]ed to work in|candidates in"
-    r"|open to candidates in) )?(?:the )?(?P<regions>{one}(?:{join}{one})*)(?: only)?"
-)
-JOIN = r"(?:,? (?:or|and) (?:the )?|, |/)"
-MODE = r"remote|hybrid|on-?site"
-PLACE = r"[A-ZÀ-Þ][\w'’.-]*(?: [A-ZÀ-Þ][\w'’.-]*){0,2}"
-
-
-def _spellings(item: dict[str, Any]) -> tuple[str, ...]:
-    name = " ".join(item["region"].lower().split())
-    return next((v for v in REGIONS.values() if name in v), (name,))
-
-
-def _regions(
-    text: str, eligibility: Sequence[dict[str, Any]], is_place: bool
-) -> list[dict]:
-    """The regions a clear statement names, or nothing if it is not clear."""
-    flat = " ".join(text.split())
-    known = {s: item for item in eligibility for s in _spellings(item)}
-    if is_place:
-        # "Berlin, Germany (hybrid)": at most one place, then regions and modes.
-        flat = re.sub(rf"(?i)[ ,-]*\(?\b(?:{MODE})\b\)?[ ,:-]*", " ", flat).strip()
-        head, comma, rest = flat.partition(", ")
-        if comma and head.lower() not in known and re.fullmatch(PLACE, head):
-            if NOT_PLACES & set(head.lower().split()):
-                return []
-            flat = rest
-    one = (
-        "(?:"
-        + "|".join(re.escape(s) for s in sorted(known, key=len, reverse=True))
-        + ")"
-    )
-    pattern = POSITIVE.replace("{one}", one).replace("{join}", JOIN)
-    found = re.fullmatch(pattern, flat.rstrip(".! "), re.IGNORECASE) or re.fullmatch(
-        pattern, flat, re.IGNORECASE
-    )
-    if not found:
-        return []
-    names = re.findall(rf"(?<!\w){one}(?!\w)", found["regions"], re.IGNORECASE)
-    result: list[dict] = []
-    for name in names:
-        if known[name.lower()] not in result:
-            result.append(known[name.lower()])
-    return result
-
-
-# Capitalised words that do not belong to the name of a town.
-NOT_PLACES = {
-    "anywhere",
-    "everywhere",
-    "worldwide",
-    "not",
-    "no",
-    "except",
-    "excluding",
-    "excludes",
-    "outside",
-    "hiring",
-    "closed",
-    "paused",
-    "all",
-    "any",
-    "but",
-    "never",
-    "non",
-    "without",
-    "unavailable",
-    "restricted",
-}
-
 
 def eligibility(job: Job, profile: Profile) -> Hard:
-    def result(status: Status, reason: str) -> Hard:
-        return {"name": "eligibility", "status": status, "reason": reason}
-
-    if not profile.eligibility:
-        return result("unknown", "Your work eligibility is not filled in.")
-    if not (job.location or job.eligibility_note):
-        return result("unknown", "The listing gives no location or eligibility rule.")
-    # A stated rule is more specific than the office, so it is never skipped.
-    text = job.eligibility_note or job.location or ""
-    found = _regions(text, profile.eligibility, not job.eligibility_note)
-    if not found:
-        quote = " ".join(text.split())[:200]
-        return result("unknown", f'Compare this with your profile yourself: "{quote}"')
-    names = ", ".join(i["region"] for i in found)
-    states = {i["status"] for i in found}
-    if states == {"yes"}:
-        return result("ok", f"Your profile says you can work in {names}.")
-    if states == {"no"}:
-        return result("fail", f"Your profile says you cannot work in {names}.")
-    return result("unknown", f"Eligibility is not settled for: {names}.")
+    status, reason = decide(
+        profile.eligibility,
+        job.location,
+        job.eligibility_note,
+        [job.description, "\n".join(r.text for r in job.requirements)],
+        profile.locations,
+    )
+    return {"name": "eligibility", "status": status, "reason": reason}
 
 
 def availability(job: Job, now: datetime) -> Hard:
@@ -252,6 +161,8 @@ class Assessed:
     evidence_ids: list[str] = field(default_factory=list)
     # Term -> state, for every skill the text names.
     terms: dict[str, State] = field(default_factory=dict)
+    # Parts nobody can judge, in the words of the listing.
+    unread: list[str] = field(default_factory=list)
 
 
 def assess(
@@ -269,21 +180,38 @@ def assess(
     result = []
     for r in requirements:
         linked = by_id.get(r.skill_id or "")
-        groups = [[canonical(linked.name)]] if linked else alternatives(r.text, names)
+        found = read(r.text, names)
+        groups, unread = found.groups, found.unread
+        if linked:
+            name = canonical(linked.name)
+            if found.single or len(groups) + len(unread) <= 1:
+                # The owner said what this one thing is.
+                groups, unread = [[name]], []
+            elif not any(name in g for g in groups):
+                # The link explains one part, never the others.
+                groups = [*groups, [name]]
         states: dict[str, State] = {}
         ids: list[str] = []
         for term in dict.fromkeys(t for g in groups for t in g):
-            skill = linked or by_name.get(term.lower())
+            skill = by_name.get(term.lower())
             if skill:
                 states[term] = BY_LEVEL[skill.level]
                 ids += [i for i in skill.evidence_ids if i not in ids]
+            elif term in found.strange or term in UNCLEAR or not skills:
+                states[term] = "unknown"
             else:
-                clear = skills and term not in UNCLEAR
-                states[term] = "gap" if clear else "unknown"
+                states[term] = "gap"
         # The best of each group of alternatives, then the weakest group.
         best = [max((states[t] for t in g), key=RANK.__getitem__) for g in groups]
-        state = min(best, key=RANK.__getitem__) if best else "unknown"
-        result.append(Assessed(r, state, ids, states))
+        if unread or not best:
+            best.append("unknown")
+        state = min(best, key=RANK.__getitem__)
+        if state == "unknown":
+            unread = unread + [t for t in states if t in found.strange]
+        terms = {t: s for t, s in states.items() if t not in found.strange}
+        result.append(
+            Assessed(r, state, ids, terms, unread if state == "unknown" else [])
+        )
     return result
 
 
@@ -485,6 +413,12 @@ def match(
         for c in sorted(components, key=lambda c: -c["weight"])
         if c["weight"]
     ]
+    for a in assessed:
+        if a.unread and len(a.requirement.text) > len(a.unread[0]):
+            parts = ", ".join(f'"{u}"' for u in a.unread[:3])
+            reasons.append(
+                f'Not recognised in "{a.requirement.text[:80]}": {parts}. Compare it yourself.'
+            )
     years = max((r.years or 0 for r in job.requirements), default=0)
     if years:
         reasons.append(
