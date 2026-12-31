@@ -1,0 +1,43 @@
+slug: grouped-bootstrap
+skill: paired-comparison
+title: Grouped bootstrap interval
+kind: code
+timeout_s: 20
+needs_torch: false
+hints:
+  - |
+    If someone repeated your data collection, what would they draw at random: a pair, or a group
+    with everything in it?
+  - |
+    Check two lines. The one that draws: is it drawing groups, and as many groups as there are?
+    And the one that computes the delta: is it one ratio over all drawn pairs, or an average of
+    one ratio per group?
+  - |
+    Reduce each group to two totals first: its net change and its number of pairs. In each
+    resample, draw groups with replacement from a private random generator, add up both totals
+    and divide. Sort the results and read off the two percentiles.
+tests:
+  - {name: test_every_pair_improves, description: "The interval is 100 to 100 when every pair improves", hidden: false}
+  - {name: test_same_seed_same_interval, description: "The same seed gives the same interval", hidden: false}
+  - {name: test_one_group_is_unavailable, description: "Returns None with fewer than two groups", hidden: false}
+  - {name: test_groups_move_together, description: "The interval is wide enough when whole groups move together", hidden: true}
+  - {name: test_unequal_groups_are_pooled, description: "Each pair has equal weight when group sizes differ", hidden: true}
+  - {name: test_independent_pairs, description: "With one pair per group, the width agrees with the standard-error formula", hidden: true}
+  - {name: test_level, description: "A higher level gives a wider interval", hidden: true}
+  - {name: test_direction, description: "Swapping the systems mirrors the interval", hidden: true}
+  - {name: test_global_random_state, description: "The global random generator is not touched", hidden: true}
+solution_md: |
+  - The unit of resampling is the group. Drawing pairs would treat ten questions about one
+    document as ten independent observations and give an interval that is far too narrow.
+  - Each resample draws as many groups as the data has. The number of pairs then varies from one
+    resample to the next, so the denominator has to be recomputed each time.
+  - Summing net change and pairs before dividing gives every pair equal weight. Averaging the
+    deltas of the groups would let a group with one pair count as much as one with ninety.
+  - `random.Random(seed)` is a private generator. Calling `random.seed(seed)` would make this
+    function change the behaviour of unrelated code.
+  - With one group, every resample is identical and the interval would have zero width. `None`
+    says that the uncertainty is unknown, which is the truth.
+rubric:
+  - Names the resampling unit and justifies it by how the data was collected.
+  - Explains why the delta is recomputed as a ratio of totals in every resample.
+  - Explains why one group gives None and not a zero-width interval.

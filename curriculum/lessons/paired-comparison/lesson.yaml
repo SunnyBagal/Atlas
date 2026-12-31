@@ -1,0 +1,268 @@
+slug: paired-comparison
+skill: paired-comparison
+title: Comparing two systems on the same cases
+objective: Classify every case by how it changed, compute the matched delta, and put an interval on it that respects related cases.
+est_minutes: 60
+sections:
+  - slug: same-delta
+    kind: intuition
+    title: Plus two points can mean very different things
+    body_md: |
+      System A passes 80 of 100 cases and system B passes 82. Is B better?
+
+      The two rates cannot tell you. Both of these fit:
+
+      - B fixes 2 cases and breaks none.
+      - B fixes 20 cases and breaks 18.
+
+      In the first situation B behaves like A with a small improvement. In the second, B is a
+      different system that happens to score about the same, and 18 things that used to work no
+      longer do. Another sample of cases could easily show B behind.
+
+      If both systems ran on the same cases, you have the information to tell these apart. It is
+      lost the moment you reduce each system to one number. So compare case by case first, and
+      aggregate afterwards.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: transitions
+    kind: concept
+    title: Five transitions
+    body_md: |
+      Line up the two results by case id. Each eligible case falls into exactly one group:
+
+      | Transition | A | B |
+      |---|---|---|
+      | `improved` | fail | pass |
+      | `regressed` | pass | fail |
+      | `both_pass` | pass | pass |
+      | `both_fail` | fail | fail |
+      | `unmatched` | at least one side has no answer | |
+
+      The **matched** cases are the first four. On them the difference in pass rate is
+
+      ```text
+      matched delta = (improved - regressed) / matched
+      ```
+
+      `both_pass` and `both_fail` cancel out. They enlarge the denominator and say nothing about
+      which system is better. All the evidence is in the cases that changed.
+
+      An `unmatched` case is neither a win nor a loss for anyone. Do not drop it quietly either.
+      Report the count, because a system that fails to answer on hard cases removes them from
+      the matched set. That is the conditional-rate problem again.
+
+      So three numbers belong together: each system's own pass rate over **all eligible** cases,
+      the matched delta, and the number unmatched.
+    code: |
+      def transition(expected, a, b):
+          if a is None or b is None:
+              return "unmatched"
+          if a == expected:
+              return "both_pass" if b == expected else "regressed"
+          return "improved" if b == expected else "both_fail"
+
+      print(transition(expected=1, a=0, b=1))  # -> improved
+      print(transition(expected=0, a=0, b=1))  # -> regressed
+      print(transition(expected=0, a=0, b=0))  # -> both_pass
+      print(transition(expected=1, a=None, b=1))  # -> unmatched
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-golden
+    kind: prediction
+    title: "Predict: five cases, one of each"
+    body_md: |
+      | id | expected | A | B |
+      |---|---|---|---|
+      | c1 | 1 | 1 | 0 |
+      | c2 | 0 | 1 | 0 |
+      | c3 | 1 | 1 | 1 |
+      | c4 | 0 | 1 | 1 |
+      | c5 | 1 | no answer | 1 |
+
+      Label each row with its transition first. Then: what are the two pass rates over all
+      eligible cases, and what is the matched delta?
+    code: |
+      rows = [(1, 1, 0), (0, 1, 0), (1, 1, 1), (0, 1, 1), (1, None, 1)]
+
+      passes_a = sum(a == expected for expected, a, b in rows)
+      passes_b = sum(b == expected for expected, a, b in rows)
+      matched = [(e, a, b) for e, a, b in rows if a is not None and b is not None]
+      net = sum((b == e) - (a == e) for e, a, b in matched)
+      print(f"A {passes_a}/{len(rows)}, B {passes_b}/{len(rows)}")
+      print(f"matched delta {100 * net / len(matched)} pp on {len(matched)} pairs")
+    options:
+      - {id: a, text: "A 2/5, B 3/5, matched delta +20 points."}
+      - {id: b, text: "A 2/5, B 3/5, matched delta 0 points."}
+      - {id: c, text: "A 2/4, B 3/5, matched delta +10 points."}
+      - {id: d, text: "A 2/5, B 3/5, matched delta +25 points."}
+    answer: b
+    explanation_md: |
+      The rows are regressed, improved, both_pass, both_fail and unmatched. The program prints:
+
+      ```text
+      A 2/5, B 3/5
+      matched delta 0.0 pp on 4 pairs
+      ```
+
+      One case improved and one regressed, so on the four matched pairs the systems are level.
+      B's lead of 20 points comes entirely from c5, where A gave no answer.
+
+      Both statements are true and useful. "B serves more users correctly" follows from the
+      end-to-end rates. "B is not better when both answer" follows from the matched delta. If
+      A's missing answer was a network problem on the day of the run, the lead may vanish on a
+      rerun.
+
+      Option c gives A a denominator of 4. A missing answer does not make a case ineligible.
+
+  - slug: only-changes
+    kind: example
+    title: "Worked example: how certain is +2?"
+    body_md: |
+      Back to the two versions of "80 against 82 out of 100". Give each case a value `d`: +1 if it
+      improved, -1 if it regressed, 0 otherwise. The delta is the mean of `d`. If the cases are
+      independent, the standard error of that mean follows from the spread of `d`:
+
+      ```text
+      variance of d  = (improved + regressed) / n - delta**2
+      standard error = sqrt(variance / n)
+      ```
+
+      With 2 improved and 0 regressed the standard error is 1.4 points. With 20 and 18 it is 6.2
+      points. The delta is the same and the uncertainty is more than four times larger. In the
+      second case a true delta of -5 would be unremarkable.
+
+      Had the systems been run on two *different* random sets of 100 cases, the standard error
+      would be about 5.5 points in both situations. Pairing helps most when the systems agree on
+      most cases, which is typical when B is a modified A.
+    code: |
+      from math import sqrt
+
+      n = 100
+      for improved, regressed in ((2, 0), (20, 18)):
+          delta = (improved - regressed) / n
+          se = sqrt(((improved + regressed) / n - delta**2) / n)
+          print(f"{improved} up, {regressed} down: delta {delta:+.0%}, standard error {se:.1%}")
+      # -> 2 up, 0 down: delta +2%, standard error 1.4%
+      # -> 20 up, 18 down: delta +2%, standard error 6.2%
+
+      unpaired = sqrt(0.80 * 0.20 / n + 0.82 * 0.18 / n)
+      print(f"separate samples: {unpaired:.1%}")  # -> separate samples: 5.5%
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: grouped-bootstrap
+    kind: concept
+    title: Resample what you sampled
+    body_md: |
+      The formula above assumes independent cases. Evaluation sets rarely have that. Ten questions
+      about the same document succeed or fail together, because a document that is parsed badly
+      spoils all ten. You have ten rows and not ten independent pieces of evidence.
+
+      The **bootstrap** estimates uncertainty by asking how much the result would vary if you
+      drew the dataset again. It imitates that by drawing from the data you have, with
+      replacement:
+
+      1. Draw as many units as there are in the data, with replacement.
+      2. Recompute the statistic on the drawn units.
+      3. Repeat a few thousand times.
+      4. For a 95% interval, take the 2.5th and 97.5th percentiles of the results.
+
+      Everything depends on what a **unit** is. It must be the thing that was sampled
+      independently. If you collected documents and wrote ten questions for each, the unit is the
+      document. Draw whole documents and keep all their questions together. Repeated attempts at
+      one case also stay together.
+
+      Recompute the full statistic in step 2: total net change divided by total matched pairs in
+      the drawn groups. Averaging one delta per group answers a different question when group
+      sizes differ, because it gives a group with 1 case the weight of a group with 90.
+
+      In the example, 10 documents have 10 questions each, and every document moves as a block:
+      4 improved, 2 regressed, 4 unchanged. Resampling rows pretends that there are 100
+      independent cases.
+    code: |
+      import random
+
+      effects = [+1] * 4 + [-1] * 2 + [0] * 4  # one effect per document
+      documents = [[effect] * 10 for effect in effects]  # ten questions each
+
+      def interval(units, resamples=4000):
+          rng = random.Random(0)
+          deltas = []
+          for _ in range(resamples):
+              drawn = [d for unit in rng.choices(units, k=len(units)) for d in unit]
+              deltas.append(100 * sum(drawn) / len(drawn))
+          deltas.sort()
+          return round(deltas[int(0.025 * resamples)]), round(deltas[int(0.975 * resamples)])
+
+      rows = [[d] for document in documents for d in document]
+      print("resampling rows:     ", interval(rows))  # -> resampling rows:      (5, 35)
+      print("resampling documents:", interval(documents))  # -> resampling documents: (-30, 60)
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: limits
+    kind: concept
+    title: What the interval does not tell you
+    body_md: |
+      In the example, the interval over rows excludes zero and the interval over documents does
+      not. The first would have been reported as a clear win. It is based on an assumption that
+      the data contradicts.
+
+      Keep these limits in mind:
+
+      - **Few groups.** With 5 or 10 groups, percentile intervals tend to be too narrow, because
+        so few units cannot show the full variation. With 1 group there is no information about
+        variation between groups at all: report the interval as unavailable. More questions per
+        document do not fix this. More documents do.
+      - **No observed change.** If no case changed, every resample gives 0 and the interval has
+        zero width. That is not certainty. It means that this method has nothing to work with.
+      - **Sampling only.** The interval covers the choice of cases. It says nothing about a wrong
+        reference label, a biased judge or a dataset that does not represent your users.
+      - **It is not a release gate.** If one regression is a case that must never fail, that case
+        blocks the release however good the interval looks.
+
+      Record the number of resamples, the seed, the number of groups and the method with the
+      result. Without them nobody can reproduce the interval.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Build a paired scorer** covers transitions, both denominators and strict validation. It is
+      the same contract that the LENS scorer in this application follows.
+
+      **Grouped bootstrap** asks for the interval. The tests check it against data in which cases
+      in a group move together, so resampling rows gives a visibly different answer.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Pair by case id. Each case is improved, regressed, both_pass, both_fail or unmatched.
+      - Matched delta is (improved - regressed) / matched. Pass rates are over all eligible cases.
+      - Only cases that changed carry information about the difference.
+      - Resample the unit that was sampled independently, usually a group and not a row.
+      - An interval covers sampling error only. It never overrides a critical regression.
+
+      Without looking back: two comparisons have a matched delta of +3 points on 200 cases. What
+      else do you ask for before you believe either?
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [paired-scorer, grouped-bootstrap]

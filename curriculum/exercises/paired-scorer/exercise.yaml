@@ -1,0 +1,43 @@
+slug: paired-scorer
+skill: paired-comparison
+title: Build a paired scorer
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    A pass is not the same as answering 1. What do you have to compare each answer with?
+  - |
+    Three places need care. A missing answer affects the transition, but the other system may
+    still have passed. The two pass counts and the delta have different denominators. And in
+    Python `True == 1` and `1.0 == 1`, so `in (0, 1)` accepts more than you may expect.
+  - |
+    Validate a row completely, then classify it: missing answers first, then compare each side
+    with the expected label. Update the pass counts separately from the transition. After the
+    loop, derive the matched count from the transition counts, and compute the delta only if it
+    is not zero.
+tests:
+  - {name: test_one_of_each, description: "Five cases that cover every transition", hidden: false}
+  - {name: test_delta_sign, description: "The delta is positive when B is better", hidden: false}
+  - {name: test_passes_use_all_eligible_cases, description: "A pass counts even if the other system gave no answer", hidden: true}
+  - {name: test_expected_zero, description: "Answering 0 is a pass when 0 is expected", hidden: true}
+  - {name: test_nothing_matched, description: "The delta is None without matched pairs, also for empty input", hidden: true}
+  - {name: test_counts_are_complete, description: "All five transitions are listed even when their count is 0", hidden: true}
+  - {name: test_random_rows, description: "Totals are consistent on 500 generated rows", hidden: true}
+  - {name: test_duplicate_ids_raise, description: "Two rows with the same id raise ValueError", hidden: true}
+  - {name: test_invalid_labels_raise, description: "Labels such as 2, True, 1.0, '1' or a missing expected value raise ValueError", hidden: true}
+solution_md: |
+  - Passing means matching `expected`. For a case with `expected = 0`, the answer 0 passes.
+  - The check for a missing answer comes first. Without it, `None == expected` is `False`, and a
+    missing answer would be counted as a failure and turn into an improvement or a regression.
+  - Pass counts are kept apart from transitions. In an unmatched pair, the system that did answer
+    keeps its pass, because its rate is over all eligible cases.
+  - `type(value) is int` rejects `True` and `1.0`, which compare equal to 1. Accepting them would
+    hide an upstream bug, such as a grader that writes booleans in one column and labels in
+    another.
+  - Duplicate ids are an error. Overwriting would drop evidence, and counting both would give one
+    case two votes.
+rubric:
+  - Defines each of the five transitions in terms of the expected label.
+  - Explains why pass rates and matched delta have different denominators.
+  - Explains why a missing answer must not be scored as a failure in the transition.
