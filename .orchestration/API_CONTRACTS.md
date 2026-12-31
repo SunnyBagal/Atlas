@@ -1,4 +1,4 @@
-# API contract v1 (frozen 2026-12-31 for wave 1)
+# API contract v1.1 (v1 frozen 2026-12-31; v1.1 section at the end wins where it differs)
 Changes go through the orchestrator. Pydantic models are the implementation of this file; `packages/contracts/openapi.json` is exported from them.
 
 ## Conventions
@@ -51,3 +51,28 @@ Changes go through the orchestrator. Pydantic models are the implementation of t
 - `POST /eval/comparisons/{id}/report {format:"markdown"|"json"}` -> Artifact
 
 Gate order: any critical-case regression or `regressed > max_regressions` => block; `matched < min_matched` => inconclusive; `matched_delta_pp < -acceptable_drop_pp` => block; else pass. A blocked result is never softened by a better headline score.
+
+# v1.1 amendments (from T-103 review)
+## Core
+- **Auth.** Host and Origin allowlists are `localhost` and `127.0.0.1` on `ATLAS_WEB_PORT` and `ATLAS_API_PORT`. Cookie writes need a matching `Origin` and `X-CSRF-Token`. Bearer calls need neither, but Host is still checked. `POST /session` checks Host/Origin and is rate limited.
+- **Handoffs use the approval system.** `Handoff` gains `approval_id:string|null, parent_run_id:string|null, hop_count:int`. A handoff in `needs_approval` always has a pending `core.approvals` row and is decided ONLY through `POST /approvals/{id}/decision` with `payload_hash`; `POST /handoffs/{id}/decision` is removed. `from` is set by the server. `hop_count > 1` is rejected with 409. Approval `edit` = reject and resubmit in wave 1.
+- **Idempotency.** `POST /sessions/{id}/messages`, `/learn/attempts`, `/learn/artifacts/{id}/share`, `/handoffs`, `/eval/runs` accept an `Idempotency-Key` header: same key and body returns the original resource, same key with a different body is 409 `idempotency_conflict`. This replaces the body field on `/handoffs`.
+- **SSE** on a finished run replays events after `Last-Event-ID`, then closes.
+- `Memory` gains `project_id:string|null, conflicts_with_id:string|null`. Agents may only write `inferred` or `disputed`; only the owner confirms.
+- `PATCH /providers/{id} {enabled:true}` on an unconfigured provider is 409 `invalid_state`.
+- Scripts: `scripts/reset-demo.sh` deletes only `is_demo` rows and reseeds; backup/restore is `scripts/db.sh`. `core.run_events` covers the spec's `tool_events`.
+## LENS
+- **Status mapping.** If `*_status` is `timeout` or `error`, the answer MUST be null (`answer_with_failed_status` on import otherwise). Null with status absent or `ok` = `missing`. Timeouts therefore never count as passes and the pair is `unmatched`.
+- `Variant.pass_rate` = passes / eligible (end to end). New `Variant.conditional_pass_rate:number|null` = passes / valid, null when valid is 0.
+- New `Comparison.candidate_lost:int`: baseline passed, candidate answer null. Unmatched pairs must not hide a worse candidate.
+- **Gate order (replaces v1):** 1) block if a critical case passed on A and did not pass on B, including null; 2) block if `max_regressions` is set and `regressed + candidate_lost > max_regressions`; 3) inconclusive if `matched == 0`, delta is null, or `matched < min_matched`; 4) block if `matched_delta_pp < -acceptable_drop_pp`; 5) pass.
+- **Awaiting reference.** `expected` may be null on dataset import. Such cases are `excluded`, never sent to the scorer, and shown as "awaiting reference". `Comparison.awaiting_reference:int`; `excluded` counts them.
+- `POST /eval/runs` takes `splits` (default all except `holdout`; rows without a split are included). Including `holdout` marks those cases exposed (`holdout_exposed_at` on the version). Case listing omits holdout content unless `reveal_holdout=true`, which also marks exposure.
+- Overrides never change `counts` or `gate`. When any exist, `Comparison.adjudicated_counts` is added beside them, else null.
+- CSV: empty cell = null; labels must be exactly `0` or `1`; `tags` separated by `|`; `tools_*` are JSONL only.
+- Blood: `BLOOD_EXPERIMENT_LENS=0` hard-disables; otherwise the preference opts in. Limits 30 s, 50 MB stdin, 512 MB RSS best effort (macOS does not enforce RLIMIT_AS reliably). Exit 2 is a valid rejection; any other failure or invalid output falls back to Python.
+## FORGE
+- **Assistance is per attempt cycle.** A cycle starts at the first interaction or `POST /learn/exercises/{id}/reset`. Hints or solution viewed in the cycle make its attempts `assisted`. After viewing a solution, a fresh cycle can count as independent only 24 h later. `Exercise` gains `cycle:{id,started_at,assisted,independent_eligible_at}`.
+- **State rules** (submit mode, all tests passed): assisted cycle -> `assisted`; `no_ai:true` and unassisted -> `independent`; `independent` plus a review graded >= 3 at least 7 days later -> `retained`; a review graded 1 from `retained` -> `independent`. States never rise from diagnostics or self-reported confidence.
+- **No sandbox:** attempts end `unverified` with instructions to run the tests manually; `POST /learn/attempts/{id}/manual-result {output}` stores the pasted output and stays `unverified`. Code is never run unsandboxed.
+- Sandbox denies reads of `$HOME` and the repo except the ephemeral work dir and the exact Python/PyTorch runtime paths. Hidden tests are never written where learner code can read them before it is imported, and hidden failure messages are reduced to name and status.

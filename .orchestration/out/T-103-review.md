@@ -1,0 +1,50 @@
+# T-103 Architecture & Contract Review
+
+Reviewed `.orchestration/ARCHITECTURE.md`, `DECISIONS.md`, and `API_CONTRACTS.md` against `Atlas_build/00-shared-foundation.md`, `README.md`, `modules/02-learning-architect.md` (FORGE), `modules/08-evaluation-critic.md` (LENS), and `apps/api/src/atlas/lens_scorer.py`. Overall architecture (modular monolith, PG17+pgvector, Postgres leased jobs, single scorer reference, strict directory ownership) is sound; the issues below should be resolved before Wave 1 integration.
+
+## P1 — High Impact (correctness, security, or contract ambiguity)
+
+1. **LENS timeout/error semantics conflict with `lens_scorer.py` & omit conditional quality** (`API_CONTRACTS.md` LENS, `lens_scorer.py` vs `08-evaluation-critic.md`)
+   - **Issue:** `API_CONTRACTS.md` adds `a_status, b_status ("ok"|"timeout"|"error")` to dataset rows and `Variant.{valid,failed,timeout,missing,excluded}`, while `lens_scorer.py` only inspects `{id, expected, a, b}` (`passes += a == expected`; `None` => `unmatched`). If `expected=0` and `a_status="timeout"`, encoding `a=0` wrongly counts a timeout as a **pass**; encoding `a=null` marks it `unmatched` and removes it from `matched_delta_pp` (hiding timeout regressions). Also, `Variant` omits conditional pass rate on valid attempts, which Module 08 explicitly requires alongside end-to-end pass rate.
+   - **Proposed change:** Define the exact mapping in `API_CONTRACTS.md`: e.g., when `*_status != "ok"`, `a`/`b` must be `null` for `lens_scorer.py` (so `expected=0` never passes), `Variant.pass_rate` is `passes / eligible` (end-to-end), add `Variant.conditional_pass_rate: number|null` (`passes / valid`, `null` when `valid == 0`), and surface timeout/error regressions explicitly in the gate or failure breakdown.
+
+2. **Split-brain approval model for handoffs + missing hop-guard fields** (`API_CONTRACTS.md` Core/FORGE vs `ARCHITECTURE.md`, `00-shared-foundation.md`)
+   - **Issue:** `POST /handoffs/{id}/decision {decision}` operates separately from `POST /approvals/{id}/decision {decision, payload_hash, note?}`, omits `payload_hash` and `expires_at` (violating `00-shared-foundation.md`), and leaves unclear whether pending handoffs appear in `GET /approvals` and `GET /home.approvals_pending`. `POST /handoffs` also omits `from` and `parent_run_id` (needed to enforce the 1-hop limit), and `POST /learn/artifacts/{id}/share` omits `idempotency_key`.
+   - **Proposed change:** Link every handoff requiring approval to a `core.approvals` row (`Handoff.approval_id: string|null`), require `payload_hash` on decision (or route all approvals through `POST /approvals/{id}/decision`), and add `from`, `parent_run_id?`, and `hop_count` to `Handoff` plus `idempotency_key` to `/learn/artifacts/{id}/share`.
+
+3. **Code Lab `sandbox-exec` read boundary, hidden-test isolation, and no-sandbox fallback** (`ARCHITECTURE.md`, `DECISIONS.md` D6 vs `02-learning-architect.md`)
+   - **Issue:** `ARCHITECTURE.md` allows sandbox reads to "runtime+workdir", which must explicitly deny the repo tree (`.data/token`, `.env`, `apps/api/`). In `submit` mode, running hidden tests in the same process/workdir as untrusted user code lets user code read hidden test files unless isolated. Additionally, when sandbox is unavailable (Linux/Compose), `API_CONTRACTS.md` defines neither the error/status returned by `POST /learn/attempts` nor a manual test-import flow (required by Module 02).
+   - **Proposed change:** Specify in `ARCHITECTURE.md` that the sandbox profile denies the repo root and `$HOME`, mounts only an ephemeral temp dir + read-only Python/PyTorch paths, and keeps hidden test code outside user-readable paths (or runs a read-only harness after importing user code with restricted filesystem). Define `POST /learn/attempts` behavior when `sandbox.available=false` (e.g., return `503 unavailable` with manual run instructions, or add an explicit manual-import endpoint marking `status="unverified"`).
+
+4. **Dynamic Host/Origin allowlist for port 5183 & Bearer vs CSRF rule** (`ARCHITECTURE.md`, `DECISIONS.md` D3, `API_CONTRACTS.md` vs `00-shared-foundation.md`)
+   - **Issue:** D3 sets web dev port to `ATLAS_WEB_PORT` (`5183` on this host). A static Host/Origin allowlist assuming `5173`/`8000` will reject local browser traffic with 403. Also, `API_CONTRACTS.md` allows `Authorization: Bearer <token>` for scripts without specifying whether Bearer auth bypasses `X-CSRF-Token`, and omits `Origin` checks on state-changing routes (required by `00-shared-foundation.md`).
+   - **Proposed change:** Derive Host and Origin allowlists from `ATLAS_WEB_PORT` and `ATLAS_API_PORT` (both `127.0.0.1` and `localhost`). Document explicitly: cookie-authenticated writes require `Origin` match + `X-CSRF-Token`; Bearer-authenticated script calls do not require `X-CSRF-Token`; `POST /session` validates `Host`/`Origin` and applies basic rate limiting.
+
+5. **LENS gate null-delta edge case & holdout leakage controls** (`API_CONTRACTS.md` LENS vs `08-evaluation-critic.md`)
+   - **Issue:** In the gate order (`matched < min_matched => inconclusive; matched_delta_pp < -acceptable_drop_pp => block; else pass`), if `min_matched == 0` and `matched == 0`, `matched_delta_pp` is `null`, risking a crash or false `pass`. Also, `POST /eval/runs` has no `split` filter (risking accidental runs on `holdout`), `GET /eval/dataset-versions/{id}/cases` returns holdout rows without guard/retirement tracking, and `awaiting_reference` has no representation separate from `fail`.
+   - **Proposed change:** Add `matched == 0 or matched_delta_pp is None => inconclusive` before the drop check. Add optional `splits: ("dev"|"calibration"|"holdout")[]` (default `["dev","calibration"]`) to `POST /eval/runs`, track holdout exposure/retirement on `dataset_versions`/`cases`, and explicitly document how missing references map to `awaiting_reference` (e.g., separate from `expected` 0|1 or via `excluded`).
+
+6. **FORGE mastery progression (`assisted` vs `independent` / `retained`) underspecified** (`API_CONTRACTS.md` FORGE vs `02-learning-architect.md`)
+   - **Issue:** `hints_revealed` and `solution_revealed` are stored on `Exercise` rather than per attempt cycle, so `API_CONTRACTS.md` does not clarify whether a later `no_ai: true` re-attempt can clear `assisted` to earn `independent` / `retained` mastery, nor what transitions `Skill.state` between `not_assessed`, `assisted`, `independent`, and `retained`.
+   - **Proposed change:** Document exact `Skill.state` transition rules in `API_CONTRACTS.md`: e.g., `assisted` on pass with `hints_used > 0` or `solution_viewed` in the current attempt window; `independent` on a `submit` pass with `no_ai=true` and zero hints/solution viewed during that attempt (or fresh reset); `retained` after a delayed review pass (`rating >= 3` at `interval_days >= N`).
+
+## P2 — Medium Impact (contract clarity & operational gaps)
+
+7. **Blood subprocess limits & flag precedence** (`API_CONTRACTS.md`, `ARCHITECTURE.md` vs `00-shared-foundation.md`)
+   - **Issue:** Spec requires env flag `BLOOD_EXPERIMENT_LENS` plus hard time/memory/input-size limits and parent cancellation; `API_CONTRACTS.md` has `preferences.blood_flags.lens` with no precedence rule or limit values.
+   - **Proposed change:** Define precedence (e.g., `BLOOD_EXPERIMENT_LENS=0` hard-disables; `1` allows opt-in via `preferences.blood_flags.lens`) and concrete defaults (e.g., 30s timeout, 512 MB RSS cap, 50 MB stdin cap, fallback to Python on any non-0/non-2 exit, timeout, or invalid stdout JSON).
+
+8. **Memory contradiction proposals, `project_id`, and demo-reset / backup contract** (`ARCHITECTURE.md`, `API_CONTRACTS.md` vs `00-shared-foundation.md`)
+   - **Issue:** `ARCHITECTURE.md` promises *"Contradictions create a proposal, never an overwrite"* and `kind=project, project_id`, but `Memory` has neither `project_id` nor a `conflicts_with_id`/proposal mechanism. Definition of Done also requires a command to reset `is_demo: true` data without deleting real records and a verified backup/restore script, neither of which is specified in `ARCHITECTURE.md` or `DECISIONS.md`.
+   - **Proposed change:** Add optional `project_id` and `supersedes_id` (plus agent-write restriction to `status:"inferred"|"disputed"`) to `Memory`, and assign `scripts/reset_demo.py` and `scripts/backup_restore.sh` explicitly in `ARCHITECTURE.md`.
+
+9. **Idempotency keys, CSV strict typing, override aggregation, and SSE terminal replay** (`API_CONTRACTS.md`)
+   - **Issue:** (a) Job-creating POSTs (`/sessions/{id}/messages`, `/learn/attempts`, `/eval/runs`) lack an `Idempotency-Key` header despite `ARCHITECTURE.md` requiring idempotent jobs and DoD requiring duplicate-event tests. (b) `POST /eval/datasets/validate` accepts CSV but omits encoding rules for `null`, `tags`, `tools_a/b`, and strict `0|1` vs `"true"` rejection. (c) `POST .../cases/{case_id}/override` does not specify whether overrides modify `Comparison.counts`/`gate` or remain a separate adjudicated overlay. (d) `GET /runs/{id}/events` does not state behavior when connecting to an already-terminal run.
+   - **Proposed change:** Accept optional `Idempotency-Key` header on job-creating POSTs; define CSV null (`""`) / JSON-column rules for `tags`/`tools_*` (or restrict `tools_*` to JSONL); keep `Comparison.counts` canonical and add optional `adjudicated_counts` when overrides exist; specify that SSE on a finished run replays missed events after `Last-Event-ID` and closes immediately.
+
+## P3 — Minor Alignments
+
+10. **Contract polish:**
+    - `PATCH /providers/{id} {enabled:true}` when `configured:false` should explicitly return `409 invalid_state`.
+    - `POST /approvals/{id}/decision` omits the spec's `edit` action (producing a new hash-bound approval); explicitly mark `edit` as deferred past Wave 1 if out of scope.
+    - `ARCHITECTURE.md` should note Wave 1 PostgreSQL schemas (`core`, `learn`, `eval`) and clarify that `core.run_events` subsumes `00-shared-foundation.md`'s `core.tool_events`.
