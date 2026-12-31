@@ -1,6 +1,15 @@
 export class Fail extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
 }
+/** Which situation to show. Changed from the fixture marker in the top bar. */
+export const SCENARIOS = { normal: 'Work in progress', fresh: 'First day', no_sandbox: 'No code sandbox', slow: 'Slow answers', errors: 'Server errors', offline: 'API down' } as const;
+export type Scenario = keyof typeof SCENARIOS;
+export const scenario = (): Scenario => (globalThis.localStorage?.getItem('atlas.scenario') as Scenario | null) ?? 'normal';
+
+export type Ctx = { params: string[]; search: URLSearchParams; body: Record<string, unknown> };
+/** Adds a route, for example `on('GET', '/career/jobs/:id', ({ params }) => …)`. Throw `Fail` for an error answer. */
+export type On = (method: string, pattern: string, handler: (ctx: Ctx) => unknown) => void;
+
 const now = Date.now();
 export const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 export const ahead = (minutes: number) => new Date(now + minutes * 60_000).toISOString();

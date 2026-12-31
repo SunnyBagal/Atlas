@@ -39,7 +39,7 @@ const Row = ({ title, text, children }: { title: string; text?: ReactNode; child
 function Limits({ preferences: p, save }: { preferences: Preferences; save: (patch: Partial<Preferences>) => void }) {
   const [form, setForm] = useState({ time_zone: p.time_zone, retention_days: p.retention_days, daily_token_budget: p.daily_token_budget, max_calls_per_run: p.max_calls_per_run });
   const changed = Object.entries(form).some(([k, v]) => p[k as keyof typeof form] !== v);
-  const number = (key: 'retention_days' | 'daily_token_budget' | 'max_calls_per_run', label: string) => <input className="input" type="number" min={1} required aria-label={label} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.valueAsNumber })} />;
+  const number = (key: 'retention_days' | 'daily_token_budget' | 'max_calls_per_run', label: string) => <input className="input" type="number" min={1} required aria-label={label} value={Number.isNaN(form[key]) ? '' : form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.valueAsNumber })} />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (changed) save(form); }}>
       <Row title="Keep conversations for" text="Days. Older messages are deleted.">{number('retention_days', 'Days to keep conversations')}</Row>
@@ -69,7 +69,7 @@ function Profiles() {
   const profiles = useQuery(q.modelProfiles());
   const providers = useQuery(q.providers());
   const [editing, setEditing] = useState<ModelProfile | null>(null);
-  const save = useMutation({ mutationFn: api.saveProfile, onSuccess: () => { setEditing(null); toast('Saved'); void client.invalidateQueries({ queryKey: ['model-profiles'] }); } });
+  const save = useMutation({ mutationFn: api.saveProfile, onSuccess: () => { setEditing(null); toast('Saved'); void client.invalidateQueries({ queryKey: ['model-profiles'] }); void client.invalidateQueries({ queryKey: ['health'] }); } });
   const usable = providers.data?.items.filter((p) => p.enabled) ?? [];
   const models = usable.find((p) => p.id === editing?.provider)?.models.filter((m) => m.kind === (editing?.profile === 'embedding' ? 'embedding' : 'chat')) ?? [];
   return (

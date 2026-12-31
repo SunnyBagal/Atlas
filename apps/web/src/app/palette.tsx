@@ -6,6 +6,7 @@ import { q } from '@/api/endpoints';
 import { errorText, Overlay } from '@/ui/kit';
 import { words } from '@/ui/format';
 import { AGENTS, agentName, PLACES, TABS } from './agents';
+import { WORKSPACES } from './workspaces';
 
 export type PaletteAction = { label: string; keys?: string; run: () => void };
 export function Palette({ open, onClose, actions }: { open: boolean; onClose: () => void; actions: PaletteAction[] }) {
@@ -14,6 +15,7 @@ export function Palette({ open, onClose, actions }: { open: boolean; onClose: ()
 function PaletteBody({ close, actions }: { close: () => void; actions: PaletteAction[] }) {
   const navigate = useNavigate();
   const [text, setText] = useState('');
+  const [chosen, setChosen] = useState('');
   const term = useDeferredValue(text.trim());
   const found = useQuery({ ...q.search(term), enabled: term.length > 1 });
   const go = (href: string) => { close(); void navigate(href); };
@@ -23,11 +25,14 @@ function PaletteBody({ close, actions }: { close: () => void; actions: PaletteAc
     ...AGENTS.flatMap((a) => TABS[a.slug]?.map((t) => ({ label: `${a.name}: ${t.label}`, href: `/${a.slug}/${t.path}` })) ?? [{ label: a.name, href: `/${a.slug}` }]),
     ...PLACES.map((p) => ({ label: p.label, href: p.path })),
   ].filter((p) => matches(p.label));
-  const commands = actions.filter((a) => matches(a.label));
+  const commands = [...actions, ...WORKSPACES.flatMap((w) => (w.commands ?? []).map((c): PaletteAction => ({ label: c.label, run: () => void navigate(c.href) })))].filter((a) => matches(a.label));
   const hits = term.length > 1 ? (found.data?.items ?? []) : [];
+  // Enter must always have a row: the chosen one, or the first when that row is gone.
+  const rows = [...hits.map((h) => `${h.kind}-${h.id}`), ...commands.map((a) => `do-${a.label}`), ...places.map((p) => p.href)];
+  const selected = rows.includes(chosen) ? chosen : (rows[0] ?? '');
   return (
-    <Command shouldFilter={false} label="Search and commands" className="palette">
-      <Command.Input value={text} onValueChange={setText} placeholder="Search your work, or go to a page" />
+    <Command value={selected} onValueChange={setChosen} shouldFilter={false} label="Search and commands" className="palette">
+      <Command.Input value={text} onValueChange={(next) => { setText(next); setChosen(''); }} placeholder="Search your work, or go to a page" />
       <Command.List>
         {hits.length ? <Command.Group heading="Your work">{hits.map((h) => (
           <Command.Item key={`${h.kind}-${h.id}`} value={`${h.kind}-${h.id}`} onSelect={() => go(h.href)}>

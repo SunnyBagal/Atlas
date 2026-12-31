@@ -28,21 +28,25 @@ function Assistant({ agent }: { agent: AgentSlug }) {
   const [, openRun] = useParam('run');
   const [draft, setDraft] = useState('');
   const [attach, setAttach] = useState(true);
-  const [runId, setRunId] = useState<string | null>(null);
+  const [sentRun, setSentRun] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const sessions = useQuery(q.sessions(agent));
   const sessionId = sessions.data?.items[0]?.id;
   const messages = useQuery({ ...q.messages(sessionId ?? ''), enabled: Boolean(sessionId) });
+  const items = messages.data?.items ?? [];
+  // A question that ends the conversation still waits for its run, for example after a reload.
+  const last = items.at(-1);
+  const runId = sentRun ?? (last?.role === 'user' ? last.run_id : null);
+  const run = useQuery({ ...q.run(runId ?? ''), enabled: runId !== null });
   const stream = useRunStream(runId);
   const busy = runId !== null && !(stream.status && TERMINAL.has(stream.status)) && !stream.error;
-  const items = messages.data?.items ?? [];
   const answered = items.some((m) => m.role === 'assistant' && m.run_id === runId);
   const send = useMutation({
     mutationFn: async (content: string) => {
       const id = sessionId ?? (await api.createSession(agent)).id;
       return api.sendMessage(id, { content, context: attach && subject ? { kind: subject.kind, id: subject.id } : undefined });
     },
-    onSuccess: ({ run }) => { setDraft(''); setRunId(run.id); void client.invalidateQueries({ queryKey: ['sessions', agent] }); void client.invalidateQueries({ queryKey: ['messages'] }); },
+    onSuccess: ({ run }) => { setDraft(''); setSentRun(run.id); void client.invalidateQueries({ queryKey: ['sessions', agent] }); void client.invalidateQueries({ queryKey: ['messages'] }); },
   });
   const cancel = useMutation({ mutationFn: api.cancelRun, onError: toastError });
   // Runs whenever there is something new to scroll to.
@@ -58,13 +62,13 @@ function Assistant({ agent }: { agent: AgentSlug }) {
         {!sessions.isPending && !items.length && !runId ? <p className="muted">Ask about the page you have open. Answers run on the model set in Settings, and each one keeps its trace.</p> : null}
         {items.map((m) => (m.role === 'user' ? <div key={m.id} className="message user"><p>{m.content}</p></div> : <StoredReply key={m.id} message={m} />))}
         {runId && !answered ? (
-          <div className="message assistant">
-            {stream.text ? <Reply text={stream.text} result={stream.events.find((e) => e.type === 'result')} /> : null}
+          <>
+            {stream.text ? <Reply text={stream.text} result={stream.events.find((e) => e.type === 'result')} mock={run.data?.is_mock} /> : null}
             {busy ? <p className="muted">{stream.connection === 'reconnecting' ? 'Connection lost. Reconnecting.' : (stream.events.some((e) => e.type === 'step') ? `${agentName(agent)} is working` : 'Waiting for the worker')}</p> : null}
             {stream.status === 'cancelled' ? <p className="muted">Stopped.</p> : null}
             <InlineError error={stream.error} />
             {stream.events.map((e) => (e.type === 'error' ? <p key={e.seq} className="bad">{e.message}</p> : null))}
-          </div>
+          </>
         ) : null}
         {runId ? <Button small variant="plain" onClick={() => openRun(runId)}><ListTree />Show the trace</Button> : null}
         <div ref={end} />

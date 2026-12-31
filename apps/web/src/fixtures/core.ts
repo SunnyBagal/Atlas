@@ -1,6 +1,6 @@
 // Synthetic workspace data: agents, runs, approvals, memory and settings.
 import type * as T from '@/api/types';
-import { ago, ahead, DAY, fakeHash } from './util';
+import { ago, ahead, DAY, fakeHash, uid } from './util';
 
 const tool = (name: string, description: string, access: 'read' | 'write' = 'read', requires_approval = false) => ({ name, description, access, requires_approval });
 const agent = (slug: T.AgentSlug, title: string, accent: string, description: string, tools: T.Agent['tools'] = []): T.Agent => ({
@@ -11,7 +11,7 @@ export const agents: T.Agent[] = [
   agent('helm', 'Chief of staff', '#62DFB1', 'Plans the week and routes work between agents.'),
   agent('forge', 'Learning architect', '#A99DF8', 'Teaches PyTorch and LLM evaluation through practice and evidence.', [tool('read_skill_graph', 'Read skills, prerequisites and states'), tool('submit_attempt', 'Run an approved exercise in the sandbox', 'write'), tool('schedule_review', 'Schedule a retrieval question', 'write'), tool('handoff_artifact', 'Offer saved work to another agent', 'write', true)]),
   agent('prism', 'Research scientist', '#62CFEA', 'Finds, reads and compares papers.'),
-  agent('vector', 'Career strategist', '#80AEFF', 'Matches verified work to roles.'),
+  agent('vector', 'Career strategist', '#80AEFF', 'Matches verified work to roles.', [tool('read_career_profile', 'Read target roles, preferences and skill levels'), tool('read_jobs', 'List saved jobs with their stored recommendation'), tool('read_match', 'Read the newest match of one job'), tool('read_applications', 'List applications with status and follow-up date')]),
   agent('signal', 'Content and growth', '#FC9A9E', 'Drafts posts from work you approve.'),
   agent('foundry', 'Product engineer', '#F2BE75', 'Builds and tests small products.'),
   agent('radar', 'Product intelligence', '#BEDC82', 'Tracks products and markets.'),
@@ -67,3 +67,16 @@ export const providers: T.Provider[] = [
 export const profiles: T.ModelProfile[] = (['fast', 'balanced', 'reasoning', 'local', 'embedding', 'judge'] as const).map((profile) => ({
   profile, provider: 'mock', model: 'mock-1', temperature: profile === 'embedding' ? null : profile === 'judge' ? 0 : 0.3, max_tokens: profile === 'embedding' ? null : 2048, version: 1, unconfigured: false,
 }));
+
+/** A request to share work, as the approvals page shows it. Approving it makes the handoff `accepted`. */
+export function askToShare(ask: { from: T.AgentSlug; to: T.AgentSlug; title: string; note: string; artifact_ids: string[]; intent?: string; expected_output?: string }): T.Handoff {
+  const at = new Date().toISOString();
+  const named = ask.artifact_ids.map((id) => artifacts.find((a) => a.id === id)?.title ?? id);
+  const approval: T.Approval = { id: uid('apr'), agent: ask.from, action: 'handoff.send', title: `Share "${ask.title}" with ${ask.to.toUpperCase()}`, risk: 'low', preview: { to: ask.to, artifacts: named, note: ask.note }, affected: ask.artifact_ids, payload_hash: fakeHash(uid('p')), status: 'pending', created_at: at, expires_at: ahead(DAY), run_id: null };
+  approvals.unshift(approval);
+  const handoff: T.Handoff = { id: uid('hand'), from: ask.from, to: ask.to, intent: ask.intent ?? 'Use as evidence', note: ask.note, expected_output: ask.expected_output ?? 'Evidence entry', artifact_ids: ask.artifact_ids, status: 'needs_approval', created_at: at, approval_id: approval.id, parent_run_id: null, hop_count: 1 };
+  handoffs.unshift(handoff);
+  return handoff;
+}
+/** Run id to what should change when that fixture run succeeds. The page must follow the run's events. */
+export const whenDone = new Map<string, () => void>();

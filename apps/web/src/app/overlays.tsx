@@ -101,6 +101,8 @@ const shortcuts: [string, [string, string][]][] = [
   ['Forge review', [['1 to 4', 'Rate after the answer is shown']]],
   ['Compare', [['j  k', 'Next and previous case'], ['Enter', 'Open the case']]],
   ['Blind review', [['1  2', 'Left or right is better'], ['3  4', 'Tie or uncertain']]],
+  ['Helm', [['r', 'Plan the day again'], ['p  n', 'Previous or next day'], ['↑ ↓', 'Move a schedule block 15 minutes'], ['⇧ ↑ ↓', 'Change the length of a block'], ['l', 'Lock or unlock a block'], ['⌘ ↵', 'Read the lines in the inbox']]],
+  ['Vector', [['j  k', 'Next or previous job or change'], ['n', 'Add jobs'], ['w', 'Why this match'], ['⇧ ← →', 'Move an application'], ['u', 'Undo the last move'], ['a  r', 'Accept or reject a change'], ['⌘ ↵', 'Submit an interview answer']]],
 ];
 export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (

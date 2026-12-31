@@ -4,17 +4,13 @@ import type * as T from '@/api/types';
 import * as core from './core';
 import * as ev from './eval';
 import * as learn from './learn';
-import { ago, ahead, DAY, Fail, fakeHash, find, page, uid } from './util';
+import * as career from './career';
+import * as chief from './chief';
+import { ago, ahead, type Ctx, DAY, Fail, fakeHash, find, type On, page, scenario, uid } from './util';
 
-/** Which situation to show. Changed from the fixture marker in the top bar. */
-export const SCENARIOS = { normal: 'Work in progress', fresh: 'First day', no_sandbox: 'No code sandbox', slow: 'Slow answers', errors: 'Server errors', offline: 'API down' } as const;
-export type Scenario = keyof typeof SCENARIOS;
-const scenario = (): Scenario => (globalThis.localStorage?.getItem('atlas.scenario') as Scenario | null) ?? 'normal';
-
-type Ctx = { params: string[]; search: URLSearchParams; body: Record<string, unknown> };
 type Handler = (ctx: Ctx) => unknown;
 const routes: [string, RegExp, Handler][] = [];
-const on = (method: string, pattern: string, handler: Handler) => routes.push([method, new RegExp(`^${pattern.replace(/:\w+/g, '([^/]+)')}$`), handler]);
+const on: On = (method, pattern, handler) => void routes.push([method, new RegExp(`^${pattern.replace(/:\w+/g, '([^/]+)')}$`), handler]);
 
 let diagnosticDone: string | null = scenario() === 'fresh' ? null : ago(14 * DAY);
 let sessions: (T.ChatSession & { agent: string })[] = [];
@@ -74,7 +70,7 @@ on('POST', '/approvals/:id/decision', ({ params, body }) => {
   if (approval.status !== 'pending') throw new Fail(409, 'invalid_state', `This request is already ${approval.status}.`);
   approval.status = body.decision === 'approve' ? 'approved' : 'rejected';
   const handoff = core.handoffs.find((h) => h.approval_id === approval.id);
-  if (handoff) handoff.status = approval.status === 'approved' ? 'queued' : 'rejected';
+  if (handoff) handoff.status = approval.status === 'approved' ? 'accepted' : 'rejected';
   log('owner', `approval.${approval.status}`, 'approval', approval.id, `${approval.status === 'approved' ? 'Approved' : 'Rejected'}: ${approval.title}`);
   return approval;
 });
@@ -101,6 +97,7 @@ on('GET', '/search', ({ search }) => {
     ...learn.exercises.map((e) => ({ kind: 'exercise', id: e.id, title: e.title, snippet: '', agent: 'forge' as const, href: `/forge/lab/${e.id}` })),
     ...ev.contracts.map((c) => ({ kind: 'contract', id: c.id, title: `${c.name}, revision ${c.revision}`, snippet: c.decision, agent: 'lens' as const, href: `/lens/contracts/${c.id}` })),
     ...core.artifacts.map((a) => ({ kind: 'artifact', id: a.id, title: a.title, snippet: a.kind, agent: a.agent, href: `/artifacts?artifact=${a.id}` })),
+    ...career.hits(), ...chief.hits(),
   ];
   return { items: hits.filter((h) => `${h.title} ${h.snippet}`.toLowerCase().includes(text)) };
 });
@@ -205,13 +202,8 @@ on('POST', '/learn/artifacts', ({ body }) => {
 });
 on('POST', '/learn/artifacts/:id/share', ({ params, body }) => {
   const artifact = find(core.artifacts, params[0], 'artifact');
-  const approval: T.Approval = { ...core.approvals[0]!, id: uid('apr'), title: `Share "${artifact.title}" with ${String(body.to).toUpperCase()}`, preview: { to: body.to, artifacts: [artifact.title], note: body.note }, payload_hash: fakeHash(uid('p')), status: 'pending', created_at: new Date().toISOString(), expires_at: ahead(DAY) };
-  core.approvals.unshift(approval);
-  const handoff: T.Handoff = { ...core.handoffs[0]!, id: uid('hand'), to: body.to as T.AgentSlug, note: String(body.note), artifact_ids: [artifact.id], status: 'needs_approval', approval_id: approval.id, created_at: new Date().toISOString() };
-  core.handoffs.unshift(handoff);
-  return handoff;
+  return core.askToShare({ from: 'forge', to: body.to as T.AgentSlug, title: artifact.title, note: String(body.note), artifact_ids: [artifact.id] });
 });
-
 // LENS
 const comparisons = () => (diagnosticDone ? ev.comparisons : []);
 on('GET', '/eval/contracts', () => page(ev.contracts));
@@ -306,6 +298,9 @@ on('POST', '/eval/comparisons/:id/report', ({ params, body }) => {
   return artifact;
 });
 
+career.register(on);
+chief.register(on);
+
 const at = () => new Date().toISOString();
 const reply = 'This is a synthetic reply from the mock model, so it carries no advice. In the live app this space shows an answer based on the page you have open, with its sources.';
 function eventStream(run: T.Run, lastId: number, signal?: AbortSignal): Response {
@@ -329,6 +324,7 @@ function eventStream(run: T.Run, lastId: number, signal?: AbortSignal): Response
       }
       if (live && run.status === 'running') {
         Object.assign(run, { status: 'succeeded', finished_at: at(), duration_ms: 1800, result });
+        core.whenDone.get(run.id)?.();
         const owner = Object.keys(messages).find((k) => messages[k]!.some((m) => m.run_id === run.id));
         if (owner) messages[owner]!.push({ id: uid('msg'), role: 'assistant', content: text, run_id: run.id, created_at: at() });
       }

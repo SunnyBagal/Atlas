@@ -11,6 +11,7 @@ import { ActivityPage, Approvals, Artifacts, Home, MemoryPage, NotFound, Planned
 import { openSession, remember } from './session';
 import { Settings } from './settings';
 import { Shell } from './shell';
+import { WORKSPACES } from './workspaces';
 
 const Roadmap = lazy(() => import('@/features/forge/roadmap'));
 const Learn = lazy(() => import('@/features/forge/learn'));
@@ -43,6 +44,7 @@ export const routes: RouteObject[] = [{
     { path: 'lens', element: <Navigate to="compare" replace /> },
     { path: 'lens/compare/:id?', element: <Compare /> }, { path: 'lens/contracts/:id?', element: <Contracts /> }, { path: 'lens/datasets/:id?', element: <Datasets /> },
     { path: 'lens/runs', element: <Runs /> }, { path: 'lens/review/:id?', element: <LensReview /> }, { path: 'lens/reports', element: <Reports /> },
+    ...WORKSPACES.map((w) => ({ path: w.slug, children: [{ index: true, element: <Navigate to={w.tabs[0]!.path} replace /> }, ...w.routes] })),
     ...AGENTS.filter((a) => !TABS[a.slug]).map((a) => ({ path: a.slug, element: <PlannedAgent slug={a.slug} /> })),
     { path: 'approvals', element: <Approvals /> }, { path: 'artifacts', element: <Artifacts /> }, { path: 'activity', element: <ActivityPage /> }, { path: 'memory', element: <MemoryPage /> }, { path: 'settings', element: <Settings /> },
     { path: 'runs', element: <Navigate to="/activity" replace /> }, { path: 'runs/:id', element: <OpenRecord list="/activity" param="run" /> }, { path: 'artifacts/:id', element: <OpenRecord list="/artifacts" param="artifact" /> },
@@ -71,17 +73,23 @@ function Session() {
   if (gate.state === 'open' && router) return <RouterProvider router={router} />;
   return <SignIn error={gate.state === 'closed' ? gate.error : null} enter={() => { setRouter((old) => old ?? createBrowserRouter(routes)); setGate({ state: 'open' }); }} />;
 }
-function SignIn({ error, enter }: { error: unknown; enter: () => void }) {
+export function SignIn({ error, enter }: { error: unknown; enter: () => void }) {
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState<unknown>(null);
+  const [sending, setSending] = useState(false);
   if (error instanceof ApiError && error.offline) return <main className="gate"><ErrorState error={error} retry={() => location.reload()} /></main>;
-  const submit = async () => { try { remember(await api.exchangeToken(token.trim())); enter(); } catch (e) { setProblem(e); } };
+  const why = token.trim() ? sending && 'Signing in' : 'Paste the token first';
+  const submit = async () => {
+    if (why) return;
+    setSending(true); setProblem(null);
+    try { remember(await api.exchangeToken(token.trim())); enter(); } catch (e) { setProblem(e); setSending(false); }
+  };
   return (
     <main className="gate"><form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <h1>Sign in to Atlas</h1><p className="muted">Open the address that <code>scripts/dev.sh</code> prints, or paste the access token from <code>.data/token</code>.</p>
       <Field label="Access token"><input className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></Field>
       <InlineError error={problem ?? (error instanceof ApiError && error.status !== 401 ? error : null)} />
-      <div><Button variant="primary" type="submit" why={token.trim() ? null : 'Paste the token first'}>Sign in</Button></div>
+      <div><Button variant="primary" type="submit" why={why}>Sign in</Button></div>
     </form></main>
   );
 }

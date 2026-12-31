@@ -105,7 +105,7 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => api.decideApproval(a, decision, note),
     onSuccess: (_, decision) => toast(decision === 'approve' ? 'Approved' : 'Rejected'),
-    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity']) void client.invalidateQueries({ queryKey: [key] }); },
+    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief']) void client.invalidateQueries({ queryKey: [key] }); },
   });
   const open = a.status === 'pending' && isFuture(a.expires_at);
   return (
@@ -113,7 +113,7 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
       <div><h1>{a.title}</h1><p className="muted">{agentName(a.agent)} asked {fromNow(a.created_at)}. {a.status === 'pending' ? `Expires ${fromNow(a.expires_at)}.` : ''}</p></div>
       <dl className="kv"><dt>Action</dt><dd><code>{a.action}</code></dd><dt>Risk</dt><dd>{words(a.risk)}</dd><dt>Changes</dt><dd>{a.affected.length ? a.affected.map(name).join('; ') : 'nothing listed'}</dd></dl>
       <section className="stack"><h2>Exactly what will be sent</h2><dl className="kv panel pad">{Object.entries(a.preview).map(([k, v]) => <FragmentPair key={k} name={words(k)} text={Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? name(x) : value(x))).join(', ') : value(v)} />)}</dl><p className="muted">Your decision covers only this content, <code>{a.payload_hash.slice(0, 12)}</code>. If it changes, a new request is needed.</p></section>
-      {open ? <form className="stack" onSubmit={(e) => { e.preventDefault(); decide.mutate('approve'); }}>
+      {open ? <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!decide.isPending) decide.mutate('approve'); }}>
         <Field label="Note (optional)"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <InlineError error={decide.error} />
         <div className="row"><Button variant="primary" type="submit" why={decide.isPending && 'Saving your decision'}>Approve</Button><Button onClick={() => decide.mutate('reject')} why={decide.isPending && 'Saving your decision'}>Reject</Button></div>
@@ -124,17 +124,14 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
 const FragmentPair = ({ name, text }: { name: string; text: string }) => <><dt>{name}</dt><dd>{text}</dd></>;
 
 export function Artifacts() {
-  const artifacts = useQuery(q.artifacts());
   const [, open] = useParam('artifact');
   const [agent, setAgent] = useState('');
+  const artifacts = useQuery(q.artifacts({ agent: agent || undefined }));
   return (
     <div className="page">
       <div className="page-head"><h1>Artifacts</h1><select className="input" style={{ width: 160 }} aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>{AGENTS.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select></div>
-      <Loaded query={artifacts}>{({ items, next_cursor }) => {
-        const shown = items.filter((a) => !agent || a.agent === agent);
-        return shown.length ? <><div className="table-wrap panel"><table className="table"><thead><tr><th>Title</th><th>Agent</th><th>Kind</th><th>Created</th><th className="num">Size</th></tr></thead><tbody>{shown.map((a) => <tr key={a.id}><td><button type="button" className="link" onClick={() => open(a.id)}>{a.title}</button>{a.is_demo ? <> <span className="tag">synthetic</span></> : null}</td><td>{agentName(a.agent)}</td><td>{words(a.kind)}</td><td className="muted">{dateTime(a.created_at)}</td><td className="num muted">{bytes(a.size)}</td></tr>)}</tbody></table></div><Partial more={next_cursor} /></>
-          : <Empty title="No artifacts">Reports from Lens and work you save in Forge are kept here.</Empty>;
-      }}</Loaded>
+      <Loaded query={artifacts}>{({ items, next_cursor }) => (items.length ? <><div className="table-wrap panel"><table className="table"><thead><tr><th>Title</th><th>Agent</th><th>Kind</th><th>Created</th><th className="num">Size</th></tr></thead><tbody>{items.map((a) => <tr key={a.id}><td><button type="button" className="link" onClick={() => open(a.id)}>{a.title}</button>{a.is_demo ? <> <span className="tag">synthetic</span></> : null}</td><td>{agentName(a.agent)}</td><td>{words(a.kind)}</td><td className="muted">{dateTime(a.created_at)}</td><td className="num muted">{bytes(a.size)}</td></tr>)}</tbody></table></div><Partial more={next_cursor} /></>
+          : <Empty title={agent ? `No artifacts from ${agentName(agent as Approval['agent'])}` : 'No artifacts'}>Reports from Lens and work you save in Forge are kept here.</Empty>)}</Loaded>
     </div>
   );
 }
@@ -185,7 +182,7 @@ export function MemoryPage() {
           <li key={m.id} className="memory">
             <div className="grow"><p>{m.claim}</p><p className="muted">{m.subject}, {m.kind}. Read by {m.allowed_agents.length ? m.allowed_agents.map(agentName).join(', ') : 'no agent'}. From {m.source}. {m.last_reviewed_at ? `Reviewed ${fromNow(m.last_reviewed_at)}.` : 'Never reviewed.'}{m.sensitivity === 'private' ? ' Private.' : ''}{m.conflicts_with_id ? ' Conflicts with another entry.' : ''}</p></div>
             <Status value={m.status} />
-            <div className="row">{m.status === 'confirmed' ? null : <Button small onClick={() => confirm.mutate(m)}>Confirm</Button>}<IconButton small label={`Edit ${m.subject}`} onClick={() => setEditing(m)}><Pencil /></IconButton><IconButton small label={`Delete ${m.subject}`} onClick={() => setRemoving(m)}><Trash2 /></IconButton></div>
+            <div className="row">{m.status === 'confirmed' ? null : <Button small onClick={() => confirm.mutate(m)}>Confirm</Button>}<IconButton small label={`Edit ${m.subject}`} onClick={() => setEditing(m)}><Pencil /></IconButton><IconButton small label={`Delete ${m.subject}`} onClick={() => { remove.reset(); setRemoving(m); }}><Trash2 /></IconButton></div>
           </li>))}</ul><Partial more={next_cursor} /></>;
       }}</Loaded>
       <Overlay title={editing === 'new' ? 'Add memory' : 'Edit memory'} open={Boolean(editing)} onClose={() => setEditing(null)}>{editing ? <MemoryForm memory={editing === 'new' ? null : editing} done={() => { setEditing(null); void refresh(); }} /> : null}</Overlay>
