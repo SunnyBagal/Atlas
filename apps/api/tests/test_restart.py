@@ -17,7 +17,7 @@ from atlas.core.db import ROOT, engine, one
 @asynccontextmanager
 async def stack(port, client):
     children = []
-    env = os.environ | {"ATLAS_API_PORT": str(port), "ATLAS_DB": "atlas_test"}
+    env = os.environ | {"ATLAS_API_PORT": str(port), "ATLAS_DB": os.environ["ATLAS_DB"]}
     try:
         for command in [
             [

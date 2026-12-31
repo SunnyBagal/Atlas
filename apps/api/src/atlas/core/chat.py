@@ -29,7 +29,23 @@ class ChatSession(BaseModel):
 
 
 class Context(Input):
-    kind: Literal["artifact", "lesson", "attempt", "exercise", "contract", "comparison"]
+    kind: Literal[
+        "artifact",
+        "lesson",
+        "attempt",
+        "exercise",
+        "contract",
+        "comparison",
+        "job",
+        "application",
+        "resume",
+        "interview",
+        "task",
+        "plan",
+        "goal",
+        "review",
+        "decision",
+    ]
     id: UUID
 
 
