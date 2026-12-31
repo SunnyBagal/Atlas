@@ -16,3 +16,7 @@ test-results/
 .tools/
 experiments/blood/**/build/
 .orchestration/out/*-shots/
+# Owner's private specification. The app only needs runtime/ and fixtures/.
+Atlas_build/*
+!Atlas_build/runtime/
+!Atlas_build/fixtures/
