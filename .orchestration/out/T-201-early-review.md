@@ -4,3 +4,8 @@ Read `matching.py` and `claims.py` and probed them with 26 inputs. Strong work: 
 2. **P1 "or" applies to the whole requirement.** With Python evidenced and Kubernetes missing, "3 years or more of Python and Kubernetes", "Python and Kubernetes, or equivalent experience" and "Python and Kubernetes for training or serving" all return `evidence`. "or" may choose between terms only when it directly joins them ("Python or Go", "Python, Go or Rust"). Anything else needs all terms.
 3. **P2 "supported" says too much.** "managed a large research group" is `supported` with no evidence. Keep the contract values, but when there are no evidence ids the reason must say that nothing confirms it and the owner must check it.
 Add each example above as a test.
+
+## Second probe (after the fixes)
+All first-round examples are now correct. New ones, please add as tests:
+4. **P1 "Anywhere but India" and "Hiring paused in India" still return `ok`.** A list of exclusion words will always miss some. Turn it round: a note gives `ok` or `fail` only when it matches a small list of clear positive forms (the region alone, "open to/based in/located in/authorized to work in/candidates in X", "X only"); every other wording gives `unknown` with the quoted note.
+5. **P2 Lists.** With Python evidenced, "Python, Go or Rust" returns `gap`; a comma list ending in "or" is one group of alternatives. "Python or Kubernetes and Go" returns `evidence`, so "Go" seems not to be recognised. If a term is too ambiguous to recognise (Go, R, C), the requirement must be `unknown`, not `evidence`.
