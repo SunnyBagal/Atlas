@@ -83,3 +83,16 @@ def test_evaluate_is_side_effect_free() -> None:
         assert model.training is mode, "evaluate should restore the mode the model was in"
         assert all(torch.equal(a, b) for a, b in zip(before.values(), model.state_dict().values())), "evaluate changed the model"
     assert not any(grad_enabled), "evaluate should not record a graph"
+
+
+def test_no_torch_optim() -> None:
+    original = torch.optim.Optimizer.__init__
+
+    def refuse(self: object, *args: object, **kwargs: object) -> None:
+        raise AssertionError("write the update yourself, without torch.optim")
+
+    torch.optim.Optimizer.__init__ = refuse
+    try:
+        train_epoch(nn.Linear(2, 2), _data((4,), seed=6), lr=0.1)
+    finally:
+        torch.optim.Optimizer.__init__ = original

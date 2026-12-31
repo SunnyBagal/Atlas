@@ -24,6 +24,7 @@ tests:
   - {name: test_unequal_batches, description: "Both functions average over examples with unequal batches", hidden: true}
   - {name: test_train_epoch_sets_mode, description: "train_epoch works on a model that arrives in evaluation mode", hidden: true}
   - {name: test_evaluate_is_side_effect_free, description: "evaluate is repeatable, records no graph and restores the previous mode", hidden: true}
+  - {name: test_no_torch_optim, description: "The SGD update is written out, without an optimizer from torch.optim", hidden: true}
 solution_md: |
   - The update is `p -= lr * p.grad` under `no_grad()`. Writing `p = p - lr * p.grad` creates a
     new tensor, binds it to the loop variable and leaves the model untouched.
