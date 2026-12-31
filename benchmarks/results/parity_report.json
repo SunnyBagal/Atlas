@@ -1,0 +1,13 @@
+{
+  "seed": 20261231,
+  "deterministic_cases": 62,
+  "shuffle_cases": 10,
+  "random_valid_cases": 2000,
+  "random_invalid_cases": 500,
+  "total_cases": 2572,
+  "core_mismatches": [],
+  "stderr_detail_diffs": [
+    "[id_lone_surrogate] stderr error JSON differs: py={'error': 'invalid_id', 'line': None} vs blood={'error': 'invalid_json', 'line': 1}",
+    "[invalid_nan_expected] stderr error JSON differs: py={'error': 'invalid_expected', 'line': 1} vs blood={'error': 'invalid_json', 'line': 1}"
+  ]
+}
