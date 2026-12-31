@@ -8,7 +8,15 @@ from contextlib import suppress
 import psutil
 
 
-async def limited(command, stdin, timeout, rss_mb=512, limit=1_000_000, **options):
+async def limited(
+    command,
+    stdin,
+    timeout,
+    rss_mb=512,
+    limit=1_000_000,
+    check_resources=None,
+    **options,
+):
     p = await asyncio.create_subprocess_exec(
         *command,
         start_new_session=True,
@@ -19,11 +27,16 @@ async def limited(command, stdin, timeout, rss_mb=512, limit=1_000_000, **option
     )
 
     async def monitor():
-        child = psutil.Process(p.pid)
+        try:
+            child = psutil.Process(p.pid)
+        except psutil.NoSuchProcess:
+            return
         while p.returncode is None:
             with suppress(psutil.NoSuchProcess):
                 if child.memory_info().rss > rss_mb * 1024**2:
                     raise ValueError("memory limit")
+            if check_resources:
+                check_resources()
             await asyncio.sleep(0.06)
 
     async def read(stream):
@@ -48,6 +61,8 @@ async def limited(command, stdin, timeout, rss_mb=512, limit=1_000_000, **option
     try:
         async with asyncio.timeout(timeout):
             await asyncio.gather(*tasks)
+        if check_resources:
+            check_resources()
         return p.returncode, tasks[0].result(), tasks[1].result()
     finally:
         with suppress(ProcessLookupError):

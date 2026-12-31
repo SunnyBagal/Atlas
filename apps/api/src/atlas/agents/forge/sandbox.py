@@ -18,7 +18,6 @@ def policy(work):
     paths = [
         sys.base_prefix,
         str(LIB),
-        str(work),
         "/System/Library",
         "/System/Volumes/Preboot/Cryptexes/OS",
         "/System/Cryptexes",
@@ -35,8 +34,8 @@ def policy(work):
     (allow sysctl-read)
     (allow file-read-metadata (path-ancestors {json.dumps(sys.base_prefix)}) (path-ancestors {json.dumps(str(work))}) (path-ancestors {json.dumps(str(LIB))}))
     (allow file-map-executable {reads})
-    (allow file-read* {reads} (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
-    (allow file-write* (literal "/dev/null") (literal {json.dumps(str(work / "result.json"))}))
+    (allow file-read* (subpath {json.dumps(str(work))}) {reads} (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
+    (allow file-write* (subpath {json.dumps(str(work / "tmp"))}) (literal "/dev/null") (literal {json.dumps(str(work / "result.json"))}))
     """
 
 
@@ -67,6 +66,20 @@ async def run_code(ex, code, mode):
     timeout = min(120, max(1, int(ex["timeout_s"])))
     with tempfile.TemporaryDirectory(prefix="atlas-lab-") as path:
         work = Path(path).resolve()
+        tmp = work / "tmp"
+        tmp.mkdir(mode=0o700)
+
+        def check_scratch():
+            # Do not follow learner-created symlinks. Also bound tiny files.
+            total = 0
+            for count, entry in enumerate(tmp.rglob("*"), 1):
+                try:
+                    total += entry.lstat().st_size
+                except FileNotFoundError:
+                    continue
+                if count > 1024 or total > 8 * 1024 * 1024:
+                    raise ValueError("Temporary storage limit exceeded")
+
         (work / "submission.py").write_text(code)
         (work / "harness.py").write_bytes(
             Path(__file__).with_name("harness.py").read_bytes()
@@ -86,7 +99,7 @@ async def run_code(ex, code, mode):
         ).encode()
         env = {
             "HOME": str(work),
-            "TMPDIR": str(work),
+            "TMPDIR": str(tmp),
             "OMP_NUM_THREADS": "1",
             "OPENBLAS_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",
@@ -111,6 +124,7 @@ async def run_code(ex, code, mode):
                 rss_mb=1200,
                 limit=65536,
                 cwd=work,
+                check_resources=check_scratch,
                 env=env,
             )
             output.update(

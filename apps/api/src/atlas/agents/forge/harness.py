@@ -44,7 +44,7 @@ def main():
             except BaseException:  # noqa: BLE001 - contain learner exits
                 if not hidden:
                     traceback.print_exc(limit=4)
-                ns: dict = {}
+                ns = {}
             for test in spec["tests"]:
                 if test["hidden"] != bool(hidden):
                     continue

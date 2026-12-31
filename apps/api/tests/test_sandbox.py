@@ -6,14 +6,22 @@ from atlas.core.db import ROOT
 
 
 @pytest.mark.skipif(not SANDBOX.exists(), reason="macOS only")
-@pytest.mark.parametrize("slug", ["outcome-report", "fix-silent-broadcast"])
+@pytest.mark.parametrize(
+    "slug",
+    sorted(
+        p.parent.name for p in (ROOT / "curriculum/exercises").glob("*/solution.py")
+    ),
+)
 async def test_runtime(slug):
     _, exercises = load(ROOT / "curriculum")
     e = exercises[key("exercise", slug)]
     result = await run_code(e, e["solution"], "submit")
     assert result["status"] == "passed", result["stderr"]
     assert all(t["message"] is None for t in result["tests"] if t["hidden"])
-    assert (await run_code(e, e["starter_code"], "run"))["status"] != "passed"
+    wrong = next(
+        iter(sorted((ROOT / "curriculum/exercises" / slug).glob("wrong_*.py")))
+    )
+    assert (await run_code(e, wrong.read_text(), "submit"))["status"] != "passed"
 
 
 @pytest.mark.skipif(not SANDBOX.exists(), reason="macOS only")
@@ -26,6 +34,12 @@ async def test_limits():
         "test_hidden": "",
     }
     for code, expected in [
+        ("import tempfile,numpy; tempfile.TemporaryFile().close();x=1", "passed"),
+        ("open('submission.py','w');x=1", "error"),
+        (
+            "import os; [open(os.path.join(os.environ['TMPDIR'],str(i)),'wb').write(b'x'*100000) for i in range(100)];x=1",
+            "error",
+        ),
         ("x=0", "failed"),
         ("x=1", "passed"),
         ("while True: pass", "timeout"),
