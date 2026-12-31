@@ -1,6 +1,7 @@
 """Availability, day plans, the week and today. All choices come from planner.py."""
 
-from dataclasses import replace
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -241,37 +242,83 @@ def difference(base_id, base: list[Block], blocks: list[Block]):
     return {"base_plan_id": base_id} | compare(base, blocks)
 
 
+@dataclass(frozen=True)
+class Inputs:
+    """Everything a plan is made from, except the clock."""
+
+    day: planner.Day
+    override: int | None
+    tasks: list[planner.Task]
+    versions: dict[str, int]
+    commitments: list[dict[str, Any]]
+    base: dict[str, Any] | None
+
+    def basis(self, used: Iterable[str]) -> dict[str, Any]:
+        """Stored with a proposal and compared whole on accept, so a new entry here
+        is checked without further code. A task that is not ready has no version."""
+        ready = {
+            t.id
+            for t in self.tasks
+            if t.status == "open" and planner.withheld(t) is None
+        }
+        day = self.day
+        return {
+            "zone": day.zone.key,
+            "override": self.override,
+            "minutes": day.minutes,
+            "day_start": day.day_start.isoformat() if day.day_start else None,
+            "buffer_percent": day.buffer_percent,
+            "spent": day.spent,
+            "tasks": {i: self.versions[i] if i in ready else None for i in used},
+            "commitments": {c["id"]: c["version"] for c in self.commitments},
+            "base": [str(self.base["id"]), self.base["version"]] if self.base else None,
+        }
+
+
+async def gather(db, day: date, override: int | None) -> Inputs:
+    """`override` is the available time the owner gave for this proposal only."""
+    tz = await zone(db)
+    known, weekly = await capacity(db, [day])
+    start = weekly["day_start"]
+    spent = await one(
+        db,
+        "select coalesce(sum(minutes),0)::int n from chief.time_entries where day=:d",
+        d=day,
+    )
+    tasks, versions = await candidates(db)
+    return Inputs(
+        planner.Day(
+            day,
+            tz,
+            known[day]["minutes"] if override is None else override,
+            time.fromisoformat(start) if start else None,
+            weekly["buffer_percent"],
+            spent["n"],
+        ),
+        override,
+        tasks,
+        versions,
+        await fixed(db, *bounds(day, tz)),
+        await live(db, day, "accepted"),
+    )
+
+
 @router.post("/plans/propose", response_model=Plan)
 async def propose(body: Propose, db: DB, once: Once):
     if once.cached:
         return once.cached
     day = body.date
     await serial(db, day)
-    tz, moment = await zone(db), store.now()
-    known, weekly = await capacity(db, [day])
-    available = known[day]["minutes"] if body.minutes is None else body.minutes
-    tasks, versions = await candidates(db)
-    booked = await fixed(db, *bounds(day, tz))
-    spent = await one(
-        db,
-        "select coalesce(sum(minutes),0)::int n from chief.time_entries where day=:d",
-        d=day,
-    )
-    base = await live(db, day, "accepted")
+    moment = store.now()
+    inputs = await gather(db, day, body.minutes)
+    base = inputs.base
     before = (await items(db, [base["id"]]))[base["id"]] if base else []
-    start = weekly["day_start"]
     draft = planner.propose(
-        planner.Day(
-            day,
-            tz,
-            available,
-            time.fromisoformat(start) if start else None,
-            weekly["buffer_percent"],
-            spent["n"],
-            moment if local(moment, tz) == day else None,
+        replace(
+            inputs.day, now=moment if local(moment, inputs.day.zone) == day else None
         ),
-        tasks,
-        [commitment(c) for c in booked],
+        inputs.tasks,
+        [commitment(c) for c in inputs.commitments],
         [b for b in before if b.locked and b.kind != "commitment"],
     )
     blocks = [replace(b, id=str(uuid4())) for b in draft.blocks]
@@ -288,12 +335,7 @@ async def propose(body: Propose, db: DB, once: Once):
         "suggested_handoffs": draft.suggested_handoffs,
         "diff": difference(base["id"], before, blocks) if base else None,
     }
-    basis = {
-        "base": [base["id"], base["version"]] if base else None,
-        "tasks": {b.task_id: versions[b.task_id] for b in blocks if b.task_id},
-        "commitments": {c["id"]: c["version"] for c in booked},
-        "spent": spent["n"],
-    }
+    basis = inputs.basis({b.task_id for b in blocks if b.task_id})
     row = await one(
         db,
         """insert into chief.day_plans(day,number,capacity_minutes,rough,buffer_minutes,scheduled_minutes,overbooked_minutes,detail,basis)
@@ -339,26 +381,20 @@ async def decide(db, id: UUID) -> dict[str, Any]:
 
 
 async def changed(db, old: dict[str, Any]) -> bool:
+    """Read every input again and compare all of them. The clock is not an input."""
     basis = old["basis"]
-    tasks, versions = await candidates(db)
-    ready = {t.id for t in tasks if t.status == "open" and planner.withheld(t) is None}
-    if any(
-        id not in ready or versions[id] != version
-        for id, version in basis["tasks"].items()
-    ):
-        return True
-    booked = await fixed(db, *bounds(old["day"], await zone(db)))
-    if {c["id"]: c["version"] for c in booked} != basis["commitments"]:
-        return True
-    base = await live(db, old["day"], "accepted")
-    return ([str(base["id"]), base["version"]] if base else None) != basis["base"]
+    inputs = await gather(db, old["day"], basis.get("override"))
+    return inputs.basis(basis["tasks"]) != basis
 
 
 @router.post("/plans/{id}/accept", response_model=Plan)
 async def accept(id: UUID, db: DB):
     old = await decide(db, id)
     if await changed(db, old):
-        conflict("Tasks or commitments changed. Propose the plan again", "plan_stale")
+        conflict(
+            "Tasks, commitments or available time changed. Propose the plan again",
+            "plan_stale",
+        )
     await execute(
         db,
         "update chief.day_plans set status='superseded',version=version+1 where day=:d and status='accepted'",
@@ -382,10 +418,9 @@ def rearranged(blocks: list[Block], body: PlanPatch, window) -> list[Block]:
     edits = {str(e.id): e for e in body.blocks}
     if len(edits) != len(body.blocks) or edits.keys() - {b.id for b in blocks}:
         raise HTTPException(422, "Blocks can be changed, not added or repeated")
-    out = []
-    for i, b in enumerate(blocks):
+    out: list[Block] = []
+    for b in blocks:
         e = edits.get(b.id or "")
-        place = i
         if e:
             sent = e.model_dump(
                 exclude_unset=True, include={"start_at", "minutes", "locked"}
@@ -405,9 +440,11 @@ def rearranged(blocks: list[Block], body: PlanPatch, window) -> list[Block]:
             ):
                 raise HTTPException(422, "Keep the block inside its day")
             b = new
-            place = i if e.position is None else e.position
-        out.append((b.start_at or window[1], place, i, b))
-    return [x[3] for x in sorted(out, key=lambda x: x[:3])]
+        out.append(b)
+    timed = sorted((b for b in out if b.start_at), key=lambda b: b.start_at)  # type: ignore[arg-type,return-value]
+    wanted = {i: e.position for i, e in edits.items() if e.position is not None}
+    untimed = {b.id or "": b for b in out if not b.start_at}
+    return timed + [untimed[i] for i in planner.reorder(list(untimed), wanted)]
 
 
 @router.patch("/plans/{id}", response_model=Plan)

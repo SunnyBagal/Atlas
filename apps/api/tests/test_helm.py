@@ -511,6 +511,53 @@ async def test_plan_decisions(client):
     await fails(client.post(f"chief/plans/{six['id']}/accept"), 409, "plan_stale")
 
 
+async def test_every_changed_input_makes_a_proposal_stale(client):
+    await available(client)
+    t = await add(client, "Write")
+    day = f"chief/availability/{DAY}"
+
+    async def log():
+        body = {"minutes": 30, "on": DAY}
+        await ok(client.post(f"chief/tasks/{t['id']}/time", json=body))
+
+    async def zone():
+        old = await ok(client.get("preferences"))
+        body = {"version": old["version"], "time_zone": "Asia/Dubai"}
+        await ok(client.patch("preferences", json=body))
+
+    for change in (
+        log,
+        lambda: ok(client.put(day, json={"minutes": 30})),
+        lambda: ok(client.put(day, json={"minutes": None})),
+        lambda: ok(client.delete(day)),
+        lambda: available(client, 200),
+        lambda: available(client, 200, buffer_percent=10),
+        lambda: available(client, 200, buffer_percent=10, day_start="10:00"),
+        zone,
+    ):
+        plan = await propose(client)
+        await change()
+        await fails(client.post(f"chief/plans/{plan['id']}/accept"), 409, "plan_stale")
+    # Time on another day, or the same availability again, changes nothing here.
+    plan = await propose(client)
+    body = {"minutes": 30, "on": "2027-06-08"}
+    await ok(client.post(f"chief/tasks/{t['id']}/time", json=body))
+    await ok(client.put("chief/availability/2027-06-08", json={"minutes": 5}))
+    await accept(client, plan)
+    # The owner named the time for this plan, so the pattern does not matter to it.
+    plan = await propose(client, minutes=90)
+    await ok(client.put(day, json={"minutes": 5}))
+    assert (await accept(client, plan))["capacity_minutes"] == 90
+
+
+async def test_the_clock_alone_does_not_make_a_proposal_stale(client, monkeypatch):
+    await available(client, 480)
+    await add(client, "Write")
+    plan = await propose(client, str(datetime.now(IST).date()))
+    set_clock(monkeypatch, 14)
+    assert (await accept(client, plan))["status"] == "accepted"
+
+
 async def test_edit_plan(client):
     await available(client, 120)
     await ok(
@@ -562,10 +609,18 @@ async def test_rough_plan_order(client):
     plan = await propose(client)
     assert plan["rough"] and plan["capacity_minutes"] is None
     assert len(plan["blocks"]) == 3 and not any(b["start_at"] for b in plan["blocks"])
-    last = plan["blocks"][2]
-    body = {"version": 1, "blocks": [{"id": plan["blocks"][0]["id"], "position": 9}]}
-    new = await ok(client.patch(f"chief/plans/{plan['id']}", json=body))
-    assert [b["id"] for b in new["blocks"]][1] == last["id"]
+    a, b, c = (x["id"] for x in plan["blocks"])
+    url = f"chief/plans/{plan['id']}"
+    for version, wanted, result in (
+        (1, {c: 0}, [c, a, b]),
+        (2, {c: 2}, [a, b, c]),
+        (3, {a: 1}, [b, a, c]),
+        (4, {a: 2, b: 1, c: 0}, [c, b, a]),
+    ):
+        blocks = [{"id": i, "position": n} for i, n in wanted.items()]
+        new = await ok(client.patch(url, json={"version": version, "blocks": blocks}))
+        assert [x["id"] for x in new["blocks"]] == result
+    assert (await ok(client.get(url)))["blocks"] == new["blocks"]
     assert (await propose(client, minutes=60))["capacity_minutes"] == 60
 
 

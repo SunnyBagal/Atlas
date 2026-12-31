@@ -20,6 +20,7 @@ from atlas.agents.helm.planner import (
     minutes,
     propose,
     rank,
+    reorder,
     totals,
     urgency,
 )
@@ -450,6 +451,39 @@ def test_five_hundred_rows_are_fast():
             run()
             spent.append(clock.perf_counter() - began)
         assert min(spent) < 0.05
+
+
+# Order of untimed blocks
+
+
+@pytest.mark.parametrize(
+    "wanted,result",
+    [
+        ({"C": 0}, "CAB"),
+        ({"A": 2}, "BCA"),
+        ({"A": 1}, "BAC"),
+        ({}, "ABC"),
+        ({"A": 2, "B": 0, "C": 1}, "BCA"),
+        ({"A": 0, "B": 0}, "ABC"),
+        ({"A": 9, "B": 10}, "CAB"),
+        ({"A": 9, "B": 9, "C": 9}, "ABC"),
+    ],
+)
+def test_reorder(wanted, result):
+    assert "".join(reorder("ABC", wanted)) == result
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_reorder_properties(seed):
+    r = random.Random(seed)
+    ids = [str(i) for i in range(r.randint(1, 12))]
+    order = r.sample(ids, len(ids))
+    assert reorder(ids, {i: n for n, i in enumerate(order)}) == order
+    moved = r.sample(ids, r.randint(0, len(ids)))
+    wanted = {i: order.index(i) for i in moved}
+    result = reorder(ids, wanted)
+    assert all(result[n] == i for i, n in wanted.items())
+    assert [i for i in result if i not in wanted] == [i for i in ids if i not in wanted]
 
 
 # Diff

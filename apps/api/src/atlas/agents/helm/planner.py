@@ -490,6 +490,23 @@ def propose(
     return plan
 
 
+def reorder(ids: Sequence[str], wanted: dict[str, int]) -> list[str]:
+    """Move ids to their final index; the rest keep their relative order.
+
+    Equal indexes keep the old order, and an index past the end means last.
+    """
+    moved = sorted((i for i in ids if i in wanted), key=lambda i: wanted[i])
+    slots: list[int] = []
+    for i in moved:
+        slots.append(max(wanted[i], slots[-1] + 1 if slots else 0))
+    last = len(ids)
+    for n in reversed(range(len(slots))):
+        last = slots[n] = min(slots[n], last - 1)
+    at = dict(zip(slots, moved, strict=True))
+    rest = (i for i in ids if i not in wanted)
+    return [at[n] if n in at else next(rest) for n in range(len(ids))]
+
+
 def compare(base: Sequence[Block], new: Sequence[Block]) -> dict[str, list[dict]]:
     """Changes from the accepted plan. Buffers are derived, so they are left out."""
 
