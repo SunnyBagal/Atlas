@@ -5,6 +5,8 @@
 | `.orchestration/*` (except `out/`), root files, `packages/contracts/`, `README.md`, `docs/adr/`, git commits | orchestrator |
 | `apps/api/src/atlas/lens_scorer.py`, `apps/api/tests/test_lens_scorer.py` | orchestrator |
 | `apps/api/` (rest), `infra/`, `scripts/` | atlas-backend (Codex, t1b4) |
+| `apps/api/src/atlas/agents/vector/`, `migrations/versions/003_career.py`, `tests/test_vector*` | atlas-vector (T-201) |
+| `apps/api/src/atlas/agents/helm/`, `migrations/versions/004_chief.py`, `tests/test_helm*` | atlas-helm (T-202) |
 | `apps/web/` | atlas-ui |
 | `curriculum/` | atlas-curriculum |
 | `tests/e2e/`, `tests/evals/`, `experiments/`, `benchmarks/`, `docs/testing/`, `docs/BLOOD_EXPERIMENT.md`, `.tools/` | atlas-qa (AGY, t1b5) |
