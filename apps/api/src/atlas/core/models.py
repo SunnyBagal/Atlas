@@ -1,3 +1,4 @@
+from datetime import date as CalendarDate
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -204,3 +205,71 @@ class Approval(BaseModel):
     expires_at: datetime
     created_at: datetime
     run_id: UUID | None
+
+
+class Heartbeat(BaseModel):
+    alive: bool
+    last_heartbeat: datetime | None
+
+
+class Isolation(BaseModel):
+    available: bool
+    reason: str | None
+
+
+class Health(BaseModel):
+    status: Literal["ok", "degraded"]
+    db: bool
+    worker: Heartbeat
+    sandbox: Isolation
+    version: str
+
+
+class Activity(BaseModel):
+    id: UUID
+    at: datetime
+    actor: str
+    action: str
+    entity_kind: str
+    entity_id: UUID
+    summary: str
+
+
+class UsageDay(Usage):
+    date: CalendarDate
+
+
+class UsageHistory(BaseModel):
+    days: list[UsageDay]
+
+
+class Notification(BaseModel):
+    id: UUID
+    kind: Literal["approval", "run_failed", "review_due"]
+    title: str
+    href: str
+    at: datetime
+
+
+class SearchHit(BaseModel):
+    kind: str
+    id: UUID
+    title: str
+    snippet: str
+    agent: Slug | None
+    href: str
+
+
+class NextAction(BaseModel):
+    agent: Slug
+    title: str
+    detail: str
+    href: str
+
+
+class Home(BaseModel):
+    next_actions: list[NextAction]
+    approvals_pending: int
+    recent_artifacts: list[Artifact]
+    recent_runs: list[Run]
+    usage_today: Usage

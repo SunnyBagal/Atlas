@@ -1,16 +1,18 @@
 import shutil
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
 from atlas.agents.forge import router as forge
 from atlas.agents.lens import router as lens
+from atlas.core import auth, chat, jobs, records, settings
 from atlas.core.db import engine, one
+from atlas.core.models import Health
 
 app = FastAPI(title="Atlas", version="0.1.0", docs_url=None, redoc_url=None)
 
 
-@app.get("/api/health")
+@app.get("/api/health", response_model=Health)
 async def health():
     db = False
     worker = {"alive": False, "last_heartbeat": None}
@@ -36,10 +38,6 @@ async def health():
     }
 
 
-from fastapi import Depends
-
-from atlas.core import auth, jobs, records, settings
-
 auth.install(app)
 app.include_router(auth.router, prefix="/api")
 
@@ -48,5 +46,5 @@ def register(router):
     app.include_router(router, prefix="/api", dependencies=[Depends(auth.authorized)])
 
 
-for r in (settings, jobs, records, lens, forge):
+for r in (settings, jobs, records, lens, forge, chat):
     register(r.router)

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteError
 
 from atlas.core.db import DATA, DB, WORKSPACE, conflict, encode, execute, first, one
@@ -51,6 +52,18 @@ def install(app):
         result.headers["Cache-Control"] = "no-store"
         result.headers["X-Content-Type-Options"] = "nosniff"
         return result
+
+    @app.exception_handler(IntegrityError)
+    async def integrity(request, exc):
+        return response(409, "Reference missing or record changed")
+
+    @app.exception_handler(DataError)
+    async def data_error(request, exc):
+        return response(422, "Invalid field value")
+
+    @app.exception_handler(SQLAlchemyError)
+    async def unavailable(request, exc):
+        return response(503, "Database unavailable")
 
     @app.exception_handler(StarletteError)
     async def error(request, exc):

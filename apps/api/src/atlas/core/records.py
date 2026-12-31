@@ -23,15 +23,20 @@ from atlas.core.db import (
 )
 from atlas.core.jobs import RUN, audit
 from atlas.core.models import (
+    Activity,
     Approval,
     Artifact,
     Handoff,
+    Home,
     Input,
     ListPage,
     Memory,
     MemoryInput,
+    Notification,
+    SearchHit,
     Transfer,
     Usage,
+    UsageHistory,
 )
 
 router = APIRouter()
@@ -62,7 +67,11 @@ async def memories(db: DB, page: Page):
     )
 
 
-@router.get("/memories/export")
+@router.get(
+    "/memories/export",
+    response_class=Response,
+    responses={200: {"content": {"application/x-ndjson": {}}}},
+)
 async def export_memories(db: DB):
     return Response(
         "".join(
@@ -190,7 +199,11 @@ async def read_artifact(db, id, agent=None):
     return data, item
 
 
-@router.get("/artifacts/{id}/content")
+@router.get(
+    "/artifacts/{id}/content",
+    response_class=Response,
+    responses={200: {"content": {"text/markdown": {}, "application/json": {}}}},
+)
 async def content(id: UUID, db: DB):
     data, item = await read_artifact(db, id)
     return Response(data, media_type=item["mime"])
@@ -338,7 +351,7 @@ async def decide(id: UUID, body: Decision, db: DB):
     )
 
 
-@router.get("/activity")
+@router.get("/activity", response_model=ListPage[Activity])
 async def activity(db: DB, page: Page):
     return await page.query(
         db,
@@ -346,7 +359,7 @@ async def activity(db: DB, page: Page):
     )
 
 
-@router.get("/usage")
+@router.get("/usage", response_model=UsageHistory)
 async def usage(db: DB, days: int = Query(30, ge=1, le=365)):
     return {
         "days": await rows(
@@ -357,7 +370,7 @@ async def usage(db: DB, days: int = Query(30, ge=1, le=365)):
     }
 
 
-@router.get("/notifications")
+@router.get("/notifications", response_model=ListPage[Notification])
 async def notifications(db: DB, page: Page):
     return await page.query(
         db,
@@ -367,7 +380,7 @@ async def notifications(db: DB, page: Page):
     )
 
 
-@router.get("/search")
+@router.get("/search", response_model=ListPage[SearchHit])
 async def search(q: str, db: DB, page: Page):
     return await page.query(
         db,
@@ -381,7 +394,7 @@ async def search(q: str, db: DB, page: Page):
     )
 
 
-@router.get("/home")
+@router.get("/home", response_model=Home)
 async def home(db: DB):
     pending = (
         await one(

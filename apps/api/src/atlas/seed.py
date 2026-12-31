@@ -8,6 +8,7 @@ from atlas.core.auth import digest
 from atlas.core.db import DATA, ROOT, WORKSPACE, encode, engine, execute, first
 from atlas.core.models import Preferences
 from atlas.core.settings import PROVIDERS, installed
+from atlas.demo import seed_demo
 
 
 def token_file():
@@ -92,6 +93,7 @@ async def main():
     token_file()
     async with engine.begin() as db:
         await seed(db)
+        await seed_demo(db)
     await engine.dispose()
 
 

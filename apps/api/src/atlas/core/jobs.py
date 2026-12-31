@@ -197,7 +197,11 @@ async def retry(id: UUID, db: DB):
     return run
 
 
-@router.get("/runs/{id}/events")
+@router.get(
+    "/runs/{id}/events",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
 async def events(id: UUID, db: DB, last_event_id: int = Header(0, ge=0)):
     await get_run(id, db)
 
