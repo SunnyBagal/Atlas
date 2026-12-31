@@ -110,7 +110,7 @@ Because the ATLAS FastAPI worker already runs in Python, it does **not** need to
 
 ### What worked well for Blood
 1. **Strong native CLI performance and memory footprint:** `29.7 ms` wall / `24.6 ms` CPU / `18.0 MiB` RSS for 100,000 JSONL rows (~148 MB/s parse + strict validate + deduplicate + score + serialize) in a `279 KiB` native binary.
-2. **Fast incremental typechecking & helpful diagnostics:** `~115–122 ms` incremental `blood check`, zero lint warnings, and compiler hints that fixed our only syntax error on the first try.
+2. **Fast incremental typechecking & helpful diagnostics:** `~115–122 ms` incremental `blood check`, zero lint warnings, and compiler hints that fixed our only missing-method error (`str.as_bytes()`) on the first try.
 3. **Clean stdlib for strict JSONL:** `std.json.Pull.with_surrogates(..., .Reject)` gave strict RFC 8259 streaming parsing without external crates.
 4. **Effect-based unit testing:** `provide { std.sys.Stdio.Capture }` enabled hermetic CLI stdin/stdout/stderr tests right in `main.blood`.
 
