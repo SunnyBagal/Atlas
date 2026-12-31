@@ -10,7 +10,7 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=1", "ruff", "mypy", "types-pyyaml", "types-psutil"]
 [project.optional-dependencies]
-lab = ["torch>=2.6"]
+lab = ["torch==2.16.0", "numpy==2.6.0"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
