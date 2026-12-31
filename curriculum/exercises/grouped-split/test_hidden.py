@@ -54,7 +54,7 @@ def test_empty_split() -> None:
 
 
 def test_invalid_fractions_raise() -> None:
-    for fractions in ({"dev": 0.5, "holdout": 0.4}, {"dev": 1.2, "holdout": -0.2}):
+    for fractions in ({"dev": 0.5, "holdout": 0.4}, {"dev": 0.6, "holdout": 0.6}, {"dev": 1.2, "holdout": -0.2}):
         try:
             split_by_group(_cases(range(3)), fractions, salt="bad")
         except ValueError:

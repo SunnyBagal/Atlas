@@ -23,7 +23,7 @@ tests:
   - {name: test_salt, description: "A different salt gives a different assignment", hidden: true}
   - {name: test_no_builtin_hash, description: "The built-in hash(), which differs between processes, is not used", hidden: true}
   - {name: test_empty_split, description: "A fraction of 0 receives no cases, and a fraction of 1 receives all", hidden: true}
-  - {name: test_invalid_fractions_raise, description: "Fractions that are negative or do not add up to 1 raise ValueError", hidden: true}
+  - {name: test_invalid_fractions_raise, description: "Fractions that are negative or add up to less or more than 1 raise ValueError", hidden: true}
 solution_md: |
   The position of a group depends on the salt and its own name, so nothing about the other
   groups can move it. That is what makes the split stable while the dataset grows.
