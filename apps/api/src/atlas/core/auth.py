@@ -107,7 +107,8 @@ async def authorized(request: Request, db: DB):
         raise HTTPException(401, "Sign in required")
     if request.method not in ("GET", "HEAD"):
         origin(request)
-        if request.headers.get("x-csrf-token") != row["csrf"]:
+        sent = request.headers.get("x-csrf-token", "")
+        if not secrets.compare_digest(sent.encode(), row["csrf"].encode()):
             raise HTTPException(403, {"code": "csrf", "message": "Invalid CSRF token"})
     return row["csrf"]
 
