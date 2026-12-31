@@ -1,1 +1,276 @@
-questions: []
+# Two questions per taught skill. The first checks whether the idea is known. The second asks
+# for a result or a diagnosis that is hard to give without having worked with it.
+questions:
+  - slug: broadcast-known
+    skill: shapes-broadcasting
+    kind: choice
+    prompt_md: |
+      What is the shape of `a + b` if `a` has shape `(6, 1, 5)` and `b` has shape `(4, 1)`?
+    options:
+      - {id: a, text: "(6, 4, 5)"}
+      - {id: b, text: "(6, 1, 5)"}
+      - {id: c, text: "(6, 4, 1)"}
+      - {id: d, text: "It raises an error."}
+    answer: a
+    explanation_md: |
+      Align from the right: 5 with 1 gives 5, 1 with 4 gives 4, and 6 with a missing axis gives
+      6. The result is `(6, 4, 5)`.
+  - slug: broadcast-applied
+    skill: shapes-broadcasting
+    kind: choice
+    prompt_md: |
+      A regression model returns shape `(64, 1)`. The targets have shape `(64,)`. The training
+      code computes `((model(x) - y) ** 2).mean()`. What do you observe?
+    options:
+      - {id: a, text: "A RuntimeError about mismatched shapes."}
+      - {id: b, text: "Normal training. The extra axis has no effect on the mean."}
+      - {id: c, text: "Predictions drift towards the average target, whatever the input."}
+      - {id: d, text: "Normal training, but only the first example contributes."}
+    answer: c
+    explanation_md: |
+      The difference has shape `(64, 64)`: every prediction is compared with every target. For
+      one prediction, that loss is lowest at the mean of all targets, so all predictions are
+      pulled there. Nothing raises, because `(64, 1)` and `(64,)` broadcast.
+  - slug: dtype-known
+    skill: dtype-device
+    kind: choice
+    prompt_md: |
+      Which target does `F.cross_entropy(logits, target)` expect when the target holds class
+      indices?
+    options:
+      - {id: a, text: "float32, the same dtype as the logits"}
+      - {id: b, text: "int64"}
+      - {id: c, text: "Any integer dtype"}
+      - {id: d, text: "bool"}
+    answer: b
+    explanation_md: |
+      Class indices are used to look up a logit, so they must be integers, in practice `int64`.
+      PyTorch 2.16.0 rejects `int32` with "expected target dtype to be Long or Byte".
+  - slug: dtype-applied
+    skill: dtype-device
+    kind: choice
+    prompt_md: |
+      What does this print?
+
+      ```python
+      import torch
+
+      a = torch.tensor([200], dtype=torch.uint8)
+      b = torch.tensor([100], dtype=torch.uint8)
+      print(((a + b) / 2).item())
+      ```
+    options:
+      - {id: a, text: "150.0"}
+      - {id: b, text: "22.0"}
+      - {id: c, text: "150"}
+      - {id: d, text: "127.5"}
+    answer: b
+    explanation_md: |
+      It prints `22.0`. The sum is computed in `uint8`: 300 wraps to 300 - 256 = 44. The division
+      then converts to float and gives 22. Converting before the addition gives 150.
+  - slug: autograd-known
+    skill: autograd-mechanics
+    kind: choice
+    prompt_md: |
+      You call `loss.backward()` twice on two separately computed losses, without resetting
+      anything in between. What does `w.grad` hold?
+    options:
+      - {id: a, text: "The sum of both gradients."}
+      - {id: b, text: "The gradient of the second loss."}
+      - {id: c, text: "The mean of both gradients."}
+      - {id: d, text: "Nothing. The second call raises an error."}
+    answer: a
+    explanation_md: |
+      `backward()` adds into `.grad`. The second call would raise only if it went through the
+      *same* graph again. Here each loss has its own graph.
+  - slug: autograd-applied
+    skill: autograd-mechanics
+    kind: choice
+    prompt_md: |
+      What does this print?
+
+      ```python
+      import torch
+
+      w = torch.tensor(2.0, requires_grad=True)
+      scale = (w * 3).item()
+      loss = scale * w + w
+      loss.backward()
+      print(w.grad.item())
+      ```
+    options:
+      - {id: a, text: "13.0"}
+      - {id: b, text: "7.0"}
+      - {id: c, text: "1.0"}
+      - {id: d, text: "It raises an error, because item() breaks the graph."}
+    answer: b
+    explanation_md: |
+      It prints `7.0`. `.item()` turns `scale` into the Python number 6, so autograd sees
+      `6 * w + w`, whose slope is 7. The true derivative of `3 * w**2 + w` at 2 is 13. There is no
+      error, because a path from the loss to `w` still exists.
+  - slug: loop-known
+    skill: training-loop
+    kind: choice
+    prompt_md: |
+      Validation runs inside `torch.no_grad()`, but `model.eval()` is never called. The model
+      contains dropout and batch norm. What is wrong?
+    options:
+      - {id: a, text: "Nothing. no_grad() puts the layers into evaluation mode."}
+      - {id: b, text: "Only memory use. The results are the same."}
+      - {id: c, text: "Gradients from validation are added to the training gradients."}
+      - {id: d, text: "Dropout stays active, and batch norm updates its running statistics from validation data."}
+    answer: d
+    explanation_md: |
+      `no_grad()` controls recording and nothing else. The layers still behave as in training.
+      Running statistics are buffers, so `no_grad()` does not protect them.
+  - slug: loop-applied
+    skill: training-loop
+    kind: text
+    prompt_md: |
+      A colleague's training loss drops quickly for a few steps and then swings up and down
+      without settling. A lower learning rate makes the swings slower, but they do not stop. The
+      loop has a forward pass, a loss, `loss.backward()` and `optimizer.step()`.
+
+      What do you suspect, why does it produce this pattern, and how do you confirm it in one
+      minute?
+    options: null
+    answer: null
+    explanation_md: |
+      Suspect a missing `optimizer.zero_grad()`. Every step then uses the sum of all gradients so
+      far, which is SGD with momentum 1.0. The sum keeps pushing after the minimum is reached, and
+      nothing makes it fade, so the parameters swing around the minimum.
+
+      To confirm, print the gradient norm of one parameter before each `backward()`. It should be
+      0 or `None`. Or add the reset and compare the first 50 steps.
+  - slug: denominator-known
+    skill: task-spec-denominators
+    kind: choice
+    prompt_md: |
+      Of 200 eligible cases, 20 time out, 20 return unparseable output and 120 are correct. What
+      is the end-to-end pass rate?
+    options:
+      - {id: a, text: "75%"}
+      - {id: b, text: "67%"}
+      - {id: c, text: "80%"}
+      - {id: d, text: "60%"}
+    answer: d
+    explanation_md: |
+      120 / 200 = 60%. Timeouts and unparseable outputs are not passes, and they stay in the
+      denominator. 75% is 120 / 160, the rate among gradable outputs.
+  - slug: denominator-applied
+    skill: task-spec-denominators
+    kind: text
+    prompt_md: |
+      After an evaluation, a teammate reviews the 30 failures, finds 8 with a wrong reference
+      label, removes those 8 cases and reports the higher score.
+
+      What is the problem with this procedure, even if all 8 labels really are wrong? What would
+      you do instead?
+    options: null
+    answer: null
+    explanation_md: |
+      Only failures were reviewed. Wrong labels among the *passes* stay in, so the correction can
+      only raise the score. The exclusion depends on the outcome.
+
+      Instead, review references without looking at the outcome: all of them, or a random sample.
+      Correct or quarantine every wrong one, for all systems being compared. Publish that as a new
+      dataset version with the reason and rescore everything on it.
+  - slug: paired-known
+    skill: paired-comparison
+    kind: choice
+    prompt_md: |
+      On 50 matched cases, B fixes 9 that A failed and breaks 4 that A passed. What is the matched
+      delta?
+    options:
+      - {id: a, text: "+38 percentage points"}
+      - {id: b, text: "+18 percentage points"}
+      - {id: c, text: "It cannot be computed without both pass rates."}
+      - {id: d, text: "+10 percentage points"}
+    answer: d
+    explanation_md: |
+      (9 - 4) / 50 = 10 points. Cases that both pass or both fail cancel out. 5/13, or 38%, would
+      use only the cases that changed as the denominator.
+  - slug: paired-applied
+    skill: paired-comparison
+    kind: choice
+    prompt_md: |
+      You have 300 matched questions about 15 documents, 20 per document. A bootstrap that
+      resamples questions gives an interval of +1 to +9 points. A bootstrap that resamples
+      documents gives -4 to +15. Which one do you report?
+    options:
+      - {id: a, text: "The first. More resampling units make it more precise."}
+      - {id: b, text: "The second. Questions about one document tend to succeed or fail together."}
+      - {id: c, text: "The average of the two."}
+      - {id: d, text: "The first, provided that both use the same seed and number of resamples."}
+    answer: b
+    explanation_md: |
+      The documents were sampled, and the questions within one are related. Resampling questions
+      treats them as 300 independent pieces of evidence, which makes the interval too narrow. With
+      15 documents, the honest conclusion is that the direction is not yet established.
+  - slug: leakage-known
+    skill: split-leakage
+    kind: choice
+    prompt_md: |
+      Which of these does **not** leak information about the holdout set?
+    options:
+      - {id: a, text: "Choosing the best of ten prompts by their holdout score."}
+      - {id: b, text: "Using three holdout cases as few-shot examples in the prompt."}
+      - {id: c, text: "Reading failures in the dev set and changing the prompt because of them."}
+      - {id: d, text: "Splitting by row when each customer has several rows."}
+    answer: c
+    explanation_md: |
+      That is what a dev set is for. Selecting by holdout score, copying holdout cases into the
+      prompt and putting one customer on both sides all let the holdout shape the system.
+  - slug: leakage-applied
+    skill: split-leakage
+    kind: text
+    prompt_md: |
+      Your split uses `random.Random(42).shuffle(documents)` and then cuts the list at 80%. Next
+      month you add 50 documents and rerun the script with the same seed.
+
+      What happens to the documents that were already there, why does it matter, and how would you
+      assign splits instead?
+    options: null
+    answer: null
+    explanation_md: |
+      The seed fixes the shuffle for one particular list. With a longer list the order changes, so
+      old documents move between dev and holdout. Documents you have tuned on end up in the
+      holdout, and scores from before and after cannot be compared.
+
+      Assign each document by a stable hash of its own name plus a fixed salt, for example
+      `sha256(salt + name)` mapped to [0, 1) and compared with 0.8. Not the built-in `hash()`,
+      which changes with each process for strings.
+  - slug: judge-known
+    skill: judge-calibration
+    kind: choice
+    prompt_md: |
+      A judge agrees with human labels on 95% of cases. In the same sample, humans passed 95% of
+      cases. What can you conclude?
+    options:
+      - {id: a, text: "Very little. A judge that always says pass would agree just as often."}
+      - {id: b, text: "The judge has a false pass rate of 5%."}
+      - {id: c, text: "The judge is reliable enough to replace human review."}
+      - {id: d, text: "Cohen's kappa is about 0.95."}
+    answer: a
+    explanation_md: |
+      With 95% passes, "always pass" also reaches 95% agreement, with a false pass rate of 100% and
+      a kappa of 0. You need the false pass rate and the false fail rate, each within its own human
+      label.
+  - slug: judge-applied
+    skill: judge-calibration
+    kind: text
+    prompt_md: |
+      A judge passes 90% of good answers and 40% of bad answers. It reports a pass rate of 65% for
+      your system.
+
+      Estimate the true pass rate and show the calculation. Then name one situation in which this
+      correction would mislead you.
+    options: null
+    answer: null
+    explanation_md: |
+      reported = true · 0.9 + (1 - true) · 0.4, so true = (0.65 - 0.40) / (0.90 - 0.40) = 50%.
+
+      It misleads if the error rates do not carry over to the new cases: they are harder than the
+      calibration cases, the judge prefers this system's style, or the judge's prompt or model has
+      changed since. It is also unreliable if the calibration set contained few bad answers, since
+      the 40% is then only a rough estimate.

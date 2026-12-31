@@ -1,1 +1,281 @@
-items: []
+# Retrieval questions. Each should be answerable from memory in a minute or two.
+items:
+  - slug: broadcast-rule
+    skill: shapes-broadcasting
+    prompt_md: |
+      State the broadcasting rule, then apply it to `(7, 1, 3)` and `(5, 1)`.
+    reference_md: |
+      Align shapes from the right. On each axis the sizes must be equal, or one must be 1 or
+      missing. The result is `(7, 5, 3)`.
+  - slug: broadcast-row-means
+    skill: shapes-broadcasting
+    prompt_md: |
+      `x` is a square matrix. Why does `x - x.mean(dim=1)` not centre the rows, and what are two
+      ways to fix it?
+    reference_md: |
+      The means have shape `(N,)`, which lines up with the last axis, so mean `j` is subtracted from
+      **column** `j`. Use `x.mean(dim=1, keepdim=True)`, or add the axis with `.unsqueeze(1)`. For a
+      matrix that is not square, the original code would raise.
+  - slug: broadcast-squeeze
+    skill: shapes-broadcasting
+    prompt_md: |
+      Why is `squeeze()` without an argument risky in training code, and when does it fail?
+    reference_md: |
+      It removes every axis of size 1, including the batch axis. It fails when a batch contains one
+      example, often the last batch of an epoch: `(1, 1)` becomes `()`. Name the axis:
+      `squeeze(1)`.
+  - slug: broadcast-mask
+    skill: shapes-broadcasting
+    prompt_md: |
+      You average token vectors `(B, T, D)` with a boolean mask `(B, T)`. Give the shapes of the
+      numerator and the denominator, and say why multiplying by the mask can fail.
+    reference_md: |
+      Numerator `(B, D)`, denominator `(B, 1)`: one count of real tokens per row. The mask needs a
+      trailing axis, `(B, T, 1)`. Multiplying fails if the padding contains `nan` or `inf`, because
+      `0 * nan` is `nan`. Use `masked_fill`.
+
+  - slug: dtype-promotion
+    skill: dtype-device
+    prompt_md: |
+      Give the dtype of each result: a `uint8` tensor plus the Python number 5, a `uint8` tensor
+      plus 5.0, and a `float32` tensor plus a `float64` tensor, both with one dimension.
+    reference_md: |
+      `uint8`, `float32`, `float64`. A Python number changes the dtype only if it moves to a higher
+      category. Two tensors with dimensions have equal strength, so the wider dtype wins.
+  - slug: dtype-wraparound
+    skill: dtype-device
+    prompt_md: |
+      Why does `(a - b).abs().float()` give wrong results for `uint8` images, and which intermediate
+      dtypes would work?
+    reference_md: |
+      The subtraction happens in `uint8` and wraps, for example 10 - 20 becomes 246, before `abs`
+      or `float` run. Widen first, to a dtype that holds -255 to 255: `int16`, `int32` or `float32`.
+      Not `int8`.
+  - slug: dtype-half
+    skill: dtype-device
+    prompt_md: |
+      What does `float16` give up compared with `float32`, and what does `bfloat16` give up?
+    reference_md: |
+      `float16` loses range (maximum 65504) and some precision. `bfloat16` keeps about the range of
+      `float32` and loses much more precision: the gap after 1.0 is about 0.008.
+  - slug: device-move
+    skill: dtype-device
+    prompt_md: |
+      What is the difference between `x.to(device)` for a tensor and `model.to(device)` for a
+      module? How do you create a constant inside a function so that it works on any device?
+    reference_md: |
+      A tensor's `.to` returns a tensor, so you must assign the result. A module's `.to` moves its
+      parameters in place and returns the module. Create constants from the input, for example
+      `torch.tensor(values, dtype=x.dtype, device=x.device)`.
+
+  - slug: autograd-cuts
+    skill: autograd-mechanics
+    prompt_md: |
+      Name four operations that cut the autograd graph. What is the difference in symptoms between
+      a complete and a partial cut?
+    reference_md: |
+      For example `.item()`, `.detach()`, `torch.tensor(...)` around existing tensors, `argmax`,
+      comparisons, NumPy conversion, or running under `no_grad()`. A complete cut makes `backward()`
+      raise. A partial cut raises nothing and gives an incomplete gradient.
+  - slug: autograd-bias
+    skill: autograd-mechanics
+    prompt_md: |
+      For `p = x @ w + b` and `loss = ((p - y)**2).mean()` with `p` of shape `(N, K)`, write the
+      gradients of `p`, `w` and `b`. Why is the last one a sum?
+    reference_md: |
+      `dp = 2 * (p - y) / (N * K)`, `dw = x.T @ dp`, `db = dp.sum(dim=0)`. The bias was broadcast to
+      all N rows, so its effect on the loss is the sum over those rows. The averaging is already in
+      `dp`.
+  - slug: autograd-new-leaf
+    skill: autograd-mechanics
+    prompt_md: |
+      `torch.tensor(losses).mean().backward()` raises. Someone adds `requires_grad=True` and the
+      error disappears. What happens to the model now, and what is the real fix?
+    reference_md: |
+      The model gets no gradients. `torch.tensor` copies the numbers into a new leaf, and the
+      gradient stops there. Use `torch.stack(losses).mean()`, which is recorded.
+  - slug: autograd-none-zero
+    skill: autograd-mechanics
+    prompt_md: |
+      After `backward()`, one parameter has `.grad` equal to `None` and another has all zeros. What
+      does each tell you?
+    reference_md: |
+      `None`: no path from the loss reached the parameter. It was not used, or the graph was cut.
+      Zeros: there is a path, but the slope is zero, for example because all ReLU units were
+      inactive.
+
+  - slug: loop-order
+    skill: training-loop
+    prompt_md: |
+      Write the five steps of a training iteration in order. Between which two points may the
+      gradient reset be placed?
+    reference_md: |
+      Forward pass, loss, reset gradients, `backward()`, `step()`. The reset may be anywhere after
+      the previous `step()` and before the next `backward()`. Directly before `backward()` also
+      clears gradients left over from before the loop.
+  - slug: loop-modes
+    skill: training-loop
+    prompt_md: |
+      What does `model.eval()` do that `torch.no_grad()` does not, and the other way round? What
+      must happen at the start of the next training epoch?
+    reference_md: |
+      `eval()` turns off dropout and makes batch norm use, and not update, its running statistics.
+      `no_grad()` stops recording and saves memory. Neither implies the other. Call `model.train()`
+      again at the start of every epoch.
+  - slug: loop-average
+    skill: training-loop
+    prompt_md: |
+      Three batches of sizes 10, 10 and 2 have mean losses of 1.0, 1.0 and 6.0. What is the loss
+      over the dataset, and what does the average of the batch losses give?
+    reference_md: |
+      (10 + 10 + 12) / 22 = 1.45. The average of the batch losses is 2.67, because it gives the two
+      examples in the last batch as much weight as ten others.
+  - slug: loop-checks
+    skill: training-loop
+    prompt_md: |
+      Name three cheap checks to run before a long training job. For a classifier with 10 balanced
+      classes, which first loss do you expect?
+    reference_md: |
+      Check that the first loss is plausible, that the model can overfit one small batch, and that
+      two evaluations in a row agree. For 10 classes, expect about `ln(10)`, or 2.3.
+
+  - slug: spec-rates
+    skill: task-spec-denominators
+    prompt_md: |
+      Define the end-to-end pass rate and the conditional pass rate. Which one belongs in the
+      headline of a launch decision, and why?
+    reference_md: |
+      End-to-end: passes / eligible cases. Conditional: passes / valid outputs. The headline is
+      end-to-end, because a user whose request failed got no answer. The conditional rate can rise
+      when a system fails on more of the hard cases.
+  - slug: spec-exclusion
+    skill: task-spec-denominators
+    prompt_md: |
+      Which question decides whether a case may be excluded? Give one valid and one invalid reason.
+    reference_md: |
+      Could it have been excluded before running the system? Valid: the input is in a language that
+      the specification leaves out. Invalid: the output could not be parsed. That is a failure of
+      the system.
+  - slug: spec-ledger
+    skill: task-spec-denominators
+    prompt_md: |
+      Write the equations that link eligible, attempted, missing, valid, failed and timeout. Where
+      does a job that crashed before writing a record appear?
+    reference_md: |
+      eligible = attempted + missing, and attempted = valid + failed + timeout. The crashed job is
+      `missing`. It is not a pass, and it stays in the end-to-end denominator.
+  - slug: spec-zero
+    skill: task-spec-denominators
+    prompt_md: |
+      A slice has no eligible cases. What do you report as its pass rate, and what goes wrong with
+      the obvious alternatives?
+    reference_md: |
+      Unavailable (`None`). 0% reads as total failure, lowers averages and can trip a gate. 100%
+      reads as success. Neither was measured.
+
+  - slug: paired-transitions
+    skill: paired-comparison
+    prompt_md: |
+      Name the five transitions. Which of them affect the numerator of the matched delta, and which
+      affect its denominator?
+    reference_md: |
+      `improved`, `regressed`, `both_pass`, `both_fail`, `unmatched`. The numerator is improved minus
+      regressed. The denominator counts all four matched kinds. `unmatched` is in neither, and is
+      reported separately.
+  - slug: paired-same-delta
+    skill: paired-comparison
+    prompt_md: |
+      Two comparisons on 100 cases both show +2 points: one with 2 improved and 0 regressed, the
+      other with 20 and 18. How do they differ in what you can conclude?
+    reference_md: |
+      The second is much less certain, with a standard error of about 6 points instead of 1.4,
+      because many cases changed in both directions. It also contains 18 regressions that somebody
+      should read.
+  - slug: paired-unit
+    skill: paired-comparison
+    prompt_md: |
+      Describe the steps of a grouped bootstrap for the matched delta. How do you choose the unit?
+    reference_md: |
+      Draw as many groups as there are, with replacement, keeping all their pairs. Compute total net
+      change divided by total pairs. Repeat a few thousand times and take the percentiles. The unit
+      is what was sampled independently, such as a document or a customer.
+  - slug: paired-limits
+    skill: paired-comparison
+    prompt_md: |
+      Why does a function that computes a grouped interval return "unavailable" for one group, even
+      with 500 pairs in it?
+    reference_md: |
+      Every resample would be the same group, so the interval would have zero width and look like
+      certainty. One group contains no information about how results vary between groups. More pairs
+      from that group do not help.
+
+  - slug: leakage-routes
+    skill: split-leakage
+    prompt_md: |
+      List five ways in which a holdout set can leak into a system or into your decisions.
+    reference_md: |
+      Duplicates across splits, cases from a shared source, training data from after the test period,
+      few-shot examples taken from the evaluation set, and choosing between variants by their
+      holdout score.
+  - slug: leakage-hash
+    skill: split-leakage
+    prompt_md: |
+      Why assign splits by hashing the group name instead of shuffling a list of groups? Why not
+      with Python's built-in `hash()`?
+    reference_md: |
+      With a hash, each group's side depends only on its own name and the salt, so adding data moves
+      nothing. A shuffle changes when the list changes. The built-in `hash()` of a string is
+      randomised for each process.
+  - slug: leakage-chain
+    skill: split-leakage
+    prompt_md: |
+      Cases 1 and 2 come from one document. Cases 2 and 3 have the same text. Case 1 is in dev, case
+      3 in the holdout. Is that a leak, and what does it mean for your algorithm?
+    reference_md: |
+      Yes. The links are transitive, so all three belong together. Checking pairs directly misses
+      it. Find connected components, then check whether a component contains more than one split.
+  - slug: leakage-siblings
+    skill: split-leakage
+    prompt_md: |
+      Each customer has 2 cases, and cases are split at random with 90% in training. What share of
+      test cases has the customer's other case in training?
+    reference_md: |
+      90%. There is one sibling, and it lands in training with probability 0.9. With more cases per
+      customer the share approaches 100%.
+
+  - slug: judge-rates
+    skill: judge-calibration
+    prompt_md: |
+      Define the false pass rate and the false fail rate of a judge, with their denominators. Why
+      does neither depend on the share of good answers in the sample?
+    reference_md: |
+      False pass rate: bad answers that the judge passes / all bad answers. False fail rate: good
+      answers that it fails / all good answers. Each is computed within one human label, so the mix
+      of labels does not enter.
+  - slug: judge-kappa
+    skill: judge-calibration
+    prompt_md: |
+      Human and judge each pass 80% of cases and agree on 74%. Calculate Cohen's kappa. When is
+      kappa undefined?
+    reference_md: |
+      Expected agreement is 0.8 · 0.8 + 0.2 · 0.2 = 0.68, so kappa = (0.74 - 0.68) / 0.32 = 0.19. It
+      is undefined when expected agreement is 1, meaning that both give the same single label to
+      every case.
+  - slug: judge-correction
+    skill: judge-calibration
+    prompt_md: |
+      Derive the formula that corrects a reported pass rate for the judge's errors. When should you
+      refuse to use it?
+    reference_md: |
+      reported = true · s + (1 - true) · f, so true = (reported - f) / (s - f), where s and f are the
+      shares of good and bad answers that the judge passes. Refuse if s - f is small or negative, if
+      one human label is missing from the calibration set, or if the error rates may not carry over.
+  - slug: judge-comparison
+    skill: judge-calibration
+    prompt_md: |
+      A judge has the same error rates for systems A and B. What does it do to the measured
+      difference between them? What changes if it prefers longer answers and B writes longer ones?
+    reference_md: |
+      The difference is multiplied by s - f: smaller, with the same sign. With a preference, f is
+      higher for B, so the difference is no longer only scaled. B can appear better while it is
+      worse.

@@ -1,7 +1,10 @@
 """Validate the FORGE curriculum: schema, references, code samples and exercises.
 
     curriculum/.venv/bin/python curriculum/validate.py            # everything
-    curriculum/.venv/bin/python curriculum/validate.py --only paired-scorer --only shapes-broadcasting
+    curriculum/.venv/bin/python curriculum/validate.py paired-scorer shapes-broadcasting
+
+Slugs of lessons or exercises (or `diagnostic`, `reviews`) limit which code is executed. The
+schema and references of everything are always checked.
 
 Conventions enforced here on top of CURRICULUM_FORMAT.md:
 - A ```python fence (or a section's `code`) is a complete program and is executed. Lines of
@@ -206,11 +209,13 @@ for module_name in modules:
             status, message = "error", f"{type(exc).__name__}: {exc}"
         results.append([module_name, name, status, message, time.perf_counter() - start])
 with open(result_path, "w") as handle:
-    json.dump(results, handle)
+    json.dump({"tests": results, "cpu_s": time.process_time()}, handle)
 '''
 
 
 def run_tests(folder: Path, submission: Path, timeout: float) -> tuple[list[list[Any]] | None, float]:
+    """Return (test results or None, seconds). Seconds are the CPU time of the test process,
+    because wall time depends on what else the machine is doing. Without results it is wall time."""
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -227,11 +232,13 @@ def run_tests(folder: Path, submission: Path, timeout: float) -> tuple[list[list
                            capture_output=True, check=False)
         except subprocess.TimeoutExpired:
             return None, time.perf_counter() - start
-        elapsed = time.perf_counter() - start
-        return (json.loads(result.read_text()) if result.exists() else None), elapsed
+        if not result.exists():
+            return None, time.perf_counter() - start
+        report = json.loads(result.read_text())
+        return report["tests"], report["cpu_s"]
 
 
-def check_code_exercise(folder: Path, meta: dict[str, Any]) -> str:
+def check_code_exercise(folder: Path, meta: dict[str, Any], pool: ThreadPoolExecutor) -> str:
     slug = meta["slug"]
     needed = ["prompt.md", "starter.py", "solution.py", "test_visible.py", "test_hidden.py"]
     missing = [n for n in needed if not (folder / n).is_file()]
@@ -261,7 +268,9 @@ def check_code_exercise(folder: Path, meta: dict[str, Any]) -> str:
             if len(line) > 24 and line in hint:
                 fail(slug, f"hint {number} contains the solution line {line!r}")
 
-    results, elapsed = run_tests(folder, folder / "solution.py", meta["timeout_s"])
+    runs = {path: pool.submit(run_tests, folder, path, meta["timeout_s"])
+            for path in [folder / "solution.py", folder / "starter.py", *wrong]}
+    results, elapsed = runs[folder / "solution.py"].result()
     if results is None:
         fail(slug, f"solution produced no result after {elapsed:.1f}s")
     else:
@@ -269,14 +278,14 @@ def check_code_exercise(folder: Path, meta: dict[str, Any]) -> str:
             if status != "passed":
                 fail(slug, f"solution: {module}.{name} {status}: {message[:300]}")
         if elapsed > MAX_SECONDS:
-            fail(slug, f"solution took {elapsed:.1f}s, limit {MAX_SECONDS}s")
+            fail(slug, f"solution used {elapsed:.1f}s of CPU, limit {MAX_SECONDS}s")
 
     summary = []
     hidden_only = False
     for path in [folder / "starter.py", *wrong]:
         if path in wrong and not ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))):
             fail(slug, f"{path.name} has no docstring naming the mistake")
-        results, wrong_elapsed = run_tests(folder, path, meta["timeout_s"])
+        results, wrong_elapsed = runs[path].result()
         if results is None:
             fail(slug, f"{path.name} produced no result after {wrong_elapsed:.1f}s")
             continue
@@ -291,18 +300,21 @@ def check_code_exercise(folder: Path, meta: dict[str, Any]) -> str:
         summary.append(f"{path.stem} fails {bad['test_visible']}v+{bad['test_hidden']}h")
     if not hidden_only:
         fail(slug, "no wrong_*.py passes the visible tests and fails a hidden one")
-    return f"{slug}: solution {elapsed:.1f}s; " + ", ".join(summary)
+    return f"{slug}: solution {elapsed:.1f}s CPU; " + ", ".join(summary)
 
 
 # --- top level --------------------------------------------------------------
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--only", action="append", default=[], metavar="SLUG",
-                        help="run code for this lesson or exercise only (schema is always checked)")
-    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("slugs", nargs="*", metavar="SLUG",
+                        help="execute code for these lessons or exercises only")
+    parser.add_argument("--jobs", type=int, default=4, help="submissions tested in parallel")
     args = parser.parse_args()
-    only = set(args.only)
+    only = set(args.slugs)
+    known = {p.name for kind in ("lessons", "exercises") for p in (ROOT / kind).glob("*")}
+    if unknown := only - known - {"diagnostic", "reviews"}:
+        parser.error(f"unknown slug: {', '.join(sorted(unknown))}")
 
     def selected(slug: str) -> bool:
         return not only or slug in only
@@ -469,8 +481,9 @@ def main() -> int:
         fail(owner[slug], f"unknown exercise {slug}")
 
     chosen = [pair for pair in code if selected(pair[1]["slug"])]
-    with ThreadPoolExecutor(args.jobs) as pool:
-        for line in pool.map(lambda pair: check_code_exercise(*pair), chosen):
+    # One small pool runs every submission; the outer threads only wait for their results.
+    with ThreadPoolExecutor(args.jobs) as pool, ThreadPoolExecutor(len(chosen) or 1) as waiters:
+        for line in waiters.map(lambda pair: check_code_exercise(*pair, pool), chosen):
             print(line)
 
     print(f"{len(skills)} skills, {len(lessons)} lessons, {len(exercises)} exercises "
