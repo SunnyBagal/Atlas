@@ -16,16 +16,42 @@ test.describe("FORGE learning vertical slice", () => {
     await expect(openLabLink).toBeVisible();
     await openLabLink.click();
 
-    // 2. Code Lab: if a previous run left this exercise in an assisted cycle, start a fresh cycle via UI
+    // 2. Code Lab: ensure we are on a code exercise with an unrevealed solution and hint 1
+    // (on a second run in the same DB, exercise 1 is in its 24 h post-solution cooldown,
+    // so select the next available code exercise via the real Exercise picker).
     await expect(page.getByRole("heading", { name: /^Code Lab:/, level: 1 })).toBeVisible();
+    const exerciseSelect = page.getByLabel("Exercise");
+    await expect(exerciseSelect).toBeVisible();
+    const revealBtn = page.getByRole("button", { name: "Reveal the solution" });
+    const hint1Btn = page.getByRole("button", { name: /^Show hint 1 of \d+$/ });
     const editor = page.getByRole("textbox", { name: /^Code for / });
-    await expect(editor).toBeVisible();
 
-    const newCycleBtn = page.getByRole("button", { name: "Start a new cycle" });
-    if (await newCycleBtn.isVisible()) {
-      await newCycleBtn.click();
-      await expect(newCycleBtn).toBeHidden();
+    if (!(await revealBtn.isVisible()) || !(await hint1Btn.isVisible()) || !(await editor.isVisible())) {
+      const currentVal = await exerciseSelect.inputValue();
+      const optionValues = await exerciseSelect.locator("option").evaluateAll((opts) =>
+        opts.map((o) => (o as HTMLOptionElement).value),
+      );
+      let foundFresh = false;
+      for (const val of optionValues) {
+        if (val === currentVal) continue;
+        await exerciseSelect.selectOption(val);
+        await expect(page.getByRole("heading", { name: /^Code Lab:/, level: 1 })).toBeVisible();
+        // Wait for either the code editor or written answer textarea to mount
+        await expect(
+          editor.or(page.getByRole("textbox", { name: "Your answer" })),
+        ).toBeVisible({ timeout: 10_000 });
+        if ((await editor.isVisible()) && (await revealBtn.isVisible()) && (await hint1Btn.isVisible())) {
+          foundFresh = true;
+          break;
+        }
+      }
+      expect(
+        foundFresh,
+        "Expected at least one code exercise with unrevealed hint 1 and solution",
+      ).toBe(true);
     }
+
+    await expect(editor).toBeVisible();
 
     // Submit a deliberately failing attempt through the UI
     await replaceCodeMirror(
@@ -43,9 +69,8 @@ test.describe("FORGE learning vertical slice", () => {
     ).toBeVisible({ timeout: 25_000 });
 
     // 3. Reveal hint 1 through the UI
-    const hintBtn = page.getByRole("button", { name: /^Show hint 1 of \d+$/ });
-    await expect(hintBtn).toBeVisible();
-    await hintBtn.click();
+    await expect(hint1Btn).toBeVisible();
+    await hint1Btn.click();
     await expect(page.locator("details[open] > summary", { hasText: /^Hint 1 of \d+$/ })).toBeVisible();
 
     // 4. Reveal the solution through the UI confirmation modal, copy its code, and Submit

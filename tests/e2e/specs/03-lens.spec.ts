@@ -13,6 +13,8 @@ test.describe("LENS evaluation vertical slice", () => {
     const suffix = Date.now();
     const dsName = `e2e-golden-${suffix}`;
     const contractName = `e2e-contract-${suffix}`;
+    const labelA = `baseline-a-${suffix}`;
+    const labelB = `candidate-b-${suffix}`;
 
     await signInViaUI(page);
 
@@ -73,8 +75,8 @@ test.describe("LENS evaluation vertical slice", () => {
 
     await expect(page.getByRole("heading", { name: "Score saved outputs", level: 1 })).toBeVisible();
     await page.getByLabel("Dataset").selectOption({ label: `${dsName}, version 1` });
-    await page.getByRole("group", { name: "A, the baseline" }).getByLabel("Name").fill("baseline-a");
-    await page.getByRole("group", { name: "B, the candidate" }).getByLabel("Name").fill("candidate-b");
+    await page.getByRole("group", { name: "A, the baseline" }).getByLabel("Name").fill(labelA);
+    await page.getByRole("group", { name: "B, the candidate" }).getByLabel("Name").fill(labelB);
 
     // Capture any pre-existing top run link so we never open an older completed comparison
     const newestRunRow = page.locator("section.runs-list li.run-row").first();
@@ -97,7 +99,7 @@ test.describe("LENS evaluation vertical slice", () => {
 
     // 4. Verify exact golden counts, Blocked gate, and strict regression filtering (c1 shown, c2-c5 hidden)
     await expect(
-      page.getByRole("heading", { name: "Compare baseline-a and candidate-b", level: 1 }),
+      page.getByRole("heading", { name: `Compare ${labelA} and ${labelB}`, level: 1 }),
     ).toBeVisible();
 
     const strip = page.getByRole("group", {
@@ -163,9 +165,9 @@ test.describe("LENS evaluation vertical slice", () => {
 
     const compSelect = page.getByLabel("Comparison");
     const matchingOpt = await compSelect
-      .locator("option", { hasText: "baseline-a and candidate-b" })
+      .locator("option", { hasText: `${labelA} and ${labelB}` })
       .getAttribute("value");
-    expect(matchingOpt, "Comparison select should include baseline-a and candidate-b").toBeTruthy();
+    expect(matchingOpt, `Comparison select should include ${labelA} and ${labelB}`).toBeTruthy();
     await compSelect.selectOption(matchingOpt!);
     await page.getByLabel("Format").selectOption("markdown");
     await page.getByRole("button", { name: "Write report" }).click();
