@@ -1,0 +1,281 @@
+slug: shapes-broadcasting
+skill: shapes-broadcasting
+title: Shapes and broadcasting
+objective: Given two shapes, work out the broadcast result by hand, and find and fix code where broadcasting hides a bug.
+est_minutes: 45
+sections:
+  - slug: why-it-matters
+    kind: intuition
+    title: The shape bugs that raise are the cheap ones
+    body_md: |
+      A tensor is a block of numbers plus a shape that says how to index it. Elementwise
+      operations need two tensors of the same shape. Broadcasting relaxes that: if one tensor
+      has size 1 along an axis, or lacks the axis, PyTorch behaves as if it were repeated
+      along that axis.
+
+      That is what lets you subtract a per-channel mean from a batch of images without a loop.
+      It also means that some mistakes are legal. If two shapes are incompatible you get a
+      `RuntimeError` and lose a minute. If they are compatible in a way you did not intend, you
+      get a tensor of the wrong shape, usually followed by a `.mean()` that collapses it to a
+      scalar and destroys the evidence. The program runs, the loss goes down a little, and the
+      model never becomes good.
+
+      The aim of this lesson is that you can compute the result shape in your head, so that an
+      unintended broadcast looks wrong when you read it.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: the-rule
+    kind: concept
+    title: The rule, exactly
+    body_md: |
+      To combine shapes `s` and `t`:
+
+      1. Write them right-aligned. Compare axes starting from the **last** one.
+      2. If one shape is shorter, treat its missing leading axes as size 1.
+      3. On each axis the sizes must be equal, or one of them must be 1. Otherwise it is an error.
+      4. The result size on each axis is the larger of the two (more precisely, the one that is
+         not 1).
+
+      ```text
+      images   (32, 3, 224, 224)        scores  (4, 3)         a  (8, 1, 6)
+      mean         (3,   1,   1)        weight     (4,)        b     (7, 1)
+               -----------------                ------            ---------
+      result   (32, 3, 224, 224)        error: 3 vs 4          result (8, 7, 6)
+      ```
+
+      Two consequences are worth memorising:
+
+      - A 1-D tensor of shape `(N,)` always lines up with the **last** axis. It acts as a row,
+        never as a column. If its values belong to the first axis, you must say so by giving
+        it shape `(N, 1)`.
+      - Alignment uses sizes and nothing else. PyTorch does not know that one axis is "batch"
+        and another is "features". If two unrelated axes have the same size, they will match.
+
+      The repetition is virtual. `expand` exposes the same mechanism: it returns a view whose
+      stride is 0 along the repeated axis, so no data is copied. The *result* of the operation
+      is a real tensor of the full broadcast shape, which is why an accidental `(N, N)` can
+      also be a memory problem.
+
+      `torch.broadcast_shapes` applies the rule to shapes alone and is handy for checking
+      yourself.
+    code: |
+      import torch
+
+      print(tuple(torch.broadcast_shapes((8, 1, 6), (7, 1))))  # -> (8, 7, 6)
+      print(tuple(torch.broadcast_shapes((32, 3, 224, 224), (3, 1, 1))))  # -> (32, 3, 224, 224)
+
+      column = torch.ones(3, 1)
+      print(tuple(column.expand(3, 4).shape), column.expand(3, 4).stride())  # -> (3, 4) (1, 0)
+
+      try:
+          torch.ones(4, 3) * torch.ones(4)
+      except RuntimeError as exc:
+          print(exc)
+      # -> The size of tensor a (3) must match the size of tensor b (4) at non-singleton dimension 1
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: silent-square
+    kind: example
+    title: "Worked example: a loss that is wrong for perfect predictions"
+    body_md: |
+      `nn.Linear(d, 1)` returns shape `(N, 1)`. Targets loaded from a file usually have shape
+      `(N,)`. Subtract them:
+
+      ```text
+      pred     (4, 1)
+      target      (4,)   -> treated as (1, 4)
+               ------
+      result   (4, 4)
+      ```
+
+      Row `i`, column `j` holds `pred[i] - target[j]`: every prediction is compared with every
+      target. Take predictions that are exactly right, `[0, 1, 2, 3]`:
+
+      ```text
+             t=0  t=1  t=2  t=3
+      p=0     0   -1   -2   -3
+      p=1     1    0   -1   -2
+      p=2     2    1    0   -1
+      p=3     3    2    1    0
+      ```
+
+      Only the diagonal is what you wanted. The squares sum to 40, and 40 / 16 = 2.5, so a
+      perfect model is reported as having an MSE of 2.5.
+
+      Training on this loss is worse than noisy. For a fixed prediction `p`, the loss averages
+      `(p - target[j])**2` over **all** `j`, and that is minimised by the mean of the targets.
+      Every prediction is therefore pushed towards the same constant. The symptom in practice
+      is a model that predicts roughly the average whatever the input, with a loss that falls
+      and then stalls near the variance of the targets.
+    code: |
+      import torch
+
+      target = torch.arange(4.0)
+      pred = target.reshape(4, 1)  # exactly right, but shaped like the output of nn.Linear(d, 1)
+
+      diff = pred - target
+      print(tuple(diff.shape))  # -> (4, 4)
+      print((diff**2).mean().item())  # -> 2.5
+
+      aligned = pred.squeeze(1) - target
+      print(tuple(aligned.shape), (aligned**2).mean().item())  # -> (4,) 0.0
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-centering
+    kind: prediction
+    title: "Predict: centring the rows of a square matrix"
+    body_md: |
+      Someone wants every **row** of `x` to have mean zero, so they subtract the row means. If
+      it worked, each row of the result would sum to 0.
+
+      Write down the shape of `x.mean(dim=1)`, align it with `x`, and decide what happens
+      before you choose.
+    code: |
+      import torch
+
+      x = torch.tensor([[1.0, 2.0, 3.0],
+                        [4.0, 5.0, 6.0],
+                        [7.0, 8.0, 9.0]])
+      centred = x - x.mean(dim=1)
+      print(centred.sum(dim=1).tolist())
+    options:
+      - {id: a, text: "It prints [0.0, 0.0, 0.0]. Each row had its own mean subtracted."}
+      - {id: b, text: "It raises a RuntimeError, because (3, 3) and (3,) are incompatible."}
+      - {id: c, text: "It prints non-zero sums. Row means were subtracted from columns."}
+      - {id: d, text: "It prints [0.0, 0.0, 0.0], but the columns were centred instead of the rows."}
+    answer: c
+    explanation_md: |
+      `x.mean(dim=1)` removes axis 1 and leaves shape `(3,)`: `[2, 5, 8]`. A 1-D tensor lines
+      up with the last axis, so column 0 loses 2, column 1 loses 5 and column 2 loses 8. Each
+      row loses 2 + 5 + 8 = 15 in total. The row sums were 6, 15 and 24, so the program prints
+      `[-9.0, 0.0, 9.0]`.
+
+      The middle row sums to zero by coincidence, which is the sort of thing that makes a quick
+      look at the output misleading. The columns are not centred either: that would need the
+      column means `[4, 5, 6]`.
+
+      With a `(4, 3)` input the same code raises, because 3 and 4 do not match. The bug is
+      silent only when the two sizes happen to agree. The fix is `x.mean(dim=1, keepdim=True)`,
+      which has shape `(3, 1)`.
+
+  - slug: defences
+    kind: concept
+    title: Making the wrong broadcast impossible
+    body_md: |
+      **Keep reduced axes when you will combine the result with the input.** `keepdim=True`
+      leaves a size-1 axis in place, so the statistic stays attached to the axis it came from.
+
+      **Name the axis when you add or remove one.** Use `t.unsqueeze(1)` or `t[:, None]` to turn
+      `(N,)` into `(N, 1)`, and `t.squeeze(1)` to go back. Avoid `squeeze()` with no argument:
+      it removes *every* size-1 axis, including the batch axis when a batch has one example.
+      That code works until the last batch of an epoch has size 1.
+
+      **Assert shapes where data enters a function.** One line such as
+      `assert pred.shape == target.shape, (pred.shape, target.shape)` turns a silent bug into
+      an error that names both shapes.
+
+      **Do not count on the loss function to notice.** In PyTorch 2.16.0,
+      `F.binary_cross_entropy_with_logits` raises on a shape mismatch, but `F.mse_loss` and
+      `F.l1_loss` only emit a `UserWarning` and then broadcast. A loss you write yourself does
+      not even warn.
+
+      **Test with sizes that are all different.** With batch 2, time 3 and features 5, a
+      misplaced axis raises. With 4, 4 and 4 it does not.
+    code: |
+      import warnings
+
+      import torch
+      import torch.nn.functional as F
+
+      x = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+      print((x - x.mean(dim=1, keepdim=True)).sum(dim=1).tolist())  # -> [0.0, 0.0, 0.0]
+
+      last_batch = torch.zeros(1, 1)
+      print(tuple(last_batch.squeeze().shape), tuple(last_batch.squeeze(1).shape))  # -> () (1,)
+
+      pred, target = torch.zeros(4, 1), torch.zeros(4)
+      with warnings.catch_warnings(record=True) as caught:
+          warnings.simplefilter("always")
+          F.mse_loss(pred, target)
+      print("mse_loss:", caught[0].category.__name__)  # -> mse_loss: UserWarning
+
+      try:
+          F.binary_cross_entropy_with_logits(pred, target)
+      except ValueError as exc:
+          print("bce_with_logits:", type(exc).__name__)  # -> bce_with_logits: ValueError
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: masks
+    kind: concept
+    title: Masks and per-row denominators
+    body_md: |
+      Batches of text are padded to a common length, so a batch of token vectors has shape
+      `(B, T, D)` with a boolean mask of shape `(B, T)` saying which positions are real.
+
+      Aligned from the right, `(B, T)` is compared with `(T, D)`. Those are the wrong axes. The
+      mask needs a trailing axis, `(B, T, 1)`, so that one flag covers all `D` features of a
+      token.
+
+      An average over real tokens has a different denominator for each row: the number of
+      `True` values in that row, not `T`. Reducing the mask over `T` gives counts of shape
+      `(B,)`, and dividing a `(B, D)` sum by that lines `B` up with `D`. It is the same mistake
+      again, and it is silent when `B == D`.
+
+      Multiplying by a mask is not the same as ignoring a value. In floating point, `0 * nan`
+      and `0 * inf` are both `nan`, so one bad value in the padding contaminates the sum.
+      `masked_fill` replaces the value and does not have that problem.
+    code: |
+      import torch
+
+      tokens = torch.tensor([[1.0, 3.0, float("nan")]])  # one sequence, last position is padding
+      mask = torch.tensor([[True, True, False]])
+
+      print((tokens * mask).sum(dim=1).item())  # -> nan
+      print(tokens.masked_fill(~mask, 0.0).sum(dim=1).item())  # -> 4.0
+      print(mask.sum(dim=1, keepdim=True).tolist())  # -> [[2]]
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Fix a silent broadcast** gives you a metric function that runs without error and returns
+      wrong numbers. Before you edit it, write the shape of every intermediate value next to
+      its line. The line where your annotation and your intention differ is the bug.
+
+      **Masked mean pooling** asks you to write the pooling step of a sentence encoder. Decide
+      the shape of the numerator and of the denominator first. The code follows from them.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Align shapes from the right. Sizes must be equal, or one must be 1, or the axis is missing.
+      - `(N,)` behaves as a row. `(N, 1)` against `(N,)` gives `(N, N)`.
+      - A broadcast is silent when unrelated axes have equal size. A following `.mean()` hides it.
+      - Use `keepdim=True`, name the axis in `squeeze` and `unsqueeze`, and assert shapes at the
+        edge of a function.
+      - Test with sizes that are all different, and with a batch of one.
+
+      Without looking back: what shape does `(5, 1, 4) + (3, 1)` have? Then check it with
+      `torch.broadcast_shapes`.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [fix-silent-broadcast, masked-mean-pool]

@@ -1,0 +1,45 @@
+slug: fix-silent-broadcast
+skill: shapes-broadcasting
+title: Fix a silent broadcast
+kind: code
+timeout_s: 20
+needs_torch: true
+hints:
+  - |
+    What shape does `residual` have, and what shape should it have? Print it for the first
+    visible test, or work it out by aligning the two shapes from the right.
+  - |
+    The arithmetic is fine. The problem is the first line: `pred` and `target` disagree about
+    whether an axis exists. Look at what that does to `argmax` as well as to the mean. An index
+    larger than N - 1 is a strong clue.
+  - |
+    Bring `pred` to one dimension before any arithmetic, touching only the axis you mean.
+    Consider what your method does to a batch of one, and to a `pred` with two columns. Then
+    refuse to continue unless both shapes are identical.
+tests:
+  - {name: test_perfect_predictions_have_zero_loss, description: "Predictions equal to the targets give a loss of 0", hidden: false}
+  - {name: test_known_example, description: "A three-example batch worked out by hand", hidden: false}
+  - {name: test_matches_a_plain_loop, description: "Random batches agree with a Python loop over examples", hidden: true}
+  - {name: test_batch_of_one, description: "A single example is handled", hidden: true}
+  - {name: test_one_dimensional_predictions, description: "Predictions of shape (N,) are accepted", hidden: true}
+  - {name: test_mismatched_lengths_raise, description: "Different numbers of predictions and targets raise ValueError", hidden: true}
+  - {name: test_two_columns_raise, description: "Predictions with two columns raise ValueError", hidden: true}
+  - {name: test_gradient_reaches_each_prediction, description: "The loss is differentiable and each prediction gets its own gradient", hidden: true}
+solution_md: |
+  `pred` has shape `(N, 1)` and `target` has shape `(N,)`, so `pred - target` has shape
+  `(N, N)`. The mean then covers N² pairs instead of N examples, and `argmax` returns an index
+  into a flattened N×N matrix.
+
+  The fix is `squeeze(1)`, which removes that axis and no other. Two alternatives look
+  equivalent and are not:
+
+  - `pred.squeeze()` also removes the batch axis when N is 1.
+  - `pred.reshape(-1)` turns a `(4, 2)` output into 8 predictions, which hides a model with the
+    wrong number of outputs.
+
+  The shape check matters as much as the fix. Without it, a target of shape `(1,)` still
+  broadcasts against `(N,)` and produces a plausible number.
+rubric:
+  - States that `pred - target` had shape (N, N) and why, using right alignment.
+  - Explains why the bug raised no error and how the mean hid it.
+  - Says why `squeeze(1)` is safer than `squeeze()` or `reshape(-1)`.
