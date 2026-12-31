@@ -1,4 +1,5 @@
 import torch
+from torch.overrides import TorchFunctionMode
 
 from submission import masked_mean
 
@@ -51,7 +52,33 @@ def test_inputs_are_not_modified() -> None:
 
 
 def test_gradient() -> None:
-    tokens = torch.ones(1, 3, 2, requires_grad=True)
-    masked_mean(tokens, torch.tensor([[True, True, False]])).sum().backward()
-    expected = torch.tensor([[[0.5, 0.5], [0.5, 0.5], [0.0, 0.0]]])
+    nan, inf = float("nan"), float("inf")
+    tokens = torch.tensor([[[1.0], [1.0], [nan]], [[inf], [nan], [1.0]]], requires_grad=True)
+    masked_mean(tokens, torch.tensor([[True, True, False], [False, False, False]])).sum().backward()
+    expected = torch.tensor([[[0.5], [0.5], [0.0]], [[0.0], [0.0], [0.0]]])
     assert tokens.grad is not None and torch.allclose(tokens.grad, expected), "wrong gradient for tokens"
+
+
+def test_exact_in_float64() -> None:
+    tokens = torch.tensor([[[1.0], [2.0], [6.0]]], dtype=torch.float64)
+    for mask, expected in (([True, False, False], 1.0), ([True, True, True], 3.0)):
+        out = masked_mean(tokens, torch.tensor([mask]))
+        assert out.dtype == torch.float64, f"the dtype of tokens should be kept, got {out.dtype}"
+        assert abs(out.item() - expected) < 1e-12, f"expected exactly {expected}, got {out.item()!r}"
+
+
+def test_no_loop_over_axes() -> None:
+    class CountCalls(TorchFunctionMode):
+        calls = 0
+
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            self.calls += 1
+            return func(*args, **(kwargs or {}))
+
+    counts = []
+    for shape in ((2, 2, 2), (40, 2, 2), (2, 40, 2), (2, 2, 40)):
+        tokens, mask = torch.ones(shape), torch.ones(shape[:2], dtype=torch.bool)
+        with CountCalls() as counter:
+            masked_mean(tokens, mask)
+        counts.append(counter.calls)
+    assert max(counts) == min(counts), f"the number of torch calls grows with the input size: {counts}"

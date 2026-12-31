@@ -11,4 +11,4 @@ Fix it so that it meets this contract:
 - Raise `ValueError` for any other combination of shapes. Never broadcast one input against
   the other.
 
-`N` is at least 1.
+`N` is at least 1. If several examples share the largest error, any of their indices is fine.

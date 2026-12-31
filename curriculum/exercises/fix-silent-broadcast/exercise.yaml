@@ -2,7 +2,7 @@ slug: fix-silent-broadcast
 skill: shapes-broadcasting
 title: Fix a silent broadcast
 kind: code
-timeout_s: 20
+timeout_s: 30
 needs_torch: true
 hints:
   - |
@@ -24,6 +24,7 @@ tests:
   - {name: test_one_dimensional_predictions, description: "Predictions of shape (N,) are accepted", hidden: true}
   - {name: test_mismatched_lengths_raise, description: "Different numbers of predictions and targets raise ValueError", hidden: true}
   - {name: test_two_columns_raise, description: "Predictions with two columns raise ValueError", hidden: true}
+  - {name: test_other_layouts_raise, description: "Targets of shape (N, 1) and predictions of shape (1, N) raise ValueError", hidden: true}
   - {name: test_gradient_reaches_each_prediction, description: "The loss is differentiable and each prediction gets its own gradient", hidden: true}
 solution_md: |
   `pred` has shape `(N, 1)` and `target` has shape `(N,)`, so `pred - target` has shape

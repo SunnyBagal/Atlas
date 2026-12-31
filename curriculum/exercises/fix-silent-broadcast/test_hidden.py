@@ -46,6 +46,12 @@ def test_two_columns_raise() -> None:
     assert _raises_value_error(torch.zeros(4, 4), torch.zeros(4)), "a square pred must raise, not broadcast"
 
 
+def test_other_layouts_raise() -> None:
+    assert _raises_value_error(torch.zeros(4), torch.zeros(4, 1)), "target of shape (N, 1) must raise"
+    assert _raises_value_error(torch.zeros(4, 1), torch.zeros(4, 1)), "target must have shape (N,), even if pred is (N, 1)"
+    assert _raises_value_error(torch.zeros(1, 4), torch.zeros(4)), "pred of shape (1, N) must raise"
+
+
 def test_gradient_reaches_each_prediction() -> None:
     pred = torch.tensor([[1.0], [2.0], [5.0]], requires_grad=True)
     target = torch.tensor([0.0, 2.0, 3.0])

@@ -2,7 +2,7 @@ slug: masked-mean-pool
 skill: shapes-broadcasting
 title: Masked mean pooling
 kind: code
-timeout_s: 20
+timeout_s: 30
 needs_torch: true
 hints:
   - |
@@ -12,9 +12,8 @@ hints:
     Two places usually go wrong. One is where the `(B, T)` mask meets the `(B, T, D)` tokens.
     The other is where a sum of shape `(B, D)` is divided by one count per row.
   - |
-    Give the mask a trailing axis. Replace padded values instead of multiplying them by zero.
-    Sum over T, count the real tokens per row with the reduced axis kept, and stop the count
-    from being zero before you divide.
+    One mask of shape `(B, T, 1)` can serve both the numerator and the denominator. Two traps
+    remain: what `0 * nan` gives, and what the denominator is for a row that is all padding.
 tests:
   - {name: test_ignores_padding, description: "Padded positions do not affect the average", hidden: false}
   - {name: test_output_shape, description: "The result has shape (B, D)", hidden: false}
@@ -23,7 +22,9 @@ tests:
   - {name: test_all_padding_gives_zeros, description: "A sequence with no real tokens gives a zero vector", hidden: true}
   - {name: test_non_finite_padding, description: "nan and inf in padded positions are ignored", hidden: true}
   - {name: test_inputs_are_not_modified, description: "The caller's tensors are left unchanged", hidden: true}
-  - {name: test_gradient, description: "Gradients reach real tokens only and stay finite", hidden: true}
+  - {name: test_gradient, description: "Gradients reach real tokens only and stay finite, also with nan in the padding", hidden: true}
+  - {name: test_exact_in_float64, description: "Exact in float64, with no epsilon added to the counts", hidden: true}
+  - {name: test_no_loop_over_axes, description: "The number of torch operations does not grow with B, T or D", hidden: true}
 solution_md: |
   Work out shapes first. The numerator is a sum over T with shape `(B, D)`. The denominator is
   one count per row, and it must have shape `(B, 1)` to divide every feature of that row.
@@ -33,8 +34,8 @@ solution_md: |
     padded `nan` or `inf`.
   - Summing the `(B, T, 1)` mask over `dim=1` gives `(B, 1)`, which is already the right shape.
   - `clamp(min=1)` changes only rows with no real tokens. Their numerator is 0, so the result
-    is 0 rather than `nan`. Adding a small epsilon to every count would slightly bias every
-    other row.
+    is 0 rather than `nan`. Adding an epsilon such as 1e-6 to every count would slightly bias
+    every other row. With 1e-8 the bias disappears, but only because `float32` rounds it away.
 
   Returning zeros for an empty sequence is a decision, not a mathematical fact. The prompt
   states it. In your own code, raising may be the better choice.
