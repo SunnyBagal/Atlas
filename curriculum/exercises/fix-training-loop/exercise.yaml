@@ -1,0 +1,42 @@
+slug: fix-training-loop
+skill: training-loop
+title: Fix a training loop
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    Walk through the five steps and the two switches from the lesson. For each, point at the line
+    that does it. Which have no line?
+  - |
+    One problem is between two consecutive batches. Another is in how the validation pass sets up
+    the model. Then follow the model's mode from epoch 1 into epoch 2.
+  - |
+    Clear old gradients immediately before each backward pass, so that the very first one is
+    clean too. Switch the model to evaluation mode for validation, and set training mode again
+    at the start of every epoch instead of once at the top.
+tests:
+  - {name: test_updates_match_plain_sgd, description: "After two batches, the parameters equal two plain SGD steps", hidden: false}
+  - {name: test_validation_uses_eval_mode, description: "The model is in evaluation mode while validating", hidden: false}
+  - {name: test_modes_over_several_epochs, description: "Every training batch of every epoch runs in training mode", hidden: true}
+  - {name: test_ignores_leftover_gradients, description: "Gradients present on the model before the call have no effect", hidden: true}
+  - {name: test_validation_changes_nothing, description: "Validation data does not change parameters or batch-norm statistics", hidden: true}
+  - {name: test_validation_records_no_graph, description: "No autograd graph is recorded while validating", hidden: true}
+  - {name: test_losses_weight_examples_equally, description: "Reported losses are means over examples with unequal batches", hidden: true}
+solution_md: |
+  Two lines were missing and one was in the wrong place.
+
+  1. `optimizer.zero_grad()` was missing, so every step used the sum of all gradients so far.
+     Putting it directly before `backward()` also discards gradients that were on the model
+     before the call. Putting it after `step()` handles every batch except the first.
+  2. `model.eval()` was missing. Validation ran with dropout active, and batch norm updated its
+     running statistics from validation data. `no_grad()` was there and does not affect either.
+  3. `model.train()` ran once, before the first epoch. Adding `eval()` without moving it would
+     fix validation and break training from the second epoch on.
+
+  The third point is worth remembering: a correct fix in one place can expose an assumption in
+  another.
+rubric:
+  - Describes what the parameter update used when gradients were not reset.
+  - Explains why no_grad() did not make up for the missing eval().
+  - Explains why model.train() has to run in every epoch.

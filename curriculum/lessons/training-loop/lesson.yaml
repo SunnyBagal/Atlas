@@ -1,0 +1,287 @@
+slug: training-loop
+skill: training-loop
+title: A training loop from scratch
+objective: Write training and evaluation loops without a framework, and recognise the bugs that let a loop run while training badly.
+est_minutes: 60
+sections:
+  - slug: loops-that-run
+    kind: intuition
+    title: A broken loop still prints a loss
+    body_md: |
+      A training loop is five steps: predict, measure, clear the old gradients, compute new ones,
+      update. Leave one out and Python usually does not complain. The loss still gets printed,
+      and often it still falls for a while.
+
+      That makes these bugs expensive. A missing gradient reset looks like a bad learning rate. A
+      forgotten `model.eval()` looks like a noisy validation set. People then tune
+      hyperparameters around a bug for days.
+
+      The defence is to know what each line is for, so that you notice when its effect is absent,
+      and to run two or three cheap checks before any long run.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: five-lines
+    kind: concept
+    title: The five steps and their order
+    body_md: |
+      ```py
+      model.train()
+      for x, y in batches:
+          logits = model(x)                    # 1. predict; autograd records
+          loss = F.cross_entropy(logits, y)    # 2. measure; a scalar
+          optimizer.zero_grad()                # 3. forget the previous batch
+          loss.backward()                      # 4. add d(loss)/d(p) into p.grad
+          optimizer.step()                     # 5. change p using p.grad
+      ```
+
+      The reset can go anywhere, as long as it happens after the previous `step()` and before the
+      next `backward()`. Placing it directly before `backward()` has one advantage: it also
+      clears gradients that were left on the model before your loop started.
+
+      What `optimizer.step()` does for plain SGD is short enough to write yourself:
+
+      ```py
+      with torch.no_grad():
+          for p in model.parameters():
+              if p.grad is not None:
+                  p -= lr * p.grad
+      ```
+
+      The check for `None` is there because a parameter that took no part in the loss has no
+      gradient. In current PyTorch, `zero_grad()` sets gradients to `None` instead of filling
+      them with zeros. For plain SGD the difference is invisible. For optimizers with momentum
+      or weight decay it is not: a zero gradient still moves the parameter, while `None` skips it.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: worked-loop
+    kind: example
+    title: "Worked example: fit a line with no optimizer"
+    body_md: |
+      The data follows `y = 2x + 1` exactly, so we know what the answer should be: weight 2, bias
+      1, loss 0. Starting from zeros makes the first step easy to check by hand.
+
+      At the start every prediction is 0. The gradient for the bias is the mean of
+      `2 * (0 - y)`. The `x` values are symmetric around 0, so the mean of `y` is 1 and the
+      gradient is -2. With a learning rate of 0.1, the bias after one step is 0.2.
+    code: |
+      import torch
+      import torch.nn.functional as F
+      from torch import nn
+
+      x = torch.linspace(-1, 1, 32).unsqueeze(1)  # (32, 1)
+      y = 2 * x + 1
+
+      model = nn.Linear(1, 1)
+      nn.init.zeros_(model.weight)
+      nn.init.zeros_(model.bias)
+
+      for step in range(200):
+          loss = F.mse_loss(model(x), y)
+          for p in model.parameters():
+              p.grad = None
+          loss.backward()
+          with torch.no_grad():
+              for p in model.parameters():
+                  p -= 0.1 * p.grad
+          if step == 0:
+              print(f"bias after one step: {model.bias.item():.3f}")  # -> bias after one step: 0.200
+
+      print(f"weight {model.weight.item():.3f}, bias {model.bias.item():.3f}")  # -> weight 2.000, bias 1.000
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-no-reset
+    kind: prediction
+    title: "Predict: the same loop without the reset"
+    body_md: |
+      One parameter, one loss: `(w - 1)**2`, minimised at `w = 1`. With the reset in place, `w`
+      rises smoothly from 0 to 1. Here the reset is missing, so `w.grad` holds the sum of all
+      gradients so far.
+
+      What does `w` do over 60 steps?
+    code: |
+      import torch
+
+      w = torch.tensor(0.0, requires_grad=True)
+      for step in range(1, 61):
+          ((w - 1) ** 2).backward()
+          with torch.no_grad():
+              w -= 0.1 * w.grad
+          if step in (1, 6, 12, 60):
+              print(f"step {step}: w = {w.item():.2f}")
+    options:
+      - {id: a, text: "It reaches 1 in fewer steps, because the updates are larger."}
+      - {id: b, text: "It reaches 1 more slowly, because old gradients are out of date."}
+      - {id: c, text: "It swings back and forth around 1 and does not settle."}
+      - {id: d, text: "It grows without bound until it is inf."}
+    answer: c
+    explanation_md: |
+      The program prints:
+
+      ```text
+      step 1: w = 0.20
+      step 6: w = 2.00
+      step 12: w = 0.18
+      step 60: w = 1.57
+      ```
+
+      The accumulated gradient behaves like a velocity. When `w` reaches 1, the current gradient
+      is 0, but the stored sum is still pushing, so `w` overshoots to about 2. The gradients then
+      have the opposite sign and slowly cancel the sum, and `w` comes back past 1 to about 0.2.
+
+      In fact this is exactly SGD with momentum 1.0. Useful momentum values, such as 0.9, let old
+      gradients fade. Here nothing fades, so the swing never dies out. With a larger learning
+      rate or a more steeply curved loss it does diverge.
+
+      In a real model you see a loss that drops quickly at first and then bounces. Lowering the
+      learning rate slows the swing without removing it.
+
+  - slug: two-switches
+    kind: concept
+    title: eval() and no_grad() are separate switches
+    body_md: |
+      | | `model.eval()` | `torch.no_grad()` |
+      |---|---|---|
+      | Changes | the behaviour of some layers | whether autograd records |
+      | Affects the output values | yes, with dropout or batch norm | no |
+      | Saves memory and time | no | yes |
+      | Lasts | until `model.train()` | until the `with` block ends |
+
+      Evaluation needs both. Each covers something the other does not:
+
+      - **Dropout** in training mode zeroes random activations and scales up the rest. In eval
+        mode it does nothing.
+      - **Batch norm** in training mode normalises with the statistics of the current batch *and
+        updates its running averages*. In eval mode it uses the running averages and leaves them
+        alone. If you validate in training mode, a prediction depends on which other examples
+        share its batch, and validation data leaks into the model's state. `no_grad()` does not
+        prevent that, because the running averages are buffers and not gradients.
+
+      `eval()` stays in force until you undo it. If you validate after each epoch and call
+      `model.train()` only once at the top of the script, every epoch after the first trains
+      without dropout. Call `model.train()` at the start of **each** training epoch.
+    code: |
+      import torch
+      from torch import nn
+
+      torch.manual_seed(0)
+      dropout, ones = nn.Dropout(0.5), torch.ones(1, 6)
+      print(sorted(set(dropout(ones).flatten().tolist())))  # -> [0.0, 2.0]
+      dropout.eval()
+      print(dropout(ones).tolist())  # -> [[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]]
+
+      norm = nn.BatchNorm1d(1)
+      with torch.no_grad():
+          norm(torch.tensor([[4.0], [6.0]]))  # still in training mode
+      print(norm.running_mean.item())  # -> 0.5
+
+      norm.eval()
+      print(norm(torch.ones(2, 1)).requires_grad)  # -> True
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: averages
+    kind: concept
+    title: Averaging over examples, not over batches
+    body_md: |
+      `F.cross_entropy` and `F.mse_loss` return the mean over the batch. To report a loss for the
+      whole dataset you have to undo that mean, add up, and divide by the number of examples:
+
+      ```text
+      batch sizes   4    4    1
+      batch losses  1.0  1.0  4.0
+
+      mean of batch losses   (1 + 1 + 4) / 3        = 2.0
+      mean over examples     (4*1 + 4*1 + 1*4) / 9  = 1.33
+      ```
+
+      The last batch is often smaller, and an average over batches gives its examples extra
+      weight. The reported metric then changes when you change the batch size, although the model
+      did not.
+
+      This is the denominator question from evaluation: the unit is an example, so count
+      examples. For accuracy, add up the number of correct predictions as an integer and divide
+      once at the end.
+    code: |
+      losses, sizes = [1.0, 1.0, 4.0], [4, 4, 1]
+
+      print(sum(losses) / len(losses))  # -> 2.0
+      print(round(sum(l * n for l, n in zip(losses, sizes)) / sum(sizes), 2))  # -> 1.33
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: cheap-checks
+    kind: concept
+    title: Three checks before a long run
+    body_md: |
+      1. **Is the first loss plausible?** An untrained classifier with C balanced classes should
+         start near `ln(C)`: 0.69 for 2 classes, 2.30 for 10. A much larger value points to badly
+         scaled outputs. A much smaller one suggests that the label leaks into the input.
+      2. **Can it overfit one small batch?** Train on the same 8 examples for a few hundred steps,
+         with dropout off. The loss should approach zero. If it does not, there is a bug or the
+         model cannot represent the task, and more data will not help.
+      3. **Is evaluation repeatable?** Evaluate twice in a row. If the numbers differ, something
+         is still in training mode.
+    code: |
+      import torch
+      import torch.nn.functional as F
+      from torch import nn
+
+      torch.manual_seed(0)
+      x, y = torch.randn(8, 4), torch.tensor([0, 1, 2, 0, 1, 2, 0, 1])
+      model = nn.Sequential(nn.Linear(4, 32), nn.ReLU(), nn.Linear(32, 3))
+      optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
+
+      print(f"ln(3) = {torch.tensor(3.0).log().item():.2f}")  # -> ln(3) = 1.10
+      for _ in range(500):
+          loss = F.cross_entropy(model(x), y)
+          optimizer.zero_grad()
+          loss.backward()
+          optimizer.step()
+      print("overfits one batch:", loss.item() < 0.01)  # -> overfits one batch: True
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Fix a training loop** runs, prints losses and is wrong in more than one way. For each of
+      the five steps, and for both switches, ask where in the code it happens.
+
+      **Train from scratch** has you write the loop, the SGD update and the evaluation yourself,
+      without `torch.optim`.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Predict, measure, reset, backward, step. The reset belongs between one step and the next
+        backward.
+      - Missing the reset is momentum 1.0: fast at first, then oscillation.
+      - `eval()` changes layers. `no_grad()` stops recording. Evaluation needs both, and each
+        training epoch needs `train()` again.
+      - Weight batch means by batch size, and divide by the number of examples.
+      - Check the first loss, overfit one batch, evaluate twice.
+
+      From memory, write the loop for one epoch, then compare it with the section "The five steps
+      and their order".
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [fix-training-loop, train-from-scratch]

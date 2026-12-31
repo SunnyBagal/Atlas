@@ -1,0 +1,40 @@
+slug: train-from-scratch
+skill: training-loop
+title: Train from scratch
+kind: code
+timeout_s: 30
+needs_torch: true
+hints:
+  - |
+    Which statement changes the parameters of the model, and does it change the tensor the model
+    holds or only a local name?
+  - |
+    Three details cause most failures here: a parameter whose gradient is None, the divisor of
+    the average when the last batch is smaller, and the mode the model is in after `evaluate`
+    returns.
+  - |
+    `train_epoch` is the worked loop from the lesson, with a list of batches and a running sum.
+    For `evaluate`, `model.training` tells you the current mode. Turn each batch mean back into a
+    sum before you add it up.
+tests:
+  - {name: test_one_step, description: "One batch moves the parameters by exactly lr times the gradient", hidden: false}
+  - {name: test_evaluate_known_values, description: "Loss and accuracy of a fixed model on four examples", hidden: false}
+  - {name: test_learns, description: "A small network separates a simple dataset", hidden: true}
+  - {name: test_unused_parameter, description: "Parameters without a gradient are left alone", hidden: true}
+  - {name: test_unequal_batches, description: "Both functions average over examples with unequal batches", hidden: true}
+  - {name: test_train_epoch_sets_mode, description: "train_epoch works on a model that arrives in evaluation mode", hidden: true}
+  - {name: test_evaluate_is_side_effect_free, description: "evaluate is repeatable, records no graph and restores the previous mode", hidden: true}
+solution_md: |
+  - The update is `p -= lr * p.grad` under `no_grad()`. Writing `p = p - lr * p.grad` creates a
+    new tensor, binds it to the loop variable and leaves the model untouched.
+  - `p.grad is None` means that the parameter took no part in this loss. Skipping it is right,
+    and it covers frozen parameters too.
+  - `loss.item() * len(y)` turns a batch mean back into a sum, so that every example counts once
+    in the final average.
+  - `evaluate` saves `model.training` and restores it. A function that measures something should
+    not change what happens after it. Calling `model.train()` unconditionally at the end would be
+    wrong for a caller whose model was already in evaluation mode.
+rubric:
+  - Explains why the update must be in place and inside no_grad().
+  - Explains what a gradient of None means and why it is skipped.
+  - Explains how the average stays correct when batches differ in size.
