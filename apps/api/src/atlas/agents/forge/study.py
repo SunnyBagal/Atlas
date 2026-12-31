@@ -114,7 +114,53 @@ async def save_roadmap(body: Roadmap, db: DB):
     return await roadmap(db)
 
 
-@router.get("/diagnostic")
+class Option(BaseModel):
+    id: str
+    text: str
+
+
+class Question(BaseModel):
+    id: UUID
+    skill_id: UUID
+    kind: Literal["choice", "text"]
+    prompt_md: str
+    options: list[Option] | None
+
+
+class Diagnostic(BaseModel):
+    completed_at: datetime | None
+    questions: list[Question]
+
+
+class Feedback(BaseModel):
+    correct: bool | None
+    explanation_md: str
+
+
+class DiagnosticResult(Feedback):
+    question_id: UUID
+    skill_id: UUID
+
+
+class Assessment(BaseModel):
+    results: list[DiagnosticResult]
+    roadmap: Roadmap
+
+
+class Progress(BaseModel):
+    completed_sections: list[UUID]
+
+
+class LessonSection(BaseModel):
+    id: UUID
+    kind: Literal["intuition", "concept", "example", "prediction", "practice", "recap"]
+    title: str
+    body_md: str
+    code: str | None
+    options: list[Option] | None
+
+
+@router.get("/diagnostic", response_model=Diagnostic)
 async def diagnostic(db: DB):
     d = await active(db)
     last = await one(db, "select max(created_at) t from learn.diagnostics")
@@ -137,7 +183,7 @@ class Answers(Input):
     answers: list[Answer] = Field(min_length=1)
 
 
-@router.post("/diagnostic")
+@router.post("/diagnostic", response_model=Assessment)
 async def submit_diagnostic(body: Answers, db: DB):
     d = await active(db)
     results = []
@@ -201,7 +247,7 @@ class Lesson(BaseModel):
     objective: str
     est_minutes: int
     progress: dict[str, list[UUID]]
-    sections: list[dict]
+    sections: list[LessonSection]
     exercise_ids: list[UUID]
 
 
@@ -259,13 +305,13 @@ async def section(db, id, sid, answer=None):
     return s
 
 
-@router.post("/lessons/{id}/progress")
+@router.post("/lessons/{id}/progress", response_model=Progress)
 async def progress(id: UUID, body: Section, db: DB):
     await section(db, id, body.section_id)
     return (await lesson(id, db))["progress"]
 
 
-@router.post("/lessons/{id}/predictions")
+@router.post("/lessons/{id}/predictions", response_model=Feedback)
 async def predict(id: UUID, body: Prediction, db: DB):
     s = await section(db, id, body.section_id, body.answer)
     return {
@@ -338,7 +384,17 @@ class Reveal(Input):
     answer: str = Field(min_length=1)
 
 
-@router.post("/reviews/{id}/reveal")
+class Reference(BaseModel):
+    reference_md: str
+
+
+class Schedule(BaseModel):
+    next_due_at: datetime
+    interval_days: int
+    skill_state: str
+
+
+@router.post("/reviews/{id}/reveal", response_model=Reference)
 async def reveal(id: UUID, body: Reveal, db: DB):
     await one(
         db,
@@ -353,7 +409,7 @@ class Grade(Input):
     rating: int = Field(ge=1, le=4)
 
 
-@router.post("/reviews/{id}/grade")
+@router.post("/reviews/{id}/grade", response_model=Schedule)
 async def grade(id: UUID, body: Grade, db: DB):
     """Again resets to one day, hard repeats, good doubles, easy triples. Cap at 90 days."""
     r = await one(db, "select * from learn.review_items where id=:i for update", i=id)
@@ -396,7 +452,28 @@ async def grade(id: UUID, body: Grade, db: DB):
     }
 
 
-@router.get("/evidence")
+class EvidenceItem(BaseModel):
+    attempt_id: UUID
+    at: datetime
+    kind: str
+    summary: str
+
+
+class EvidenceRow(BaseModel):
+    skill_id: UUID
+    state: str
+    independent_passes: int
+    assisted_passes: int
+    failed: int
+    retained_at: datetime | None
+    items: list[EvidenceItem]
+
+
+class EvidenceMatrix(BaseModel):
+    rows: list[EvidenceRow]
+
+
+@router.get("/evidence", response_model=EvidenceMatrix)
 async def evidence(db: DB):
     data = await rows(
         db,

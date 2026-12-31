@@ -59,6 +59,30 @@ class Cycle(BaseModel):
     independent_eligible_at: datetime | None
 
 
+class RevealedHint(BaseModel):
+    level: int
+    body_md: str
+
+
+class Solution(BaseModel):
+    code: str | None
+    explanation_md: str
+
+
+class TestSpec(BaseModel):
+    name: str
+    description: str
+    hidden: bool
+
+
+class TestResult(BaseModel):
+    name: str
+    status: Literal["passed", "failed", "error", "not_run"]
+    message: str | None
+    hidden: bool
+    duration_ms: int | None
+
+
 class Exercise(BaseModel):
     id: UUID
     slug: str
@@ -69,9 +93,9 @@ class Exercise(BaseModel):
     kind: Literal["written", "code"]
     prompt_md: str
     starter_code: str | None
-    tests: list[dict]
+    tests: list[TestSpec]
     hint_count: int
-    hints_revealed: list[dict]
+    hints_revealed: list[RevealedHint]
     solution_revealed: bool
     cycle: Cycle
 
@@ -111,7 +135,7 @@ class Hint(Input):
     level: int = Field(ge=1)
 
 
-@router.post("/exercises/{id}/hints")
+@router.post("/exercises/{id}/hints", response_model=RevealedHint)
 async def hints(id: UUID, body: Hint, db: DB):
     e = (await current(db, id))["content"]
     c = await cycle(db, id)
@@ -131,7 +155,7 @@ class Confirm(Input):
     confirm: Literal[True]
 
 
-@router.post("/exercises/{id}/solution")
+@router.post("/exercises/{id}/solution", response_model=Solution)
 async def solution(id: UUID, body: Confirm, db: DB):
     e = (await current(db, id))["content"]
     c = await cycle(db, id)
@@ -164,7 +188,7 @@ class Attempt(BaseModel):
     status: str
     stdout: str = ""
     stderr: str = ""
-    tests: list[dict] = []
+    tests: list[TestResult] = []
     duration_ms: int | None = None
     environment: dict | None = None
     assisted: bool
