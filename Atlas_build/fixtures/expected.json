@@ -1,0 +1,1 @@
+{"transitions":{"c1":"regressed","c2":"improved","c3":"both_pass","c4":"both_fail","c5":"unmatched"},"counts":{"regressed":1,"improved":1,"both_pass":1,"both_fail":1,"unmatched":1},"eligible":5,"passes_a":2,"passes_b":3,"matched":4,"matched_delta_pp":0}

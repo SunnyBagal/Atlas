@@ -1,0 +1,5 @@
+{"id":"c1","expected":1,"a":1,"b":0}
+{"id":"c2","expected":0,"a":1,"b":0}
+{"id":"c3","expected":1,"a":1,"b":1}
+{"id":"c4","expected":0,"a":1,"b":1}
+{"id":"c5","expected":1,"a":null,"b":1}
