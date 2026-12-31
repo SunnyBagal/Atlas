@@ -136,3 +136,12 @@ FORGE learning artifact -> share to `vector` (approval) -> `/career/inbox` -> ev
 - `PUT /chief/availability/{date}` -> `{date, minutes|null, overridden}`. `{minutes:null}` sets that day to unknown; new `DELETE /chief/availability/{date}` returns it to the weekly value.
 - `start` and `week_start` must be Mondays, else 422. `POST /chief/reviews` for an existing week returns that review unchanged.
 - Accepting a proposal whose tasks or commitments changed = 409 `plan_stale`.
+
+# v2.2 amendments: HELM (merges the backend's proposals; wins over v2.1)
+- `diff.moved[]` items also have `from` and `to`, each `{start_at|null, minutes}`. The other lists keep `{block_id, task_id|null, title}`.
+- `PATCH /chief/plans/{id}` body: `{version, blocks:[{id, start_at?, minutes?, locked?, position?}]}`. Omitted blocks and fields stay as they are. `position` orders blocks that have no start time (rough plans).
+- `Plan.scheduled_minutes` counts task and break blocks only. Commitments and buffer are not included.
+- `POST /chief/tasks/{id}/split` -> `{items: Task[]}`, the new tasks. The original becomes `dropped`. New tasks inherit project, goal, due date, `private` and dependencies; tasks that depended on the original now depend on all new ones.
+- Pause returns Project plus `affected_commitments:Commitment[]` and `affected_tasks:TaskSummary[]` (open tasks with a due date).
+- Review facts: `commitments_total` = tasks due in that week, not counting dropped ones; `commitments_met` = those completed on or before their due date, in the owner's time zone.
+- Unchanged from v2.1: `TaskSummary` with `finish_condition` and `is_demo`, `overridden` on day availability, times in commitment `conflicts`, `project_id` on Commitment.
