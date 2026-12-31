@@ -1,0 +1,165 @@
+// Drives the keyboard path and the main workflows in a real browser, against fixtures.
+// Usage: `pnpm flows`. Builds and serves the app itself.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { serveFixtures } from './serve.mjs';
+
+const server = await serveFixtures('flows');
+const { base } = server;
+const browser = await chromium.launch({ channel: 'chrome' });
+const focused = (page) => page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName);
+const dialog = (page) => page.getByRole('dialog');
+
+const flows = {
+  async 'keyboard only: palette, tabs, filter, cases, focus'(page) {
+    await page.goto(`${base}/`);
+    await page.getByRole('heading', { name: 'Next', exact: true }).waitFor();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('Lens: Compare');
+    await page.getByRole('option', { name: 'Lens: Compare' }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/lens/compare');
+    await page.getByRole('button', { name: /^2 Regressed/ }).waitFor();
+    await page.keyboard.press(']');
+    await page.waitForURL('**/lens/contracts');
+    await page.keyboard.press('[');
+    await page.waitForURL('**/lens/compare');
+    await page.keyboard.press(']');
+    await page.keyboard.press(']');
+    await page.waitForURL('**/lens/datasets**');
+    await page.keyboard.press('[');
+    await page.keyboard.press('[');
+    await page.waitForURL('**/lens/compare');
+    const group = page.getByRole('button', { name: /^2 Regressed/ });
+    await group.waitFor();
+    for (let i = 0; i < 40 && !(await group.evaluate((n) => n === document.activeElement)); i += 1) await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await page.waitForURL('**transition=regressed');
+    await page.getByText('2 cases: regressed').waitFor();
+    await page.keyboard.press('j');
+    assert.equal(await focused(page), 'res-008');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog', { name: 'res-008' }).waitFor();
+    await page.keyboard.press('j');
+    await page.getByRole('dialog', { name: 'res-029' }).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog(page).waitFor({ state: 'detached' });
+    assert.equal(await focused(page), 'res-008');
+    for (const key of ['?', 'ControlOrMeta+k']) {
+      await page.keyboard.press(key);
+      await dialog(page).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog(page).waitFor({ state: 'detached' });
+      assert.equal(await focused(page), 'res-008', `focus after ${key}`);
+    }
+  },
+  async 'code lab: run, fix, submit, explain'(page) {
+    await page.goto(`${base}/forge/lab/ex-center`);
+    const editor = page.getByRole('textbox', { name: /^Code for/ });
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.getByText('Some tests did not pass').waitFor();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('import torch\n\ndef center_columns(x):\n    return x - x.mean(dim=0)\n');
+    await page.keyboard.press('ControlOrMeta+Shift+Enter');
+    await page.getByText('All tests passed').waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Tab');
+    assert.ok(!(await editor.evaluate((n) => n.contains(document.activeElement))), 'Escape then Tab leaves the editor');
+    await page.getByRole('button', { name: 'Explain back' }).click();
+    await page.getByRole('textbox', { name: 'Your explanation' }).fill('Average over rows.');
+    await page.getByRole('button', { name: 'Check my explanation' }).click();
+    await page.getByText('Not graded', { exact: true }).waitFor();
+    await page.reload();
+    await editor.getByText('mean(dim=0)').waitFor();
+  },
+  async 'code lab: stop, and assisted cycle'(page) {
+    await page.goto(`${base}/forge/lab/ex-center`);
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await page.getByText('You stopped this attempt').waitFor();
+    await page.getByRole('button', { name: /^Show hint 1/ }).click();
+    await page.getByText('This cycle counts as assisted').waitFor();
+    await page.getByRole('button', { name: 'Start a new cycle' }).click();
+    await page.getByText('No help used so far').waitFor();
+  },
+  async 'lens: import, lock, run, compare, report'(page) {
+    await page.goto(`${base}/lens/datasets?import=tutorial`);
+    await page.getByRole('button', { name: 'Check rows' }).click();
+    await page.getByRole('button', { name: 'Import 5 cases' }).click();
+    await page.getByRole('heading', { name: 'Five-case tutorial' }).waitFor();
+    await page.getByRole('link', { name: 'Contracts' }).click();
+    await page.getByRole('button', { name: 'New' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Tutorial rule');
+    await page.getByLabel(/^What are you deciding/).fill('Is B safe?');
+    await page.getByLabel(/^Matched cases needed/).fill('4');
+    await page.getByLabel('The rule in words').fill('Block on any lost case.');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await page.getByRole('heading', { name: 'Tutorial rule' }).waitFor();
+    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await dialog(page).getByRole('button', { name: 'Lock' }).click();
+    await page.getByRole('button', { name: 'Run with it' }).click();
+    await page.getByLabel(/^Dataset/).selectOption({ label: 'Five-case tutorial, version 1' });
+    await page.getByRole('button', { name: 'Start run' }).click();
+    const row = page.getByRole('listitem').filter({ hasText: '5 of 5 cases' }).first();
+    await row.getByRole('link', { name: 'Open comparison' }).click();
+    for (const label of ['Regressed', 'Improved', 'Both passed', 'Both failed', 'Unmatched']) await page.getByRole('button', { name: `1 ${label}` }).waitFor();
+    await page.getByText('Blocked').waitFor();
+    await page.getByRole('link', { name: 'Reports' }).click();
+    await page.getByRole('button', { name: 'Write report' }).click();
+    await dialog(page).getByText('Gate: block.').waitFor();
+  },
+  async 'first day: diagnostic, then the roadmap'(page) {
+    await page.addInitScript(() => localStorage.setItem('atlas.scenario', 'fresh'));
+    await page.goto(`${base}/forge`);
+    for (let i = 0; i < 4; i += 1) {
+      const radio = page.getByRole('radio', { name: 'I do not know' });
+      await page.getByText(`Question ${i + 1} of 4`).waitFor();
+      if (await radio.count()) await radio.check(); else await page.getByRole('textbox').fill('They share a source.');
+      await page.getByText('Unsure').click();
+      await page.getByRole('button', { name: i < 3 ? 'Next question' : 'Finish' }).click();
+    }
+    await page.getByRole('button', { name: 'Open the roadmap' }).click();
+    await page.getByRole('button', { name: /Autograd mechanics/ }).first().waitFor();
+  },
+  async 'work leaves Forge only through an approval'(page) {
+    await page.goto(`${base}/forge/projects`);
+    await page.getByRole('button', { name: 'Save as work' }).first().click();
+    await page.getByLabel('Title').fill('Gradient step');
+    await page.getByRole('button', { name: 'Save work' }).click();
+    const item = page.getByRole('listitem').filter({ hasText: 'Gradient step' });
+    await item.getByText('Private to Forge').waitFor();
+    await item.getByRole('button', { name: 'Share' }).click();
+    await page.getByRole('button', { name: 'Request approval' }).click();
+    await item.getByRole('link', { name: /needs your approval/ }).click();
+    await page.getByRole('button', { name: /Gradient step/ }).click();
+    await page.getByRole('button', { name: 'Reject' }).click();
+    await page.getByText('Rejected').first().waitFor();
+  },
+  async 'assistant: stream, stop'(page) {
+    await page.goto(`${base}/forge/review`);
+    await page.getByRole('button', { name: 'Assistant' }).click();
+    const box = page.getByRole('textbox', { name: 'Message to Forge' });
+    await box.fill('One');
+    await page.keyboard.press('Enter');
+    await page.getByText('with its sources.').waitFor();
+    await page.getByRole('button', { name: 'Send' }).waitFor(); // the first run has ended, so the composer accepts another
+    await box.fill('Two');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await page.getByText('Stopped.').waitFor();
+  },
+};
+let failed = 0;
+await Promise.all(Object.entries(flows).map(async ([name, run]) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try { await run(page); assert.deepEqual(errors, []); console.log(`ok    ${name}`); } catch (e) { failed += 1; console.log(`FAIL  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}`); }
+  await context.close();
+}));
+await browser.close();
+await server.close();
+process.exitCode = failed ? 1 : 0;
