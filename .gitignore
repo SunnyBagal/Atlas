@@ -1,0 +1,17 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.data/
+.venv/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo
+playwright-report/
+test-results/
+.tools/
+experiments/blood/**/build/
