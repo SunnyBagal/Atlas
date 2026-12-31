@@ -15,3 +15,4 @@
 - 2026-12-31: T-201 VECTOR backend accepted: 184 tests, lint and types rerun by the orchestrator; sharing, chat and model input read for privacy. AGY starts part 3 of T-205 on VECTOR. T-202 in its final checks.
 - 2026-12-31: T-202 HELM backend accepted: 400 tests (split over two databases), 51 regression tests, lint and types rerun by the orchestrator; privacy boundary read. Its listed choices are accepted.
 - The old development database is kept as `atlas_before_phase3`. A fresh `atlas` at revision 004 is live on port 8000 (API and worker started by the orchestrator; PIDs in its scratchpad). UI workers may now switch to it. Test data goes to separate databases only.
+- 2026-12-31: T-204 and T-207 accepted; AGY retest of T-207 passed 20 of 20. T-206 accepted except one eligibility gap (T-206b, in progress). T-203 fixing a focus bug. Phase 3 is open.
