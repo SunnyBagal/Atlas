@@ -1,0 +1,51 @@
+@import '@fontsource-variable/hanken-grotesk/wght.css';
+@import '@fontsource/commit-mono/latin-400.css';
+@import '@fontsource/commit-mono/latin-600.css';
+
+:root {
+  --font: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  --mono: 'Commit Mono', ui-monospace, Menlo, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 6px; --r: 8px; --r-lg: 12px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --t: 150ms;
+  --rail: 68px;
+  --bar: 48px;
+}
+
+:root, [data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0d0d0e; --panel: #141619; --raised: #1c2025; --line: #292d33; --line-strong: #5f6874;
+  --text: #eef0f2; --muted: #a3adb9;
+  --helm: #62dfb1; --forge: #a99df8; --prism: #62cfea; --vector: #80aeff; --signal: #fc9a9e;
+  --foundry: #f2be75; --radar: #bedc82; --lens: #ffaa78; --loom: #96a6ff;
+  --good: #62dfb1; --bad: #fc9a9e; --warn: #f2be75;
+  --on-accent: #0d0d0e;
+  --scrim: rgb(5 6 7 / 0.66);
+  --shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f5f2; --panel: #fdfcfa; --raised: #eceae5; --line: #dbd8d1; --line-strong: #827e75;
+  --text: #17181a; --muted: #595e65;
+  --helm: #0a6e4e; --forge: #6350c4; --prism: #0b6a80; --vector: #2b5bbf; --signal: #b0323e;
+  --foundry: #835309; --radar: #4c6d10; --lens: #9c480c; --loom: #4552c4;
+  --good: #0a6e4e; --bad: #b0323e; --warn: #835309;
+  --on-accent: #ffffff;
+  --scrim: rgb(40 38 34 / 0.4);
+  --shadow: 0 16px 48px rgb(50 45 35 / 0.2);
+}
+
+:root { --accent: var(--helm); }
+[data-agent='helm'] { --accent: var(--helm); }
+[data-agent='forge'] { --accent: var(--forge); }
+[data-agent='prism'] { --accent: var(--prism); }
+[data-agent='vector'] { --accent: var(--vector); }
+[data-agent='signal'] { --accent: var(--signal); }
+[data-agent='foundry'] { --accent: var(--foundry); }
+[data-agent='radar'] { --accent: var(--radar); }
+[data-agent='lens'] { --accent: var(--lens); }
+[data-agent='loom'] { --accent: var(--loom); }
+[data-agent] { --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent); }
+:root { --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent); }
