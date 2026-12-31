@@ -1,0 +1,6 @@
+**
+!apps/web/**
+!infra/nginx.conf
+**/node_modules
+**/dist
+**/.env*

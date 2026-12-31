@@ -1,0 +1,51 @@
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: infra/api.Dockerfile
+  environment:
+    ATLAS_DATABASE_URL: postgresql+asyncpg://atlas:${POSTGRES_PASSWORD:?Set an alphanumeric database password}@db:5432/atlas
+    ATLAS_DATA: /data
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ATLAS_WEB_PORT: ${ATLAS_WEB_PORT:-5173}
+    ATLAS_API_PORT: ${ATLAS_API_PORT:-8000}
+  volumes:
+    - atlas:/data
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: atlas
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atlas"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  api:
+    <<: *backend
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["sh","-ec","alembic upgrade head && python -m atlas.seed && exec uvicorn atlas.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    ports: ["127.0.0.1:${ATLAS_API_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/health',headers={'Host':'localhost:${ATLAS_API_PORT:-8000}'}))\""]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  worker:
+    <<: *backend
+    depends_on:
+      api: {condition: service_healthy}
+    command: ["python","-m","atlas.worker"]
+  web:
+    build:
+      context: ..
+      dockerfile: infra/web.Dockerfile
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:${ATLAS_WEB_PORT:-5173}:80"]
+volumes:
+  atlas:
+  pg:
