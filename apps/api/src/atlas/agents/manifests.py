@@ -40,13 +40,19 @@ def manifest(slug):
         tools.append(
             Tool(name="read_contract", description="Read an evaluation contract.")
         )
+    from atlas.agents.plugin import plugins
+
+    plugin = plugins().get(slug)
+    if plugin:
+        tools.extend(tool for tool, _ in plugin.tools.values())
+    active = slug in ("forge", "lens") or bool(plugin and plugin.active)
     return {
         "slug": slug,
         "name": slug.upper(),
         "title": title,
         "description": description,
         "accent": accent,
-        "status": "active" if slug in ("forge", "lens") else "planned",
+        "status": "active" if active else "planned",
         "model_profile": "balanced",
         "tools": [t.model_dump() for t in tools],
         "budget": {"max_calls": 4, "max_tokens": 8192, "timeout_s": 120},

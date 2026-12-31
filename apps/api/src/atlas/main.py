@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from atlas.agents.forge import router as forge
 from atlas.agents.lens import router as lens
+from atlas.agents.plugin import plugins
 from atlas.core import auth, chat, jobs, records, settings
 from atlas.core.db import engine, one
 from atlas.core.discovery import health as model_health
@@ -52,3 +53,5 @@ def register(router):
 
 for r in (settings, jobs, records, lens, forge, chat):
     register(r.router)
+for plugin in plugins().values():
+    register(plugin.router)

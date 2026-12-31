@@ -445,6 +445,11 @@ async def home(db: DB):
                 "href": "/forge",
             }
         )
+    from atlas.agents.plugin import plugins
+
+    for plugin in plugins().values():
+        if plugin.active and plugin.next_actions:
+            actions.extend((await plugin.next_actions(db))[:3])
     return {
         "next_actions": actions,
         "approvals_pending": pending,

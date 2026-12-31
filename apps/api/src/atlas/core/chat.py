@@ -10,6 +10,7 @@ from atlas.agents.forge.study import lesson, skills
 from atlas.agents.forge.tutor import INSTRUCTIONS, coach
 from atlas.agents.lens.advice import LensReply, grounded
 from atlas.agents.lens.router import comparison, contract
+from atlas.agents.plugin import plugins
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, engine, execute, one, rows
 from atlas.core.jobs import enqueue, event
@@ -95,7 +96,8 @@ async def context(db, slug, ref):
         "forge": {"lesson": lesson, "exercise": exercise, "attempt": attempt},
         "lens": {"contract": contract, "comparison": comparison},
     }
-    handler = routes.get(slug, {}).get(ref.kind)
+    plugin = plugins().get(slug)
+    handler = (plugin.contexts if plugin else routes.get(slug, {})).get(ref.kind)
     if handler is None:
         raise HTTPException(403, "Context outside agent scope")
     return await handler(ref.id, db)
@@ -166,6 +168,9 @@ async def tool_call(db, slug, manifest, req):
         return await retrieve(db, slug, req.query)
     if req.tool == "read_skill_graph" and slug == "forge":
         return await skills(db)
+    plugin = plugins().get(slug)
+    if plugin and req.tool in plugin.tools:
+        return await plugin.tools[req.tool][1](req.id, db)
     if not req.id:
         raise ValueError("Missing ID")
     if req.tool == "read_contract" and slug == "lens":
@@ -222,6 +227,8 @@ async def perform(job):
         instructions += ' Copy the stored gate into "decision" (pass, block or inconclusive). Never recommend a different decision.'
     if slug == "forge":
         instructions += " " + INSTRUCTIONS
+    if slug in plugins():
+        instructions += " " + plugins()[slug].instructions
     system = prompt["body"] + "\n" + instructions + encode(a["tools"])
     msgs = [{"role": "system", "content": system}, *reversed(history)]
     msgs[-1]["content"] += (

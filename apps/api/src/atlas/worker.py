@@ -25,6 +25,11 @@ async def heartbeat():
 
 
 async def dispatch(job):
+    from atlas.agents.plugin import plugins
+
+    for plugin in plugins().values():
+        if job["kind"] in plugin.jobs:
+            return await plugin.jobs[job["kind"]](job)
     if job["kind"] == "attempt":
         from atlas.agents.forge.router import perform as attempt
 
