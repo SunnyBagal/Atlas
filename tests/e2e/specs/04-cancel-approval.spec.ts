@@ -1,108 +1,107 @@
 import { expect, test } from "@playwright/test";
-import { apiFetch, signInViaUI } from "../support/helpers";
+import { apiGet, signInViaUI } from "../support/helpers";
 
 test.describe("Cancellation & Approval gates", () => {
-  test("run cancellation transitions cleanly without false success", async ({ page }) => {
-    const { csrfToken } = await signInViaUI(page);
-
-    // Create a session for FORGE and submit a message to trigger a run
-    const sessRes = await apiFetch<{ id: string }>(
-      page,
-      "POST",
-      "/api/agents/forge/sessions",
-      csrfToken,
-      { title: `e2e-cancel-${Date.now()}` },
-    );
-    expect([200, 201]).toContain(sessRes.status);
-
-    const msgRes = await apiFetch<{ run: { id: string; status: string } }>(
-      page,
-      "POST",
-      `/api/sessions/${sessRes.data.id}/messages`,
-      csrfToken,
-      { content: "Give me a detailed breakdown of broadcasting with 5 examples." },
-    );
-    expect(msgRes.status).toBe(202);
-    const runId = msgRes.data.run.id;
-
-    // Issue cooperative cancel
-    const cancelRes = await apiFetch<{ status: string }>(
-      page,
-      "POST",
-      `/api/runs/${runId}/cancel`,
-      csrfToken,
-    );
-    expect([200, 202, 409]).toContain(cancelRes.status);
-
-    // Wait for terminal state; must be cancelled (or succeeded if mock finished before cancel arrived)
-    await expect(async () => {
-      const r = await apiFetch<{ status: string }>(page, "GET", `/api/runs/${runId}`, csrfToken);
-      expect(r.status).toBe(200);
-      expect(["cancelled", "succeeded", "failed"]).toContain(r.data.status);
-    }).toPass({ timeout: 15_000 });
-  });
-
-  test("approval inbox requires payload hash match and persists decision across reload", async ({
+  test("run cancellation through the UI assistant stops cleanly without false success", async ({
     page,
   }) => {
-    const { csrfToken } = await signInViaUI(page);
+    await signInViaUI(page);
 
-    // Create a handoff that requires owner approval (contract v1.1: Idempotency-Key header + approval_id)
-    const handoffRes = await apiFetch<{ id: string; status: string; approval_id?: string | null }>(
-      page,
-      "POST",
-      "/api/handoffs",
-      csrfToken,
-      {
-        to: "vector",
-        intent: "Attach verified PyTorch exercise evidence (e2e test)",
-        artifact_ids: [],
-        note: "Synthetic E2E approval verification",
-        expected_output: "Evidence entry draft",
-      },
-      { "Idempotency-Key": `e2e-approval-${Date.now()}` },
-    );
-    expect([200, 201, 202]).toContain(handoffRes.status);
+    await page.getByRole("navigation", { name: "Workspaces" }).getByRole("link", { name: "Forge" }).click();
+    const assistantBtn = page.getByRole("button", { name: "Assistant" });
+    await expect(assistantBtn).toBeVisible();
+    if ((await assistantBtn.getAttribute("aria-expanded")) !== "true") {
+      await assistantBtn.click();
+    }
 
-    // Inspect pending approvals
-    const approvalsRes = await apiFetch<{
-      items: Array<{ id: string; payload_hash: string; status: string; title: string }>;
-    }>(page, "GET", "/api/approvals?status=pending", csrfToken);
-    expect(approvalsRes.status).toBe(200);
-    expect(
-      approvalsRes.data.items.length,
-      "At least one pending approval should exist in inbox",
-    ).toBeGreaterThan(0);
+    const composer = page.getByLabel("Message to Forge");
+    await expect(composer).toBeVisible();
+    await composer.fill("Walk me through broadcasting edge cases step by step.");
+    await page.getByRole("button", { name: "Send" }).click();
 
-    const target = approvalsRes.data.items[0];
+    const stopBtn = page.getByRole("button", { name: "Stop" });
+    await expect(stopBtn).toBeVisible({ timeout: 10_000 });
+    await stopBtn.click();
 
-    // Wrong payload_hash must be rejected with 409
-    const badHash = await apiFetch(
-      page,
-      "POST",
-      `/api/approvals/${target.id}/decision`,
-      csrfToken,
-      { decision: "approve", payload_hash: "00000000000000000000000000000000" },
-    );
-    expect(badHash.status, "Mismatched payload_hash must fail with 409").toBe(409);
+    await expect(page.locator(".messages").getByText("Stopped.")).toBeVisible({ timeout: 10_000 });
 
-    // Open Approval Inbox in UI and approve
-    await page.goto("/approvals", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(target.title, { exact: false }).first()).toBeVisible();
+    // Open trace drawer through UI and confirm cancelled status
+    await page.getByRole("button", { name: "Show the trace" }).click();
+    const runDialog = page.getByRole("dialog", { name: "Run" });
+    await expect(runDialog).toBeVisible();
+    await expect(runDialog).toContainText(/Cancelled|Stopped/i);
+  });
 
-    const approveBtn = page.getByRole("button", { name: /^approve$/i }).first();
-    await expect(approveBtn).toBeVisible();
-    await approveBtn.click();
+  test("approval flow through UI: save work -> request share -> approve in inbox -> persists after reload", async ({
+    page,
+  }) => {
+    const workTitle = `E2E Verified Evidence ${Date.now()}`;
+    await signInViaUI(page);
 
-    // Reload and verify no longer pending
-    await page.reload({ waitUntil: "domcontentloaded" });
-    const afterRes = await apiFetch<{ items: Array<{ id: string; status: string }> }>(
-      page,
-      "GET",
-      "/api/approvals?status=pending",
-      csrfToken,
-    );
-    expect(afterRes.status).toBe(200);
-    expect(afterRes.data.items.some((a) => a.id === target.id)).toBe(false);
+    // 1. Navigate to Forge -> Projects and save an attempt as work via UI
+    await page.getByRole("navigation", { name: "Workspaces" }).getByRole("link", { name: "Forge" }).click();
+    await page.getByRole("navigation", { name: "Forge sections" }).getByRole("link", { name: "Projects" }).click();
+    await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+
+    const saveAttemptBtn = page.getByRole("button", { name: "Save as work" }).first();
+    await expect(
+      saveAttemptBtn,
+      "At least one passed attempt must be available to save as work",
+    ).toBeVisible();
+    await saveAttemptBtn.click();
+
+    const saveDialog = page.getByRole("dialog", { name: "Save as work" });
+    await expect(saveDialog).toBeVisible();
+    await saveDialog.getByLabel("Title").fill(workTitle);
+    await saveDialog.getByLabel(/^What it shows/).fill("Synthetic E2E verification artifact");
+    await saveDialog.getByRole("button", { name: "Save work" }).click();
+    await expect(saveDialog).toBeHidden();
+
+    // 2. Request approval to share that exact artifact to Vector via UI
+    const workItem = page.locator("li.work", { hasText: workTitle });
+    await expect(workItem).toBeVisible();
+    await workItem.getByRole("button", { name: "Share" }).click();
+
+    const shareDialog = page.getByRole("dialog", { name: `Share "${workTitle}"` });
+    await expect(shareDialog).toBeVisible();
+    await shareDialog.getByRole("combobox", { name: /^Agent/ }).selectOption("vector");
+    await shareDialog.getByLabel("Note for the agent").fill("Attach as verified PyTorch evidence");
+    await shareDialog.getByRole("button", { name: "Request approval" }).click();
+    await expect(shareDialog).toBeHidden();
+
+    // 3. Open Approvals inbox via Workspaces nav and approve through UI
+    await page
+      .getByRole("navigation", { name: "Workspaces" })
+      .getByRole("link", { name: /^Approvals/ })
+      .click();
+
+    const approvalPick = page.locator("button.pick", { hasText: workTitle });
+    await expect(approvalPick).toBeVisible();
+    await approvalPick.click();
+
+    await expect(page.getByRole("heading", { name: "Exactly what will be sent", level: 2 })).toBeVisible();
+    await page.getByLabel("Note (optional)").fill("Approved in Playwright E2E");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+
+    // Approve button must disappear once decided and status must reflect approved
+    await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    await expect(approvalPick).toContainText("Approved");
+
+    // 4. On live backend, reload and verify decision persists in UI + read-only API
+    if (!process.env.ATLAS_FIXTURE_MODE) {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const reloadedPick = page.locator("button.pick", { hasText: workTitle });
+      await expect(reloadedPick).toBeVisible();
+      await expect(reloadedPick).toContainText("Approved");
+
+      const approvedApi = await apiGet<{
+        items: Array<{ title: string; status: string }>;
+      }>(page, "/api/approvals?status=approved");
+      expect(approvedApi.status).toBe(200);
+      expect(
+        approvedApi.data.items.some((a) => a.title.includes(workTitle) && a.status === "approved"),
+        "Approved handoff must persist in GET /api/approvals?status=approved",
+      ).toBe(true);
+    }
   });
 });

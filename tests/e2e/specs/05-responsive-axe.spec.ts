@@ -9,7 +9,14 @@ const VIEWPORTS = [
   { name: "mobile-390", width: 390, height: 844 },
 ] as const;
 
-const ROUTES = ["/", "/forge", "/lens", "/approvals", "/settings"] as const;
+const ROUTES = [
+  "/",
+  "/forge/roadmap",
+  "/forge/lab",
+  "/lens/compare",
+  "/approvals",
+  "/settings",
+] as const;
 
 test.describe("Responsive layout & axe accessibility", () => {
   for (const vp of VIEWPORTS) {
@@ -20,10 +27,17 @@ test.describe("Responsive layout & axe accessibility", () => {
       const { pageErrors } = attachErrorCollectors(page);
       await signInViaUI(page);
 
-      for (const route of ROUTES) {
-        await page.goto(route, { waitUntil: "networkidle" });
+      if (vp.width <= 720) {
+        await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+      } else {
+        await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
+      }
 
-        // Check horizontal overflow (tolerant by 2px for subpixel rounding)
+      for (const route of ROUTES) {
+        await page.goto(route, { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#main")).toBeVisible();
+        await expect(page.locator("#main .skeleton")).toHaveCount(0, { timeout: 15_000 });
+
         const overflow = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth,
@@ -33,7 +47,6 @@ test.describe("Responsive layout & axe accessibility", () => {
           `Route ${route} at ${vp.width}x${vp.height} overflowed horizontally (${overflow.scrollWidth} > ${overflow.clientWidth})`,
         ).toBeLessThanOrEqual(overflow.clientWidth + 2);
 
-        // Run axe-core WCAG 2 A/AA check
         const axeResults = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
           .analyze();
@@ -51,8 +64,9 @@ test.describe("Responsive layout & axe accessibility", () => {
         ).toEqual([]);
       }
 
-      // Keyboard navigation check on desktop: Tab moves focus off body
+      // Keyboard navigation check: Tab moves focus off body once Home is rendered
       await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("heading", { name: "Next", level: 1 })).toBeVisible();
       await page.keyboard.press("Tab");
       const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? "NONE");
       expect(activeTag, "Tab should focus an interactive element").not.toBe("BODY");

@@ -1,16 +1,17 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
 export const BASE_URL = process.env.ATLAS_BASE_URL ?? "http://localhost:5183";
 
-export const GOLDEN_PAIRED_JSONL = [
-  '{"id":"c1","expected":1,"a":1,"b":0}',
-  '{"id":"c2","expected":0,"a":1,"b":0}',
-  '{"id":"c3","expected":1,"a":1,"b":1}',
-  '{"id":"c4","expected":0,"a":1,"b":1}',
-  '{"id":"c5","expected":1,"a":null,"b":1}',
-].join("\n") + "\n";
+export const GOLDEN_PAIRED_JSONL =
+  [
+    '{"id":"c1","expected":1,"a":1,"b":0}',
+    '{"id":"c2","expected":0,"a":1,"b":0}',
+    '{"id":"c3","expected":1,"a":1,"b":1}',
+    '{"id":"c4","expected":0,"a":1,"b":1}',
+    '{"id":"c5","expected":1,"a":null,"b":1}',
+  ].join("\n") + "\n";
 
 export const GOLDEN_EXPECTED = {
   eligible: 5,
@@ -40,59 +41,35 @@ export function resolveAccessToken(): string {
   );
 }
 
-export async function signInViaUI(page: Page): Promise<{ csrfToken: string }> {
-  const token = resolveAccessToken();
+/**
+ * Signs in through the real SignIn form when the app is behind the session gate.
+ * Uses only the exact accessible names rendered by apps/web/src/app/app.tsx.
+ */
+export async function signInViaUI(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  // Check if already authenticated
-  const existingSession = await page.request.get(`${BASE_URL}/api/session`);
-  if (existingSession.ok()) {
-    const body = (await existingSession.json()) as { csrf_token: string };
-    return { csrfToken: body.csrf_token };
+  // Wait for either the SignIn heading (live API unauthenticated) or the main Home heading (fixture mode / already authenticated).
+  const signInHeading = page.getByRole("heading", { name: "Sign in to Atlas", level: 1 });
+  const homeHeading = page.getByRole("heading", { name: "Next", level: 1 });
+  await expect(signInHeading.or(homeHeading)).toBeVisible({ timeout: 15_000 });
+
+  if (await signInHeading.isVisible()) {
+    const token = resolveAccessToken();
+    await page.getByLabel("Access token").fill(token);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(homeHeading).toBeVisible({ timeout: 15_000 });
   }
-
-  // Locate sign-in token input and submit button by semantic role/label/placeholder
-  const tokenInput = page
-    .getByLabel(/access token|token/i)
-    .or(page.getByPlaceholder(/token/i))
-    .or(page.locator('input[type="password"], input[name="token"]'))
-    .first();
-  await expect(tokenInput, "Sign-in token input should be visible").toBeVisible();
-  await tokenInput.fill(token);
-
-  const submitBtn = page
-    .getByRole("button", { name: /sign in|unlock|continue|connect/i })
-    .first();
-  await expect(submitBtn, "Sign-in submit button should be visible").toBeVisible();
-  await submitBtn.click();
-
-  await expect(async () => {
-    const res = await page.request.get(`${BASE_URL}/api/session`);
-    expect(res.ok()).toBe(true);
-  }).toPass({ timeout: 10_000 });
-
-  const sessionRes = await page.request.get(`${BASE_URL}/api/session`);
-  const sessionBody = (await sessionRes.json()) as { csrf_token: string };
-  return { csrfToken: sessionBody.csrf_token };
 }
 
-export async function apiFetch<T = unknown>(
+/**
+ * Read-only GET helper for asserting persisted backend state after UI actions.
+ * Never use for user mutations; all user steps must be driven through the UI.
+ */
+export async function apiGet<T = unknown>(
   page: Page,
-  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   apiPath: string,
-  csrfToken: string,
-  body?: unknown,
-  extraHeaders?: Record<string, string>,
 ): Promise<{ status: number; data: T }> {
-  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
-  if (method !== "GET") {
-    headers["X-CSRF-Token"] = csrfToken;
-  }
-  const resp = await page.request.fetch(`${BASE_URL}${apiPath}`, {
-    method,
-    headers,
-    data: body,
-  });
+  const resp = await page.request.get(`${BASE_URL}${apiPath}`);
   const text = await resp.text();
   let parsed: unknown = text;
   try {
@@ -101,6 +78,14 @@ export async function apiFetch<T = unknown>(
     // keep raw text
   }
   return { status: resp.status(), data: parsed as T };
+}
+
+/** Replaces the full document inside CodeMirror 6 without triggering auto-indent/bracket mangling. */
+export async function replaceCodeMirror(page: Page, editor: Locator, code: string): Promise<void> {
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText(code);
 }
 
 export function attachErrorCollectors(page: Page): {
