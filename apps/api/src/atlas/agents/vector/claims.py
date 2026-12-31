@@ -1,7 +1,8 @@
 """Resume claims and the check for facts nobody confirmed. Pure functions, no I/O.
 
-The check is deliberately strict: a word it cannot place is shown to the owner.
-It compares words, not meaning, so a supported word used in a false sentence
+The check is deliberately strict. A word passes when it is in the base resume, in
+confirmed evidence or on a short list of everyday words. Every other word is
+shown to the owner. It compares words, not meaning, so a supported word used in a false sentence
 still needs the owner's eyes. That is why every change needs a decision.
 """
 
@@ -12,6 +13,7 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 
 from .terms import canonical, find
+from .words import ORDINARY
 
 BULLET = re.compile(r"^\s*[-*•]\s+(.+?)\s*$")
 CONTACT = re.compile(
@@ -23,33 +25,7 @@ HIDDEN = "[contact removed]"
 NUMBER = re.compile(r"(?<![\w.])[$€£₹]?\d[\d,]*(?:\.\d+)?(?:\s?%|[kKmMbBxX]\b|\+)?")
 
 
-def _set(text: str) -> frozenset[str]:
-    return frozenset(text.split())
-
-
-NUMBER_WORDS = _set(
-    """two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty hundred hundreds
-    thousand thousands million millions billion billions dozen dozens half twice double doubled triple tripled
-    quadrupled"""
-)
-DEGREES = _set(
-    """phd doctorate doctoral master masters msc mtech mba bachelor bachelors bsc btech degree diploma
-    certified certification graduate honours honors"""
-)
-# Capitalised only because they start a sentence, or ordinary in a letter.
-ORDINARY = _set(
-    """a about above achieved across added adopted after all also am an analysed analyzed and applied applying are as
-    at automated be because benchmarked best both built but by can checked collaborated compared completed
-    conducted contributed coordinated created currently dear debugged delivered deployed described designed developed
-    documented each earlier engineered evaluated evidence experience explained focused for from had handled have
-    hello helped hi hiring how i identified implemented improved in integrated investigated is it its kind launched
-    led learned made maintained managed manager measured mentored monitored more most my of on optimised optimized
-    or our over owned performed planned prepared presented produced profiled project projects prototyped published
-    ran recent recently reduced refactored regards relevant replaced reported researched reviewed role selected
-    set shared shipped since sincerely skills so some studied summary supported taught team tested thank thanks
-    that the their these they this through to tracked trained under used using was we what when where which while
-    who why with work worked working would wrote yes you your"""
-)
+ENDINGS = {"s", "t", "ll", "ve", "re", "d", "m"}
 
 
 def split_claims(content_md: str) -> list[str]:
@@ -99,20 +75,24 @@ class Checker:
         known = "\n".join([resume, *(p.text for p in proofs)])
         self.known = known.lower()
         self.words, self.numbers = _words(known), _numbers(known)
+        self.capitals = {
+            w.lower() for w in re.findall(r"[^\W_]+", known) if w != w.lower()
+        }
         self.terms = {t.lower() for t in find(known)}
-        # Naming the job applied for is not a claim, but only in these phrases.
-        phrases = []
-        if title and employer:
-            phrases.append(f"the {title} role at {employer}")
-        if title:
-            phrases.append(f"the {title} role")
-        if employer:
-            phrases.append(f"{employer} team")
-        self.phrases = [" ".join(p.split()) for p in phrases]
+        # Naming the job applied for is no claim, but only when applying for it.
+        # Callers leave title and employer empty for a resume.
+        self.phrases = (
+            [
+                f"{verb} the {' '.join(title.split())} role at {' '.join(employer.split())}"
+                for verb in ("applying for", "interested in")
+            ]
+            if title and employer
+            else []
+        )
 
     def new_facts(self, text: str) -> list[str]:
         for phrase in self.phrases:
-            text = " ".join(text.split()).replace(phrase, "it")
+            text = " ".join(text.split()).replace(phrase, "applying")
         links = [m for m in CONTACT.findall(text) if m.lower() not in self.known]
         text = CONTACT.sub(" ", text)
         found = [m.strip() for m in NUMBER.findall(text) if m.strip()]
@@ -122,14 +102,23 @@ class Checker:
                 found.append(term)
         for match in re.finditer(r"[^\W_]+(?:['’.&-][^\W_]+)*", text):
             token = match[0]
-            parts = _words(token) - {"s", "t", "ll", "ve", "re", "d", "m"}
-            unknown = {p for p in parts if p not in self.words and not p.isdigit()}
-            if not unknown:
-                continue
-            fact = unknown & (NUMBER_WORDS | DEGREES)
-            name = any(c.isupper() for c in token) and unknown - ORDINARY
-            mixed = re.search(r"\d", token) and re.search(r"[^\W\d_]", token)
-            if fact or name or mixed:
+            words = re.findall(r"[^\W_]+", token)
+            if re.search(r"['’]", token):
+                words = [w for w in words if w.lower() not in ENDINGS]
+            new = any(
+                w.lower() not in self.words
+                and w.lower() not in ORDINARY
+                and not w.isdecimal()
+                for w in words
+            )
+            # "at Scale" is a name even though "scale" is a word. Capitals are
+            # normal only at the start of a sentence.
+            opens = re.search(r"(?:^|[.!?:]\s|\n)[\s#>*•–-]*$", text[: match.start()])
+            name = not opens and any(
+                w[0].isupper() and w != "I" and w.lower() not in self.capitals
+                for w in words
+            )
+            if new or name:
                 found.append(token)
         covered = {w for f in found if " " in f for w in _words(f)}
         return links + [
