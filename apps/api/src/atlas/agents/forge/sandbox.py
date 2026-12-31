@@ -1,4 +1,8 @@
+import asyncio
 import json
+import os
+import re
+import secrets
 import sys
 import sysconfig
 import tempfile
@@ -35,8 +39,25 @@ def policy(work):
     (allow file-read-metadata (path-ancestors {json.dumps(sys.base_prefix)}) (path-ancestors {json.dumps(str(work))}) (path-ancestors {json.dumps(str(LIB))}))
     (allow file-map-executable {reads})
     (allow file-read* (subpath {json.dumps(str(work))}) {reads} (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
-    (allow file-write* (subpath {json.dumps(str(work / "tmp"))}) (literal "/dev/null") (literal {json.dumps(str(work / "result.json"))}))
+    (allow file-write* (subpath {json.dumps(str(work / "tmp"))}) (literal "/dev/null"))
+    (deny file-map-executable (subpath {json.dumps(str(work / "tmp"))}))
     """
+
+
+FRAME = re.compile(r'  File "([^"\n]*)", line \d+.*\n(?:    .*\n)*')
+RUNTIME = sorted({str(LIB), sysconfig.get_path("stdlib")}, key=len, reverse=True)
+
+
+def clean(text, work):
+    """Keep the learner's own frames and remove local absolute paths."""
+    text = FRAME.sub(
+        lambda m: "" if m[1].endswith(("/harness.py", "/runpy.py")) else m[0], text
+    )
+    for prefix in (str(work), str(work).removeprefix("/private"), *RUNTIME):
+        text = text.replace(prefix + "/", "")
+    return re.sub(
+        r"(?<![\w.])/(?:Users|private|Library|opt|var|usr)/[^\s\"':]*/", "", text
+    )
 
 
 async def run_code(ex, code, mode):
@@ -84,19 +105,21 @@ async def run_code(ex, code, mode):
         (work / "harness.py").write_bytes(
             Path(__file__).with_name("harness.py").read_bytes()
         )
-        (work / "result.json").touch()
-        sources = [ex["test_visible"]]
-        if mode == "submit":
-            sources.append(ex["test_hidden"])
-        payload = encode(
+        visible = {
+            "source": ex["test_visible"],
+            "names": [t["name"] for t in tests if not t["hidden"]],
+            "timeout": timeout,
+            "lib": str(LIB),
+            "torch": ex["needs_torch"],
+        }
+        hidden = (
             {
-                "tests": tests,
-                "sources": sources,
-                "lib": str(LIB),
-                "torch": ex["needs_torch"],
-                "timeout": timeout,
+                "source": ex["test_hidden"],
+                "names": [t["name"] for t in tests if t["hidden"]],
             }
-        ).encode()
+            if mode == "submit"
+            else None
+        )
         env = {
             "HOME": str(work),
             "TMPDIR": str(tmp),
@@ -106,6 +129,32 @@ async def run_code(ex, code, mode):
             "CUDA_VISIBLE_DEVICES": "",
             "LC_ALL": "C",
         }
+        read_fd, write_fd = os.pipe()
+        reader = asyncio.StreamReader(limit=131072)
+        transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(reader), os.fdopen(read_fd, "rb")
+        )
+        sender = os.fdopen(write_fd, "wb")
+        result: dict = {}
+
+        async def exchange(stream):
+            sender.close()
+            stream.write((encode(visible | {"fd": write_fd}) + "\n").encode())
+            await stream.drain()
+            if await reader.readline() != b"visible-complete\n":
+                return
+            stream.write((encode(hidden) + "\n").encode())
+            await stream.drain()
+            if await reader.readline() != b"tests-complete\n":
+                return
+            nonce = secrets.token_hex(32).encode()
+            stream.write(nonce + b"\n")
+            await stream.drain()
+            received, _, data = (await reader.readline()).partition(b" ")
+            if not secrets.compare_digest(received, nonce) or await reader.read(1):
+                return
+            result.update(json.loads(data))
+
         try:
             rc, out, err = await limited(
                 [
@@ -119,8 +168,10 @@ async def run_code(ex, code, mode):
                     "-u",
                     str(work / "harness.py"),
                 ],
-                payload,
-                timeout,
+                b"",
+                pass_fds=(write_fd,),
+                exchange=exchange,
+                timeout=timeout,
                 rss_mb=1200,
                 limit=65536,
                 cwd=work,
@@ -132,9 +183,10 @@ async def run_code(ex, code, mode):
             )
             if rc and b"sandbox-exec:" in err:
                 return output | {"status": "unverified", "stderr": MANUAL}
-            if rc or not tests:
-                raise ValueError(f"exit {rc}")
-            result = json.loads((work / "result.json").read_bytes())
+            if rc or not result or not tests:
+                for test in output["tests"]:
+                    test["status"] = "error"
+                raise ValueError("No verified results")
             output["environment"] = {
                 "python": result["python"],
                 "torch": result["torch"],
@@ -147,7 +199,7 @@ async def run_code(ex, code, mode):
                     raise ValueError
                 test.update(
                     status=status,
-                    message=None if test["hidden"] else str(msg)[:500],
+                    message=None if test["hidden"] else clean(str(msg)[:500], work),
                     duration_ms=ms,
                 )
             states = {t["status"] for t in output["tests"]}
@@ -164,5 +216,9 @@ async def run_code(ex, code, mode):
             output.update(
                 status="error", stderr=output["stderr"] or f"Execution failed: {exc}"
             )
+        finally:
+            sender.close()
+            transport.close()
+        output["stderr"] = clean(output["stderr"], work)
     output["duration_ms"] = round(1000 * (time.monotonic() - start))
     return output

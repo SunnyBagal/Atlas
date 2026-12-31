@@ -15,6 +15,7 @@ async def limited(
     rss_mb=512,
     limit=1_000_000,
     check_resources=None,
+    exchange=None,
     **options,
 ):
     p = await asyncio.create_subprocess_exec(
@@ -50,7 +51,10 @@ async def limited(
     async def send():
         assert p.stdin
         with suppress(BrokenPipeError, ConnectionResetError):
-            p.stdin.write(stdin)
+            if exchange:
+                await exchange(p.stdin)
+            else:
+                p.stdin.write(stdin)
             await p.stdin.drain()
         p.stdin.close()
 

@@ -54,3 +54,104 @@ async def test_limits():
         assert result["status"] == expected, result["stderr"]
         if "socket.create_connection" in code:
             assert "PermissionError" in result["stderr"]
+
+
+@pytest.mark.skipif(not SANDBOX.exists(), reason="macOS only")
+async def test_result_channel():
+    ex = {
+        "tests": [
+            {"name": "test_visible", "hidden": False},
+            {"name": "test_later", "hidden": True},
+        ],
+        "timeout_s": 4,
+        "needs_torch": False,
+        "test_visible": "from submission import x\ndef test_visible(): assert x == 1",
+        "test_hidden": "# later-only-fixture\nfrom submission import x\ndef test_later(): assert x == 1",
+    }
+    # Neither an apparent result file nor shutdown callbacks should affect the grade.
+    forged = {
+        "results": [["passed", "", 1], ["passed", "", 1]],
+        "python": "3",
+        "torch": None,
+    }
+    for code in [
+        f"import json,os; json.dump({forged!r},open('result.json','w'));os._exit(0)",
+        "import os;os._exit(0)",
+        "import atexit;atexit.register(print,'passed');x=0",
+        "import json;json.dump=lambda *args:None;x=0",
+        "import builtins;builtins.exec=lambda *args:None;x=0",
+    ]:
+        result = await run_code(ex, code, "submit")
+        assert result["status"] in ("failed", "error")
+    probe = """import sys
+frame=sys._getframe()
+while frame:
+    print(frame.f_locals.get('spec',{}))
+    frame=frame.f_back
+x=1
+"""
+    actual = await run_code(ex, probe, "submit")
+    assert actual["status"] == "passed"
+    assert "later-only-fixture" not in actual["stdout"]
+
+
+@pytest.mark.skipif(not SANDBOX.exists(), reason="macOS only")
+async def test_scratch_no_native_mapping():
+    import sysconfig
+    from pathlib import Path
+
+    lib = next(
+        p
+        for p in Path(sysconfig.get_config_var("DESTSHARED")).glob("*.so")
+        if p.stat().st_size < 128 * 1024
+    )
+    ex = {
+        "tests": [{"name": "test_mapping", "hidden": False}],
+        "timeout_s": 4,
+        "needs_torch": False,
+        "test_visible": "from submission import denied\ndef test_mapping():assert denied",
+    }
+    probe = f"""import os,shutil,ctypes
+path=shutil.copyfile({str(lib)!r},os.path.join(os.environ['TMPDIR'],'copy.so'))
+try:
+    ctypes.CDLL(path)
+    denied=False
+except OSError as e:
+    print(str(e))
+    denied=True
+"""
+    result = await run_code(ex, probe, "run")
+    assert result["status"] == "passed", result
+    assert any(
+        word in result["stdout"].lower()
+        for word in ("denied", "not permitted", "sandbox", "not allowed")
+    ), result
+
+
+@pytest.mark.skipif(not SANDBOX.exists(), reason="macOS only")
+async def test_errors_help_the_learner():
+    ex = {
+        "tests": [
+            {"name": "test_a", "hidden": False},
+            {"name": "test_b", "hidden": False},
+            {"name": "test_c", "hidden": True},
+        ],
+        "timeout_s": 5,
+        "needs_torch": False,
+        "test_visible": "from submission import f\ndef test_a(): f()\ndef test_b(): f()",
+        "test_hidden": "from submission import f\ndef test_c(): f()",
+    }
+    r = await run_code(ex, "def other(): pass", "submit")
+    assert r["status"] == "error"
+    assert [t["message"] for t in r["tests"]] == ["Your code must define f"] * 2 + [
+        None
+    ]
+    assert r["stderr"].strip() == "Your code must define f"
+
+    r = await run_code(ex, "import json\ndef f(): json.loads('{')", "run")
+    assert 'File "submission.py", line 2' in r["stderr"], r["stderr"]
+    assert "json/__init__.py" in r["stderr"]
+    r2 = await run_code(ex, "open('/nope/' + __file__)", "run")
+    for text in (r["stderr"], r2["stderr"]):
+        assert "harness.py" not in text and "atlas-lab-" not in text
+        assert not any(p in text for p in ("/Users/", "/private/", "/Library/")), text
