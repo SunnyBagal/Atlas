@@ -1,0 +1,43 @@
+slug: outcome-report
+skill: task-spec-denominators
+title: Build an outcome report
+kind: code
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    For each case in the dataset, which single bucket does it belong to? If a case can land in
+    two buckets, or in none, the ledger will not balance.
+  - |
+    Loop over the cases, not over the records. A loop over records can never notice a case that
+    has no record, and it will happily count records for excluded cases.
+  - |
+    Index the records by id first, and reject unknown and repeated ids while you do it. Then
+    walk through the eligible cases, look each one up, and add to one counter. Count a pass only
+    in the branch where the output was valid. Compute both rates at the end, handling a zero
+    denominator for each separately.
+tests:
+  - {name: test_mixed_outcomes, description: "A small run with one case of every kind", hidden: false}
+  - {name: test_all_valid, description: "Without failures the two rates are equal", hidden: false}
+  - {name: test_ledger_balances, description: "The counts add up on a larger generated run", hidden: true}
+  - {name: test_no_eligible_cases, description: "Both rates are None when nothing is eligible", hidden: true}
+  - {name: test_nothing_valid, description: "Zero passes out of some eligible cases is 0.0, while the conditional rate is None", hidden: true}
+  - {name: test_timeout_marked_passed, description: "A timeout or error never counts as a pass", hidden: true}
+  - {name: test_excluded_records_are_ignored, description: "Records of excluded cases change nothing except the excluded count", hidden: true}
+  - {name: test_bad_records_raise, description: "Unknown ids, repeated ids and unknown statuses raise ValueError", hidden: true}
+solution_md: |
+  The key decision is to iterate over **cases**. The dataset defines the denominator, and the
+  records only say what happened. A loop over records gives a denominator that depends on which
+  jobs survived.
+
+  - A case with no record is `missing`. It is in `eligible` and therefore in the headline.
+  - `passed` is read only when the status is `ok`. A record that claims a pass for a timeout is
+    contradictory, and the specification says that a timeout is not a pass.
+  - Two records for one case raise an error. Keeping the last, or the best, would be a retry
+    policy that nobody wrote down.
+  - The two rates have separate zero checks. With 3 eligible cases and no valid output, the
+    end-to-end rate is a real 0.0 and the conditional rate is `None`.
+rubric:
+  - Names the denominator of each rate and says what question it answers.
+  - Explains why the loop runs over cases rather than over records.
+  - Distinguishes a rate of 0.0 from an unavailable rate, with an example.

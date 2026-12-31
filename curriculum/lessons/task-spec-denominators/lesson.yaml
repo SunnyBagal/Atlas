@@ -1,0 +1,244 @@
+slug: task-spec-denominators
+skill: task-spec-denominators
+title: Task specification and denominators
+objective: Write a task specification that fixes the pass criterion and the eligible cases in advance, and compute a pass rate that stays honest when runs fail.
+est_minutes: 45
+sections:
+  - slug: three-numbers
+    kind: intuition
+    title: One run, three pass rates
+    body_md: |
+      You run an assistant on 100 cases. 10 time out, 10 return output that cannot be parsed,
+      and 72 of the remaining 80 are correct. What is the pass rate?
+
+      ```text
+      72 / 80  = 90%    of the outputs we could grade
+      72 / 90  = 80%    of the calls that returned something
+      72 / 100 = 72%    of the cases we set out to handle
+      ```
+
+      None of these is an arithmetic mistake. They answer different questions. A user whose
+      request timed out did not get an answer, so if the decision is "can we put this in front
+      of users?", the number is 72%. The 90% describes answer quality once everything upstream
+      has worked. It is useful for diagnosis and misleading as a headline.
+
+      Most misleading evaluation results are not caused by exotic statistics. They come from a
+      denominator that quietly left out the inconvenient cases. The remedy is to decide what
+      counts before you look at any output, and to write it down.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: the-spec
+    kind: concept
+    title: What a task specification fixes
+    body_md: |
+      A specification is good enough when two people who have never spoken could grade the same
+      output and agree. Write these before running anything:
+
+      | Item | Question it answers | Example: extract the total from an invoice |
+      |---|---|---|
+      | Decision | What will change depending on the result? | Turn off manual entry for this supplier |
+      | Unit | What is one case? | One invoice document, not one page |
+      | Eligible cases | Which cases must the system handle? | Every invoice received in March, in EUR |
+      | Inputs and tools | What may the system see and use? | The PDF only, no supplier database |
+      | Pass criterion | What exactly counts as correct? | Amount equal to the cent, currency correct |
+      | No-answer rule | What does a timeout, crash or refusal count as? | Not a pass |
+      | Unacceptable failures | What blocks release whatever the average is? | A total ten or more times too large |
+      | Decision rule | What result leads to what action? | At least 98% and no unacceptable failure |
+
+      Two of these are skipped most often.
+
+      **The unit.** If one invoice has five pages and you count pages, a long invoice has five
+      votes. If you sample each case three times, you have three *attempts* per case, not three
+      times as many cases. "Passes if any of three attempts passes" is a different and easier
+      metric than "passes on one attempt". Choose one and name it.
+
+      **The pass criterion.** "The answer is helpful" cannot be graded consistently. "The reply
+      states the refund deadline given in the policy, and promises nothing the policy does not"
+      can. If you cannot write a borderline example and say which side it falls on, the
+      criterion is not finished.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: the-ledger
+    kind: concept
+    title: Every case lands in exactly one place
+    body_md: |
+      Treat the counts as a ledger that has to balance. Start with all cases in the dataset:
+
+      ```text
+      all cases   = eligible + excluded
+      eligible    = attempted + missing
+      attempted   = valid + failed + timeout
+      valid       = passes + wrong answers
+      ```
+
+      - **excluded**: ruled out by the specification, for example an invoice in another currency.
+      - **missing**: eligible, but there is no record of an attempt. The job may have crashed or
+        been cancelled.
+      - **failed**: attempted and ended in an error, such as an API failure or unparseable output.
+      - **timeout**: attempted and stopped at the time limit.
+      - **valid**: produced an output that can be graded. Valid does not mean correct.
+
+      Then define two rates and never let them share a name:
+
+      ```text
+      end-to-end pass rate   = passes / eligible     the headline
+      conditional pass rate  = passes / valid        quality, given a gradable output
+      ```
+
+      A timeout is not a pass, and it still counts in the headline denominator. It also stays
+      visible as a timeout, because the fix for timeouts differs from the fix for wrong answers.
+
+      If the lines do not balance, something was dropped. Check that before reading any rate.
+    code: |
+      eligible, valid, failed, timeout, missing, passes = 100, 80, 10, 10, 0, 72
+
+      attempted = valid + failed + timeout
+      assert eligible == attempted + missing, "a case was lost"
+
+      print(f"end-to-end  {passes}/{eligible} = {passes / eligible:.1%}")  # -> end-to-end  72/100 = 72.0%
+      print(f"conditional {passes}/{valid} = {passes / valid:.1%}")  # -> conditional 72/80 = 90.0%
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: exclusions
+    kind: concept
+    title: Exclusion must not depend on the output
+    body_md: |
+      Some cases do not belong in the denominator. The test is one question: **could you have
+      excluded this case before running the system?**
+
+      - "The invoice is in USD, and the specification covers EUR": yes. Exclude it, and report
+        how many you excluded.
+      - "The reference label is ambiguous": yes, if you found that by looking at the reference.
+        Quarantine it for every system you compare, not only for the one that failed on it.
+      - "The model returned malformed JSON, so we could not grade it": no. That is a failure of
+        the system.
+      - "This input was unreasonably long": only if the specification had a length limit before
+        the run. If you add the limit now, it applies from the next version of the dataset, and
+        both systems are rerun or rescored on it.
+
+      The usual route to a dishonest number passes through reasonable-sounding steps. You
+      inspect the failures, find that some references are wrong, and remove those cases. Nobody
+      inspects the *passes* with the same care, so wrong references that happened to help the
+      system stay in. The score can only go up. If you audit references, audit a sample that was
+      chosen without looking at the outcome.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: predict-timeout
+    kind: prediction
+    title: "Predict: a stricter timeout"
+    body_md: |
+      A dataset has 60 easy cases and 40 hard ones. With a generous time limit every case
+      finishes, and the system passes 54 easy and 16 hard cases.
+
+      You shorten the time limit. All easy cases still finish. 30 of the 40 hard cases now time
+      out, including 12 that would have passed. Nothing about the model changes.
+
+      Which way does each rate move?
+    code: |
+      before_passes, before_valid = 54 + 16, 60 + 40
+      after_passes, after_valid = 54 + (16 - 12), 60 + (40 - 30)
+
+      print(f"end-to-end:  {before_passes / 100:.1%} to {after_passes / 100:.1%}")
+      print(f"conditional: {before_passes / before_valid:.1%} to {after_passes / after_valid:.1%}")
+    options:
+      - {id: a, text: "Both fall, because the system passes fewer cases."}
+      - {id: b, text: "End-to-end falls and conditional rises."}
+      - {id: c, text: "End-to-end falls and conditional stays the same, because the model did not change."}
+      - {id: d, text: "Both rise, because the cases that timed out were mostly failures anyway."}
+    answer: b
+    explanation_md: |
+      The program prints:
+
+      ```text
+      end-to-end:  70.0% to 58.0%
+      conditional: 70.0% to 82.9%
+      ```
+
+      The service got worse for users, and the conditional rate improved by 13 points. The
+      timeout removed hard cases from its denominator, so the remaining cases are easier on
+      average. The two numbers no longer describe the same population.
+
+      This is why a conditional rate cannot be compared between two systems with different
+      failure patterns. The system that gives up on hard cases looks better.
+
+  - slug: zero-and-slices
+    kind: example
+    title: "Worked example: slices and empty denominators"
+    body_md: |
+      A headline can hide a weak slice, so report slices with their own numerators and
+      denominators. Two mistakes are common.
+
+      **Averaging the slice rates.** Suppose short documents pass 90 of 100 and long ones pass 2
+      of 10. Pooled, that is 92 of 110, or 83.6%. The average of the two rates is 55%. The first
+      number weights every case equally, the second weights every slice equally. Either can be
+      the right one for a decision, but they need different names.
+
+      **Turning an empty slice into 0.** If no Finnish document was eligible, the Finnish pass
+      rate is not 0%, and it is not 100%. It is unavailable. In code that is `None`. A 0 would
+      be read as "it fails on Finnish", would drag an average down, and could trip a release
+      gate. Also print the denominator next to every rate: 2 of 10 and 200 of 1000 are both 20%,
+      and they do not carry the same information.
+    code: |
+      def rate(passes: int, total: int) -> float | None:
+          return passes / total if total else None
+
+      slices = {"short": (90, 100), "long": (2, 10), "finnish": (0, 0)}
+      for name, (passes, total) in slices.items():
+          value = rate(passes, total)
+          print(name, f"{passes}/{total}", "unavailable" if value is None else f"{value:.1%}")
+      # -> short 90/100 90.0%
+      # -> long 2/10 20.0%
+      # -> finnish 0/0 unavailable
+
+      known = [r for p, t in slices.values() if (r := rate(p, t)) is not None]
+      pooled = rate(sum(p for p, _ in slices.values()), sum(t for _, t in slices.values()))
+      print(f"pooled {pooled:.1%}, mean of slices {sum(known) / len(known):.1%}")
+      # -> pooled 83.6%, mean of slices 55.0%
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: practice
+    kind: practice
+    title: Practice
+    body_md: |
+      **Build an outcome report** asks you to turn case and attempt records into the ledger
+      above. The arithmetic is trivial. The work is in deciding where each awkward record
+      belongs, so read the rules before you write code.
+
+      **Write a task specification** has no code. You get a vague request and produce a
+      specification that a stranger could grade from. It is the more important of the two.
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+
+  - slug: recap
+    kind: recap
+    title: Recap
+    body_md: |
+      - Start from the decision. It determines the unit, the eligible cases and the headline rate.
+      - End-to-end pass rate is passes / eligible. Conditional pass rate is passes / valid. Never
+        report the second as if it were the first.
+      - Errors, timeouts and missing records are not passes, and they stay in the denominator.
+      - Exclude only for reasons you could have applied before the run, and report the count.
+      - An empty denominator means "unavailable", not 0.
+
+      Pick a pass rate you saw recently. Can you name its denominator, and say what happened to
+      the runs that crashed?
+    code: null
+    options: null
+    answer: null
+    explanation_md: null
+exercises: [outcome-report, write-task-spec]

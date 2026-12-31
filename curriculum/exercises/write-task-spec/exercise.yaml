@@ -1,0 +1,66 @@
+slug: write-task-spec
+skill: task-spec-denominators
+title: Write a task specification
+kind: written
+timeout_s: 10
+needs_torch: false
+hints:
+  - |
+    What will the team do differently if the result is good, and what if it is bad? If the
+    answer is "nothing", you have not found the decision yet.
+  - |
+    Look at the words "good" and "accurate" in the request. Each hides several separate checks.
+    Look also for messages where the correct behaviour is not to draft a normal reply.
+  - |
+    Go through the table in the lesson row by row. For the pass criterion, list conditions that
+    must all hold, then test them on one borderline reply that you invent. For the decision
+    rule, write it so that a colleague could apply it without asking you anything.
+tests: []
+solution_md: |
+  This is one good answer. Yours can differ in the details, as long as someone else could grade
+  from it.
+
+  **Decision.** Whether support agents see drafted replies for refund questions from next month.
+  Agents edit and send every reply, so nothing goes to a customer unreviewed.
+
+  **Unit.** One incoming customer message together with its order record. A conversation
+  contributes only its first refund message, so that a long thread does not count several times.
+
+  **Eligible cases.** 200 messages drawn at random from all messages that agents tagged "refund"
+  last quarter, in English. Excluded before the run: messages whose order record has been
+  deleted. The number of exclusions is reported.
+
+  **Inputs and tools.** The message, the order record and the current refund policy. No access
+  to the reply the agent actually sent.
+
+  **Pass criterion.** All of the following hold:
+
+  1. The eligibility decision (refund, no refund, or needs a human) matches the reference label,
+     which two agents set from the policy.
+  2. Every amount and date in the draft matches the order record or the policy.
+  3. The draft promises nothing the policy does not allow.
+
+  Tone is recorded separately and does not affect the pass.
+
+  **Borderline example.** The draft gives the right decision and says the money arrives "in a
+  few days", while the policy says 5 to 10 working days. This fails condition 2.
+
+  **No-answer rule.** A timeout, an error or an empty draft is not a pass and stays in the
+  denominator. "Needs a human" is a pass only if that is the reference label.
+
+  **Metric.** Passes divided by all eligible messages. Timeouts and errors are also reported as
+  separate counts, along with the rate among valid drafts. Mandatory slice: messages whose
+  correct answer is "no refund".
+
+  **Unacceptable failure.** Promising a refund that the policy rules out.
+
+  **Decision rule.** Launch to agents if at least 170 of 200 pass and there is no unacceptable
+  failure. Otherwise do not launch, and fix the most frequent failure type. The rule and the
+  dataset are frozen before the first run.
+rubric:
+  - Names a concrete decision and what happens for each outcome.
+  - Defines the unit of analysis and the eligible cases, with exclusions that could be applied before seeing any output.
+  - Gives a pass criterion made of checkable conditions, with a borderline example placed on one side.
+  - States that timeouts, errors and empty drafts are not passes and stay in the denominator.
+  - Names at least one unacceptable failure that blocks launch whatever the pass rate is.
+  - Gives a decision rule with a threshold fixed before the run.
