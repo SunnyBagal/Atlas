@@ -76,3 +76,12 @@ Gate order: any critical-case regression or `regressed > max_regressions` => blo
 - **State rules** (submit mode, all tests passed): assisted cycle -> `assisted`; `no_ai:true` and unassisted -> `independent`; `independent` plus a review graded >= 3 at least 7 days later -> `retained`; a review graded 1 from `retained` -> `independent`. States never rise from diagnostics or self-reported confidence.
 - **No sandbox:** attempts end `unverified` with instructions to run the tests manually; `POST /learn/attempts/{id}/manual-result {output}` stores the pasted output and stays `unverified`. Code is never run unsandboxed.
 - Sandbox denies reads of `$HOME` and the repo except the ephemeral work dir and the exact Python/PyTorch runtime paths. Hidden tests are never written where learner code can read them before it is imported, and hidden failure messages are reduced to name and status.
+
+# v1.2 amendments (from T-102 live comparison)
+- `CaseRow.transition` may also be `awaiting_reference` (excluded case, never scored). It is not a key of `counts`.
+- Share approvals name the artifact: `Share "<title>" with VECTOR`; for several, the first title plus `and N more`.
+- `/learn/evidence` item `summary` starts with the exercise title: `Fix a silent broadcast · unaided · failed`.
+- `/activity` `summary` is a readable sentence with the subject's title: `LENS replay "Golden" succeeded`.
+- `/notifications` groups due reviews into one item: `N reviews due`, linking to `/forge/review`. Hrefs use existing UI routes.
+- Attempt `stderr` shows learner-relevant frames only: work-dir paths become `submission.py`, runtime paths are shortened to the package (`torch/optim/sgd.py`), harness frames are removed. No absolute local path is returned.
+- Every response has a Pydantic model, so `openapi.json` has no untyped bodies.

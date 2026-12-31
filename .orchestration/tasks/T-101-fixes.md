@@ -19,3 +19,7 @@ Verified good: file, home, SSH, network, fork, spawn, /tmp, memory and infinite-
 **G4 (P2)** Manifest accents differ from the brief. Correct: helm 62DFB1, forge A99DF8, prism 62CFEA, vector 80AEFF, signal FC9A9E, foundry F2BE75, radar BEDC82, lens FFAA78, loom 96A6FF.
 **G5 (P3)** A native library written to `tmp/` can be loaded with `ctypes` (it stays inside the sandbox). Add a final `(deny file-map-executable (subpath <tmp>))` and test with a library under 128 KB.
 **G6 (P2)** FORGE replies should offer a hint and an attempt request, not only a statement. Score replies with `tests/evals/forge_cases.json` and `lens_cases.json` through a script that prints pass/fail per case and model; results go to `benchmarks/results/`. F2 and F4 remain open until you report them.
+
+# Round 3 (contract v1.2, from atlas-ui)
+**H1 (P2)** Implement the v1.2 section of API_CONTRACTS.md: share approval title, evidence summary, activity summary, grouped review notification, cleaned stderr (it currently returns absolute local paths), and typed models for health, home, activity, notifications, search, usage, diagnostic, evidence, hints, solution, predictions, reveal, grade and eval/reviews. Re-export openapi.json.
+**G3 verified** by the orchestrator: 11 forging and inspection attempts fail, the real solution passes.
