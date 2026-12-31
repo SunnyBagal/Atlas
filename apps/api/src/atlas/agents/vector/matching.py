@@ -106,13 +106,14 @@ def is_stale(
 # Hard constraints
 
 
-def eligibility(job: Job, profile: Profile) -> Hard:
+def eligibility(job: Job, profile: Profile, skills: Sequence[Skill] = ()) -> Hard:
     status, reason = decide(
         profile.eligibility,
         job.location,
         job.eligibility_note,
         [job.description, "\n".join(r.text for r in job.requirements)],
         profile.locations,
+        [s.name for s in skills],
     )
     return {"name": "eligibility", "status": status, "reason": reason}
 
@@ -381,7 +382,7 @@ def match(
     assessed = assess(job.requirements, skills)
     open_check = availability(job, now)
     hard = [
-        eligibility(job, profile),
+        eligibility(job, profile, skills),
         open_check,
         deadline(job, open_check["status"] == "ok", today),
     ]

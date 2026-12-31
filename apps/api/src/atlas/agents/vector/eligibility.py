@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Any, Literal
 
 from .places import AREAS, COUNTRIES, STATE_CODES, TOWNS
+from .terms import locate
 
 Status = Literal["ok", "fail", "unknown"]
 Region = Mapping[str, Any]  # {region, status, ...} from the owner's profile
@@ -22,6 +23,7 @@ SPELLINGS = (
     ("eu", "european union"),
     ("uae", "united arab emirates"),
 )
+LEVELS = {"intern", "junior", "mid", "senior", "staff", "lead", "principal"}
 MODES = {
     "remote",
     "hybrid",
@@ -56,6 +58,144 @@ ABOUT = re.compile(
     |(?:hired|employed|engaged|contracted|paid)\ (?:through|via|by|under)
     |open\ (?:only|to|in|for)|closed\ (?:to|in|for)|barred|prohibited|embargo\w*|sanction\w*|domicil\w*)\b""",
     re.IGNORECASE | re.VERBOSE,
+)
+# Legal status or permission limits wherever it stands.
+LEGAL = re.compile(
+    r"""\b(?:green[ -]?cards?|blue[ -]?cards?|gold(?:en)?\ (?:card|visa)|card[ -]?holders?|permanent\ (?:status|leave)
+    |immigra\w*|naturali[sz]\w*|asylum|refugees?|settled\ status|leave\ to\ remain|stamp\ ?4|skilled\ worker|tier\ ?[25]
+    |(?:work|employment|labou?r|residence|stay|entry|s|e)[ -](?:pass(?:es)?|papers|cards?|status|documents?)
+    |(?:valid|right|correct|proper|legal|identity|immigration|travel)\ (?:papers|paperwork|documents?|documentation|id)
+    |paperwork|h-?1-?b1?|h-?4|l-?1[ab]?|o-?1[ab]?|e-?3|f-?1|j-?1|tn\ status
+    |permi(?:t|ts|tted|ssion|ssions)|entitle\w*|allowed\ to\ (?:work|live|stay|be)|lawful\w*|legally|legal\ (?:right|status|basis)
+    |work\ (?:rights?|eligibility)|status\ in|social\ security|ssn|national\ insurance|tax\ (?:id|resid\w*|number)|aadhaar
+    |citizen\w*|nationalit\w*|nationals?|national\ origin|passports?|dual\ national\w*|born\ in|native\ of|birth\ certificate
+    |clearances?|cleared|clearable|top\ secret|ts/sci|polygraph|public\ trust|vett(?:ed|ing)
+    |(?:background|criminal|police|security|government|reference|pre-employment)\ (?:\w+\ )?(?:checks?|screen\w*|records?|investigation\w*|certificate)
+    |export[ -](?:control\w*|licen[cs]\w*|regulat\w*|restrict\w*|complian\w*)|deemed\ export|(?:us|u\.s\.|foreign)\ persons?)\b""",
+    re.IGNORECASE | re.VERBOSE,
+)
+# Short forms, only in capitals: "opt" and "ear" are also words.
+LEGAL_CODES = re.compile(
+    r"\b(?:EAD|OPT|CPT|GC|USC|W-?2|C2C|ILR|PR|DBS|EAR|ITAR|SC|DV|OCI|PIO|ID)\b"
+)
+# Somebody has to do, have or be something.
+OBLIGATION = re.compile(
+    r"""\b(?:must|shall|should|need(?:s|ed)?\ to|(?:you|applicants?|candidates?|who)(?:'ll|\ will)?\ need|need\ you
+    |ha(?:ve|s)\ to|required?|requires|requiring|obliged|obligat\w*|mandatory|essential|compulsory|necessary|prerequisites?
+    |expect(?:ed|s)?\ to|only\ if|provided\ (?:that\ )?you|as\ long\ as\ you|on\ condition|conditional\w*|subject\ to
+    |insist\w*|nothing\ less)\b""",
+    re.IGNORECASE | re.VERBOSE,
+)
+# A plain section title is not a sentence about the applicant.
+TITLE = re.compile(
+    r"(?:(?:minimum|basic|key) )?(?:requirements|required|qualifications|must[- ]haves?|what you(?:'ll)? need|you have)"
+    r"(?: skills| qualifications| experience)?: ?",
+    re.IGNORECASE,
+)
+# Grammar of a sentence that asks for a skill. Words that could ask for anything
+# else ("hold", "own", "here", "papers", "local") do not belong here.
+ASKING = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "also",
+        "be",
+        "both",
+        "can",
+        "candidate",
+        "candidates",
+        "applicant",
+        "applicants",
+        "comfortable",
+        "commercial",
+        "deep",
+        "developer",
+        "developers",
+        "engineer",
+        "engineers",
+        "essential",
+        "excellent",
+        "experience",
+        "experienced",
+        "expertise",
+        "familiar",
+        "familiarity",
+        "for",
+        "good",
+        "hands",
+        "has",
+        "have",
+        "having",
+        "if",
+        "ideally",
+        "in",
+        "industry",
+        "is",
+        "it",
+        "know",
+        "knowledge",
+        "knowing",
+        "least",
+        "level",
+        "mandatory",
+        "minimum",
+        "more",
+        "must",
+        "need",
+        "needs",
+        "of",
+        "on",
+        "only",
+        "or",
+        "over",
+        "plus",
+        "practical",
+        "production",
+        "professional",
+        "proficiency",
+        "proficient",
+        "programming",
+        "proven",
+        "required",
+        "requires",
+        "role",
+        "should",
+        "skill",
+        "skilled",
+        "skills",
+        "solid",
+        "some",
+        "strong",
+        "than",
+        "the",
+        "this",
+        "to",
+        "understand",
+        "understanding",
+        "use",
+        "using",
+        "very",
+        "we",
+        "well",
+        "who",
+        "will",
+        "with",
+        "work",
+        "working",
+        "write",
+        "writing",
+        "you",
+        "your",
+        "year",
+        "years",
+        "yrs",
+        "month",
+        "months",
+    ]
 )
 # These are about hiring only together with a limit or a place.
 HIRING = re.compile(
@@ -170,8 +310,38 @@ def read_rule(text: str, regions: Sequence[Region]) -> tuple[list[Region], bool]
     return None
 
 
-def may_restrict(sentence: str, regions: Sequence[Region] = ()) -> bool:
+def asks_for_skills_only(sentence: str, skills: Iterable[str] = ()) -> bool:
+    """True when an obligation names known skills, amounts of experience, levels
+    or ways of working, and not one word that could be anything else."""
+    rest, known = [], 0
+    end = 0
+    for _, start, stop in locate(sentence, skills):
+        if start >= end:
+            rest.append(sentence[end:start])
+            end = stop
+            known += 1
+    rest.append(sentence[end:])
+    text = " ".join(rest).lower()
+    text, modes = re.subn(rf"\b(?:{_names(MODES)}|remotely)\b", " ", text)
+    text, amounts = re.subn(
+        r"\b\d+(?:\s*-\s*\d+)?\+?\s*(?:years?|yrs?|months?)\b", " ", text
+    )
+    words = re.findall(r"[^\W_]+", text)
+    levels = sum(w in LEVELS for w in words)
+    return bool(known + modes + amounts + levels) and all(
+        w in ASKING or w in LEVELS for w in words
+    )
+
+
+def may_restrict(
+    sentence: str, regions: Sequence[Region] = (), skills: Iterable[str] = ()
+) -> bool:
     """Broad on purpose. A false alarm asks the owner to read one sentence."""
+    if LEGAL.search(sentence) or LEGAL_CODES.search(sentence):
+        return True
+    body = TITLE.sub("", sentence, count=1) if TITLE.match(sentence) else sentence
+    if OBLIGATION.search(body):
+        return not asks_for_skills_only(body, skills)
     if ABOUT.search(sentence):
         return True
     known = _known(regions)
@@ -184,7 +354,10 @@ def may_restrict(sentence: str, regions: Sequence[Region] = ()) -> bool:
 
 
 def doubts(
-    text: str, regions: Sequence[Region] = (), own: Iterable[str] = ()
+    text: str,
+    regions: Sequence[Region] = (),
+    own: Iterable[str] = (),
+    skills: Sequence[str] = (),
 ) -> tuple[list[str], list[Region]]:
     """(sentences the owner must read, regions named by clear rules)."""
     unclear: list[str] = []
@@ -192,7 +365,7 @@ def doubts(
     own = list(own)
     for sentence in sentences(text):
         # Every clear rule also names a region, so it passes this test.
-        if not may_restrict(sentence, regions):
+        if not may_restrict(sentence, regions, skills):
             continue
         label = LABEL.match(sentence)
         body = sentence[label.end() :] if label else sentence
@@ -210,6 +383,7 @@ def decide(
     note: str | None,
     other_text: Sequence[str] = (),
     own: Sequence[str] = (),
+    skills: Sequence[str] = (),
 ) -> tuple[Status, str]:
     """`own` are the owner's locations, which count as known places."""
 
@@ -235,7 +409,7 @@ def decide(
         # A stated rule is more specific than the office.
         found = found or place
     for text in other_text:
-        unclear, stated = doubts(text, regions, own)
+        unclear, stated = doubts(text, regions, own, skills)
         if unclear:
             return ask(unclear[0])
         found += [r for r in stated if r not in found]

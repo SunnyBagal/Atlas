@@ -612,6 +612,75 @@ def test_a_limit_anywhere_in_the_listing_is_quoted(limit, where):
     assert limit.replace("\u200b", "")[:40] in check["reason"]
 
 
+INDIA = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Legal status, with and without an obligation.
+        "You must hold a green card.",
+        "Green card holders are welcome.",
+        "A residence permit is needed.",
+        "We ask for a valid work pass.",
+        "H-1B transfers are fine.",
+        "H1B only.",
+        "EAD accepted.",
+        "An EU Blue Card helps.",
+        "Permanent residents get priority.",
+        "Citizenship will be verified.",
+        "Please state your nationality.",
+        "Bring your passport to the interview.",
+        "Active security clearance.",
+        "Government clearance is a plus.",
+        "The work falls under export control rules.",
+        "We run a US background check.",
+        "Your immigration papers will be reviewed.",
+        # Obligations that ask for something else than a skill.
+        "You must already be here.",
+        "You must have the right papers.",
+        "You need to own a car.",
+        "Applicants are required to visit the office weekly.",
+        "Apply only if you live nearby.",
+        "You must know Python and hold local accreditation.",
+        "Must be able to start without assistance from us.",
+        "Candidates should be close to our customers.",
+        "You have to be from the area.",
+    ],
+)
+def test_legal_status_and_other_obligations_are_quoted(sentence):
+    job = edit(GOOD, eligibility_note=None, location="Remote, India")
+    for body in (sentence, f"We build tools.\n\nMust have:\n- {sentence}\n"):
+        r = run(edit(job, description=body), INDIA)
+        check = next(h for h in r["hard"] if h["name"] == "eligibility")
+        assert check["status"] == "unknown" and sentence in check["reason"]
+        assert r["recommendation"] == "investigate"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "You must know Python.",
+        "You must have 5+ years of experience with PyTorch.",
+        "Candidates must be proficient in Python and Kubernetes.",
+        "You need to have strong SQL skills.",
+        "Applicants are required to know Docker or Kubernetes.",
+        "Apply if you know Python.",
+        "Must be a senior engineer.",
+        "You must be comfortable working remotely.",
+        "At least 3 years of experience required.",
+        "You must know Tensor Weaving.",
+        "Must have:\n- PyTorch\n- Good communication",
+    ],
+)
+def test_skill_obligations_stay_harmless(sentence):
+    job = edit(
+        GOOD, eligibility_note=None, location="Remote, India", description=sentence
+    )
+    skills = [*SKILLS, Skill("s9", "Tensor Weaving")]
+    assert hard(run(job, INDIA, skills))["eligibility"] == "ok"
+
+
 def test_a_limit_beats_a_clear_note_and_covers_a_list():
     owner = edit(OWNER, eligibility=[{"region": "India", "status": "yes"}])
     for body in (

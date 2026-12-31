@@ -165,6 +165,7 @@ def _finish(
     job: dict[str, Any],
     label: str,
     regions: Sequence[Region],
+    skills: Sequence[str],
 ) -> tuple[dict[str, Any], list[str]]:
     """Normalise the simple fields and say what could not be read."""
     warnings = []
@@ -213,6 +214,7 @@ def _finish(
             ]
         ),
         regions,
+        skills=skills,
     )
     if limits:
         warnings.append(
@@ -280,7 +282,7 @@ def parse_text(
             raw["eligibility_note"] = rule[0].strip(" -*•\t")
     job["description"] = text.strip()
     job["requirements"] = job["requirements"][:100]
-    return _finish(raw, job, label, regions)
+    return _finish(raw, job, label, regions, list(skills))
 
 
 def parse_csv(
@@ -325,7 +327,7 @@ def parse_csv(
                 warnings.append(
                     f"{label}: the row does not have the same columns as the header."
                 )
-            job, more = _finish(raw, job, label, regions)
+            job, more = _finish(raw, job, label, regions, list(skills))
             jobs.append(job)
             warnings += more
     except csv.Error as error:
