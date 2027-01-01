@@ -12,7 +12,7 @@
 | T-201..T-209 | Phase 3: VECTOR, HELM, chain, reviews and fixes | P0 | vector, helm, ui, curriculum, qa | T-105 | see tasks/ | T-208 passes | COMPLETED | out/T-201 to T-209; AGY: 10/10 e2e twice, 0 P0-P2 | - |
 | T-301 | SIGNAL backend | P0 | atlas-helm t1b9 | phase 3 | agents/signal, 005 | tasks/T-301.md | IN_PROGRESS | - | - |
 | T-302 | FOUNDRY backend | P0 | Codex t1b4 | phase 3 | agents/foundry, 006 | tasks/T-301.md | VERIFIED | - | - |
-| T-305 | FOUNDRY summaries, chat and model suggestions | P1 | Codex t1b4 | T-302 | agents/foundry | tasks/T-305.md | VERIFIED | - | - |
+| T-305 | FOUNDRY summaries, chat and model suggestions | P1 | Codex t1b4 | T-302 | agents/foundry | tasks/T-305.md | IN_PROGRESS | - | - |
 | T-303 | SIGNAL screens | P0 | atlas-ui t1b6 | phase 3 | apps/web | tasks/T-303.md | VERIFIED | - | - |
 | T-304 | FOUNDRY screens | P0 | atlas-curriculum t1b7 | phase 3 | features/build | tasks/T-303.md | VERIFIED | - | - |
 | T-4xx | Phases 5-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
