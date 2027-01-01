@@ -21,3 +21,4 @@
 - 2027-01-01: T-301 rules reviewed by the orchestrator: 191 rule tests pass, approval and export code read, no findings. T-302 accepted for safety; T-305 open.
 - Follow-up after phase 4 (P3): VECTOR, SIGNAL and FOUNDRY each have nearly the same `assist.py` (provider check, budgets, one repair). Move it to `core/assist.py` with the agent as a parameter, once T-301 and T-305 are finished. Candidate: atlas-vector.
 - P3, after phase 4: the FOUNDRY text filter still removes slash commands and web routes such as "/help" from prose (safe, slightly less useful).
+- 2027-01-01: Codex (t1b4) reached its usage limit, back at 17:06. T-309 moved to t1b8. Tell Codex so before giving it new work. tests/acceptance_phase4 is committed once T-309 and T-310 make it pass.
