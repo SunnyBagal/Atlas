@@ -4,8 +4,10 @@ import type * as T from '@/api/types';
 import * as core from './core';
 import * as ev from './eval';
 import * as learn from './learn';
+import * as build from './build';
 import * as career from './career';
 import * as chief from './chief';
+import * as content from './content';
 import { ago, ahead, type Ctx, DAY, Fail, fakeHash, find, type On, page, scenario, uid } from './util';
 
 type Handler = (ctx: Ctx) => unknown;
@@ -97,7 +99,7 @@ on('GET', '/search', ({ search }) => {
     ...learn.exercises.map((e) => ({ kind: 'exercise', id: e.id, title: e.title, snippet: '', agent: 'forge' as const, href: `/forge/lab/${e.id}` })),
     ...ev.contracts.map((c) => ({ kind: 'contract', id: c.id, title: `${c.name}, revision ${c.revision}`, snippet: c.decision, agent: 'lens' as const, href: `/lens/contracts/${c.id}` })),
     ...core.artifacts.map((a) => ({ kind: 'artifact', id: a.id, title: a.title, snippet: a.kind, agent: a.agent, href: `/artifacts?artifact=${a.id}` })),
-    ...career.hits(), ...chief.hits(),
+    ...career.hits(), ...chief.hits(), ...content.hits(), ...build.hits(),
   ];
   return { items: hits.filter((h) => `${h.title} ${h.snippet}`.toLowerCase().includes(text)) };
 });
@@ -300,6 +302,8 @@ on('POST', '/eval/comparisons/:id/report', ({ params, body }) => {
 
 career.register(on);
 chief.register(on);
+content.register(on);
+build.register(on);
 
 const at = () => new Date().toISOString();
 const reply = 'This is a synthetic reply from the mock model, so it carries no advice. In the live app this space shows an answer based on the page you have open, with its sources.';
