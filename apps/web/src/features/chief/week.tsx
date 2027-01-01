@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -68,6 +68,7 @@ function UsualWeek({ done }: { done: () => void }) {
   return <Loaded query={useQuery(helmQ.availability())} lines={6}>{(a) => <UsualForm availability={a} done={done} />}</Loaded>;
 }
 function UsualForm({ availability, done }: { availability: Availability; done: () => void }) {
+  const client = useQueryClient();
   const [base] = useState(availability);
   const [week, setWeek] = useState<WeekDraft>(base.weekly_minutes);
   const [start, setStart] = useState(base.day_start ?? '');
@@ -79,7 +80,7 @@ function UsualForm({ availability, done }: { availability: Availability; done: (
     <form className="stack loose" onSubmit={(e) => { e.preventDefault(); if (!why) save.mutate(undefined); }}>
       <WeekFields value={week} onChange={setWeek} />
       <div className="hm-pair"><Field label="Day starts at"><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field><Field label="Buffer, percent" hint="Kept free for what you did not foresee"><input className="input" type="number" min={0} max={50} value={buffer} onChange={(e) => setBuffer(e.target.value)} /></Field></div>
-      <FormError error={save.error} reload={done} /><div><Button type="submit" variant="primary" why={why}>Save usual week</Button></div>
+      <FormError error={save.error} reload={() => { void client.invalidateQueries({ queryKey: ['chief'] }); done(); }} /><div><Button type="submit" variant="primary" why={why}>Save usual week</Button></div>
     </form>
   );
 }
