@@ -12,6 +12,7 @@ import pytest
 from atlas.agents.signal import claims, counting, flags, links, metrics, voice, writing
 from atlas.agents.signal.claims import Claim
 from atlas.agents.signal.writing import Hook, Part
+from atlas.core import numbers as number_rules
 
 CASES = json.loads((Path(__file__).parent / "counting_cases.json").read_text())
 
@@ -226,7 +227,7 @@ def test_no_invisible_character_hides_a_unit():
     ignorable = [
         c
         for c in map(chr, range(0x110000))
-        if claims.INVISIBLE.match(c) or unicodedata.category(c) == "Zs"
+        if number_rules.INVISIBLE.match(c) or unicodedata.category(c) == "Zs"
     ]
     assert len(ignorable) > 4000
     for c in ignorable:
