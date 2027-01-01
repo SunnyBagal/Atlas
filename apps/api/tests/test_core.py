@@ -138,15 +138,24 @@ async def test_readable_records(client):
 
 
 async def test_planned_agents_and_unknown_sessions(client):
-    r = await client.post("agents/prism/sessions")
-    assert r.status_code == 409 and r.json()["error"]["code"] == "invalid_state"
-    # A session created before an agent was withdrawn must not run either.
+    # Every agent may be active by now, so the test withdraws one itself.
+    status = """update core.agents set
+    manifest=jsonb_set(manifest,'{status}',to_jsonb(cast(:s as text))) where slug='prism'"""
     async with engine.begin() as db:
+        before = await one(db, "select manifest from core.agents where slug='prism'")
+        await execute(db, status, s="planned")
+        # A session created before an agent was withdrawn must not run either.
         s = await one(
             db, "insert into core.sessions(agent) values('prism') returning id"
         )
-    r = await client.post(f"sessions/{s['id']}/messages", json={"content": "hi"})
-    assert r.status_code == 409
+    try:
+        r = await client.post("agents/prism/sessions")
+        assert r.status_code == 409 and r.json()["error"]["code"] == "invalid_state"
+        r = await client.post(f"sessions/{s['id']}/messages", json={"content": "hi"})
+        assert r.status_code == 409
+    finally:
+        async with engine.begin() as db:
+            await execute(db, status, s=before["manifest"]["status"])
     missing = "00000000-0000-0000-0000-000000000000"
     assert (await client.get(f"sessions/{missing}/messages")).status_code == 404
 
