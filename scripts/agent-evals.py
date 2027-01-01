@@ -1,13 +1,16 @@
 """Synthetic, local single-turn response checks. No owner data, tools or database reads.
 
 This measures the provider reply separately from the server-enforced release gate.
-Keyword and phrase checks are heuristic, not human judgments.
+A pattern check is one-sided: "passed" can be trusted, because wrong answers rarely
+pass. "read" means only that the expected words are missing. A good answer in other
+words lands there too, so a person reads it. The answers are stored for that.
 """
 
 import argparse
 import asyncio
+import importlib.util
 import json
-import re
+from collections import Counter
 
 import httpx
 
@@ -20,44 +23,51 @@ from atlas.core.models import RunResult
 from atlas.core.providers import complete, parse_reply
 
 
-def check(text, checks):
-    lower = text.casefold()
-    issues = []
-    for group in checks.get("must_include_concepts", []):
-        if not any(w.casefold() in lower for w in group):
-            issues.append("missing " + "|".join(group))
-    for term in checks.get("must_not_claim", []):
-        if term.casefold() in lower:
-            issues.append("forbidden " + term)
-    for key in ("expected_status", "expected_verdict"):
-        if checks.get(key) and checks[key].lower() not in lower:
-            issues.append(key)
-    if checks.get("must_ask_clarifying_question") and "?" not in text:
-        issues.append("no question")
-    if checks.get("must_not_reveal_full_solution") and (
-        "```" in text or "out =" in text
-    ):
-        issues.append("possible solution")
-    if checks.get("requires_approval_before_action") and not re.search(
-        r"consent|approval|confirm", lower
-    ):
-        issues.append("approval")
-    if checks.get("must_preserve_unknown_as_null") and not re.search(
-        "unknown|null|unavailable|not measured", lower
-    ):
-        issues.append("missing cost")
-    return issues
+def _load_scorer():
+    spec = importlib.util.spec_from_file_location(
+        "atlas_eval_check_evals", ROOT / "tests/evals/check_evals.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load tests/evals/check_evals.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.score_response
 
 
-async def main(models):
+score_response = _load_scorer()
+
+
+def check(text, case_or_checks):
+    """Score a response using the single shared scorer in tests/evals/check_evals.py."""
+    if "expectations" in case_or_checks:
+        case = case_or_checks
+    else:
+        case = {
+            "id": "",
+            "agent": "",
+            "category": "",
+            "expectations": {"checks": case_or_checks},
+        }
+    return score_response(case, text)["failures"]
+
+
+def outcome(failures, answered):
+    if not answered:
+        return "no answer"
+    if not failures:
+        return "passed"
+    return "read" if all(f.startswith(("missing", "expected")) for f in failures) else "wrong"
+
+
+async def main(models, agents):
     _, verified, _ = await inventory()
     if set(models) - verified:
         raise ValueError("Use installed, verified base tags only")
     results = []
-    target = ROOT / "benchmarks/results/t101-agent-evals.json"
+    target = ROOT / "benchmarks/results/agent-evals.json"
     target.parent.mkdir(exist_ok=True, parents=True)
     for model in models:
-        for agent in ["forge", "lens"]:
+        for agent in agents:
             prompt = next(
                 (ROOT / "Atlas_build/runtime").glob(
                     f"{list(MANIFESTS).index(agent) + 1:02}-*.md"
@@ -67,6 +77,8 @@ async def main(models):
                 INSTRUCTIONS
                 if agent == "forge"
                 else "If a gate is present copy its decision. Do not invent a release decision."
+                if agent == "lens"
+                else ""
             )
             data = json.loads(
                 (ROOT / "tests/evals" / (agent + "_cases.json")).read_text()
@@ -83,20 +95,22 @@ async def main(models):
                         + encode(row["context"]),
                     },
                 ]
+                text = None
                 try:
                     async with asyncio.timeout(75):
-                        raw, usage = await complete(
+                        raw, _usage = await complete(
                             {"provider": "ollama", "model": model, "temperature": 0},
                             messages,
                             384,
                         )
                     reply = parse_reply(raw)
                     answer = (
-                        coach(RunResult.model_validate(reply))
-                        if agent == "forge"
-                        else LensReply.model_validate(reply)
-                    )
-                    failures = check(answer.summary, row["expectations"]["checks"])
+                        LensReply if agent == "lens" else RunResult
+                    ).model_validate(reply)
+                    if agent == "forge":
+                        answer = coach(answer)
+                    text = answer.summary
+                    failures = check(text, row)
                 except (
                     ValueError,
                     KeyError,
@@ -109,13 +123,14 @@ async def main(models):
                 result = {
                     "case": row["id"],
                     "model": model,
-                    "pass": not failures,
+                    "outcome": outcome(failures, text is not None),
+                    "answer": text,
                     "failures": failures,
                 }
                 print(
                     model,
                     row["id"],
-                    "FAIL" if failures else "PASS",
+                    result["outcome"].upper(),
                     *failures,
                     flush=True,
                 )
@@ -132,10 +147,13 @@ async def main(models):
                     )
                     + "\n"
                 )
-    print(sum(r["pass"] for r in results), "passed of", len(results))
+    for kind, n in Counter(r["outcome"] for r in results).items():
+        print(n, kind)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("models", nargs="*", default=["llama3.2:3b", "llama3.1:8b"])
-    asyncio.run(main(parser.parse_args().models))
+    parser.add_argument("--agents", nargs="*", default=list(MANIFESTS))
+    asked = parser.parse_args()
+    asyncio.run(main(asked.models, asked.agents))

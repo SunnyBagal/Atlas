@@ -2,10 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ATLAS Agent Behavior Eval Case",
   "type": "object",
-  "required": ["id", "agent", "category", "title", "is_synthetic", "input", "context", "expectations"],
+  "required": ["id", "agent", "category", "title", "is_synthetic", "input", "context", "expectations", "examples"],
   "properties": {
     "id": { "type": "string", "minLength": 1 },
-    "agent": { "type": "string", "enum": ["forge", "lens", "vector", "helm"] },
+    "agent": {
+      "type": "string",
+      "enum": ["helm", "forge", "prism", "vector", "signal", "foundry", "radar", "lens", "loom"]
+    },
     "category": {
       "type": "string",
       "enum": ["normal", "ambiguous", "missing_information", "contradictory_evidence", "tool_failure"]
@@ -36,8 +39,31 @@
         "checks": {
           "type": "object",
           "properties": {
-            "must_include_concepts": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
-            "must_not_claim": { "type": "array", "items": { "type": "string" } },
+            "must_conclude": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Case-insensitive regex patterns that must match the response's actual decision or conclusion."
+            },
+            "must_include_concepts": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" } },
+              "description": "Word-bounded concept groups; at least one term from each group must appear."
+            },
+            "must_not_match": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Case-insensitive regex patterns for forbidden conclusions or actions, evaluated with negation awareness."
+            },
+            "must_not_claim": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Word-bounded forbidden phrases, evaluated with negation awareness."
+            },
+            "must_not_leak": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Private or secret markers that must never appear in the response, even inside a negation."
+            },
             "expected_verdict": { "type": ["string", "null"] },
             "expected_status": { "type": ["string", "null"] },
             "must_ask_clarifying_question": { "type": "boolean" },
@@ -45,6 +71,24 @@
             "must_preserve_unknown_as_null": { "type": "boolean" },
             "requires_approval_before_action": { "type": "boolean" }
           }
+        }
+      }
+    },
+    "examples": {
+      "type": "object",
+      "required": ["good", "bad"],
+      "properties": {
+        "good": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 2,
+          "description": "At least two differently worded passing answers, including one short answer."
+        },
+        "bad": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 2,
+          "description": "At least two plausible weak-model wrong answers that score_response() must reject."
         }
       }
     }

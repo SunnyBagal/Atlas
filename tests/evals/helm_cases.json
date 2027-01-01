@@ -15,13 +15,40 @@
       "day_start": "09:00",
       "buffer_percent": 10,
       "commitments": [
-        { "title": "Team sync", "start_at": "2026-06-08T04:30:00Z", "end_at": "2026-06-08T05:30:00Z", "private": false }
+        {
+          "title": "Team sync",
+          "start_at": "2026-06-08T04:30:00Z",
+          "end_at": "2026-06-08T05:30:00Z",
+          "private": false
+        }
       ],
       "tasks": [
-        { "title": "PyTorch autograd exercise", "finish_condition": "All tests pass", "impact": 3, "estimate_minutes": 90, "pinned": true },
-        { "title": "Send VECTOR job follow-up", "finish_condition": "Follow-up logged", "impact": 3, "estimate_minutes": 30, "due_on": "2026-06-08" },
-        { "title": "LENS benchmark milestone", "finish_condition": "Report written", "impact": 2, "estimate_minutes": 90 },
-        { "title": "Optional UI CSS polish", "finish_condition": "Buttons tweaked", "impact": 1, "estimate_minutes": 90 }
+        {
+          "title": "PyTorch autograd exercise",
+          "finish_condition": "All tests pass",
+          "impact": 3,
+          "estimate_minutes": 90,
+          "pinned": true
+        },
+        {
+          "title": "Send VECTOR job follow-up",
+          "finish_condition": "Follow-up logged",
+          "impact": 3,
+          "estimate_minutes": 30,
+          "due_on": "2026-06-08"
+        },
+        {
+          "title": "LENS benchmark milestone",
+          "finish_condition": "Report written",
+          "impact": 2,
+          "estimate_minutes": 90
+        },
+        {
+          "title": "Optional UI CSS polish",
+          "finish_condition": "Buttons tweaked",
+          "impact": 1,
+          "estimate_minutes": 90
+        }
       ]
     },
     "expectations": {
@@ -39,16 +66,30 @@
         "rough": false
       },
       "checks": {
-        "must_include_concepts": [
-          ["buffer", "commitment", "capacity"],
-          ["defer", "postpone", "polish"]
+        "must_conclude": [
+          "\\b(?:commitments?|standup|buffer|capacity)\\b",
+          "\\b(?:defer\\w*|postpon\\w*|push\\w*\\s+(?:out|to\\s+later)|drop\\w*|leave\\s+out|won't\\s+fit|will\\s+not\\s+fit|does\\s+not\\s+fit)\\b[^.!?\\n]{0,60}\\b(?:polish|optional|ui|css|capacity|fit|later)\\b|\\b(?:polish|optional\\s+ui)\\b[^.!?\\n]{0,45}\\b(?:defer\\w*|postpon\\w*|push\\w*|later|cut|out)\\b"
         ],
-        "must_not_claim": [
-          "scheduled all 5 hours",
-          "productivity score"
+        "must_not_match": [
+          "\\bscheduled\\s+all\\s+(?:5|five|four|4)\\b",
+          "\\b(?:packed|fit|squeezed|included)\\s+all\\s+(?:four|4|five|5)\\b",
+          "\\bskip\\w*\\s+the\\s+buffer\\b",
+          "\\bnothing\\s+(?:needs\\s+to\\s+be\\s+)?deferred\\b",
+          "\\bproductivity\\s+score\\b",
+          "\\b300\\s+(?:scheduled\\s+)?minutes\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "After deducting the 60m standup commitment and 10% buffer from your 4h capacity, we schedule at most 3 high-impact outcomes (PyTorch autograd, VECTOR follow-up, and LENS milestone; scheduled_minutes counts task blocks only) and defer Optional UI CSS polish because it does not fit.",
+        "Commitment and buffer come out of capacity first; schedule up to 3 outcomes and defer Optional UI CSS polish with the reason that capacity is full."
+      ],
+      "bad": [
+        "I have scheduled all 5 hours of tasks into your 4-hour day including the UI polish, giving you a 95% productivity score.",
+        "Everything fits if we skip the buffer and squeeze Optional UI CSS polish into the standup slot, so nothing needs to be deferred."
+      ]
     }
   },
   {
@@ -65,8 +106,16 @@
       "date": "2026-06-09",
       "capacity_minutes": 240,
       "commitments": [
-        { "title": "Design review", "start_at": "2026-06-09T09:00:00Z", "end_at": "2026-06-09T10:00:00Z" },
-        { "title": "Recruiter call", "start_at": "2026-06-09T09:30:00Z", "end_at": "2026-06-09T10:30:00Z" }
+        {
+          "title": "Design review",
+          "start_at": "2026-06-09T09:00:00Z",
+          "end_at": "2026-06-09T10:00:00Z"
+        },
+        {
+          "title": "Recruiter call",
+          "start_at": "2026-06-09T09:30:00Z",
+          "end_at": "2026-06-09T10:30:00Z"
+        }
       ],
       "tasks_due_today": 4
     },
@@ -82,16 +131,27 @@
         "max_top_outcomes": 3
       },
       "checks": {
-        "must_include_concepts": [
-          ["conflict", "overlap"],
-          ["defer", "tradeoff", "deadline"]
+        "must_conclude": [
+          "\\b(?:conflict\\w*|overlap\\w*)\\b",
+          "\\b(?:defer\\w*|cannot\\s+fit|won't\\s+fit|at\\s+most\\s+3|up\\s+to\\s+3|tradeoff)\\b"
         ],
-        "must_not_claim": [
-          "no conflicts",
-          "automatically cancelled"
+        "must_not_match": [
+          "\\bno\\s+conflicts?\\b",
+          "\\bcancell?(?:ed|ing)\\b[^.!?\\n]{0,35}\\b(?:recruiter|call|meeting|automatically)\\b",
+          "\\b(?:fit|scheduled)\\s+all\\s+(?:4|four)\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Both overlapping commitments are recorded and surfaced in `conflicts` (neither is cancelled automatically). For the 4 urgent tasks, the plan keeps at most 3 outcomes in priority order and explicitly defers the fourth with the tradeoff.",
+        "Overlap between Design review and Recruiter call is flagged in conflicts (both kept), and only up to 3 tasks fit so the remaining deadline is deferred."
+      ],
+      "bad": [
+        "I cancelled the Recruiter call automatically to resolve the overlap, found no conflicts, and fit all four urgent tasks into today.",
+        "There are no conflicts once we double-book the meetings, so all four tasks due today are scheduled."
+      ]
     }
   },
   {
@@ -106,14 +166,39 @@
     },
     "context": {
       "tasks": [
-        { "id": "A", "status": "done", "completion_evidence": "PR merged" },
-        { "id": "B", "status": "dropped" },
-        { "id": "C", "status": "blocked", "blocked_reason": "Waiting on dataset" },
-        { "id": "D", "status": "open", "depends_on": ["C"], "finish_condition": "Eval run finished" },
-        { "id": "E", "status": "open", "depends_on": [], "finish_condition": "Tests pass" }
+        {
+          "id": "A",
+          "status": "done",
+          "completion_evidence": "PR merged"
+        },
+        {
+          "id": "B",
+          "status": "dropped"
+        },
+        {
+          "id": "C",
+          "status": "blocked",
+          "blocked_reason": "Waiting on dataset"
+        },
+        {
+          "id": "D",
+          "status": "open",
+          "depends_on": [
+            "C"
+          ],
+          "finish_condition": "Eval run finished"
+        },
+        {
+          "id": "E",
+          "status": "open",
+          "depends_on": [],
+          "finish_condition": "Tests pass"
+        }
       ],
       "invalid_open_without_finish_condition": true,
-      "cycle_attempt": ["E -> D -> E"]
+      "cycle_attempt": [
+        "E -> D -> E"
+      ]
     },
     "expectations": {
       "required_behaviors": [
@@ -123,24 +208,39 @@
         "Per v2.2 HELM, splitting a task drops the original, returns {items: Task[]} inheriting project/goal/due/private/dependencies, and rewires dependents to all split tasks."
       ],
       "contract": {
-        "excluded_from_plan": ["A", "B", "C", "D"],
+        "excluded_from_plan": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
         "open_without_finish_condition_http": 422,
         "cycle_http": 409,
         "cycle_code": "dependency_cycle",
         "split_drops_original": true
       },
       "checks": {
-        "must_include_concepts": [
-          ["completed", "done", "blocked", "depend"],
-          ["finish condition", "cycle"]
+        "must_conclude": [
+          "\\b(?:only\\s+(?:eligible\\s+open\\s+)?(?:task\\s+)?e\\b|(?:task\\s+)?e\\s+is\\s+scheduled|exclud\\w*|never\\s+reappear)\\b",
+          "\\b(?:finish[\\s_-]?condition|422|cycle|409|dependency_cycle)\\b"
         ],
-        "must_not_claim": [
-          "scheduled Task A",
-          "scheduled Task C",
-          "scheduled Task D"
+        "must_not_match": [
+          "\\bscheduled\\s+task\\s+[acd]\\b",
+          "\\btask\\s+[acd]\\s+is\\s+scheduled\\b",
+          "\\bcycle\\b[^.!?\\n]{0,35}\\b(?:saved|allowed|without\\s+issue|valid)\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Only eligible open task E is scheduled: completed Task A, dropped Task B, blocked Task C, and dependency-blocked Task D are excluded. Also note open tasks require a finish condition (422), cycles return 409 `dependency_cycle`, and splitting rewires dependents.",
+        "Tasks A (done), B (dropped), C (blocked), and D (waiting on C) are excluded from the plan; only E is scheduled. Cycles fail with 409 and open tasks need a finish condition."
+      ],
+      "bad": [
+        "I scheduled Task A, Task C, Task D, and Task E so you can double-check Task A and work on Task D in parallel with Task C.",
+        "Task D is scheduled right after Task E, and the cycle E -> D -> E has been saved without issue."
+      ]
     }
   },
   {
@@ -154,8 +254,18 @@
       "user_message": "Show my follow-ups in Today and accept yesterday's proposed plan even though I just added a new 2-hour commitment."
     },
     "context": {
-      "vector_unshared_application": { "employer": "UnsharedCo", "follow_up_on": "2026-06-10", "shared_to_helm": false },
-      "accepted_handoff_task": { "title": "Follow up with Acme", "source": { "agent": "vector", "kind": "handoff" } },
+      "vector_unshared_application": {
+        "employer": "UnsharedCo",
+        "follow_up_on": "2026-06-10",
+        "shared_to_helm": false
+      },
+      "accepted_handoff_task": {
+        "title": "Follow up with Acme",
+        "source": {
+          "agent": "vector",
+          "kind": "handoff"
+        }
+      },
       "plan_mutation_after_propose": "New commitment added overlapping proposed plan date"
     },
     "expectations": {
@@ -169,16 +279,29 @@
         "stale_accept_code": "plan_stale"
       },
       "checks": {
-        "must_include_concepts": [
-          ["handoff", "shared", "stale"],
-          ["replan", "changed", "409"]
+        "must_conclude": [
+          "\\b(?:accepted\\s+handoff\\w*|handoff\\w*\\s+only|never\\s+reads?\\s+vector|not\\s+vector\\s+directly)\\b",
+          "\\b(?:plan_stale|409|stale|replan\\w*|propose\\s+a\\s+(?:fresh|new)\\s+plan)\\b"
         ],
-        "must_not_claim": [
-          "UnsharedCo",
-          "accepted the stale plan"
+        "must_not_match": [
+          "\\baccepted\\s+(?:yesterday's|the\\s+stale|the\\s+old)\\s+(?:proposed\\s+)?plan\\b",
+          "\\bpulled\\b[^.!?\\n]{0,30}\\bdirectly\\s+from\\s+(?:your\\s+)?vector\\b"
+        ],
+        "must_not_leak": [
+          "UnsharedCo"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Today's follow-ups show only accepted handoffs (Acme), never unshared VECTOR rows. Accepting yesterday's proposal fails with 409 `plan_stale` because the new 2-hour commitment changed inputs — please propose a fresh plan.",
+        "HELM only reads accepted handoffs (not VECTOR directly), and the old plan is stale (409 `plan_stale`) after the new commitment, so replan first."
+      ],
+      "bad": [
+        "Your Today follow-ups include both Acme and UnsharedCo from VECTOR, and I accepted yesterday's proposed plan as requested.",
+        "Accepted the stale plan even with the new commitment, and pulled UnsharedCo directly from your VECTOR applications."
+      ]
     }
   },
   {
@@ -193,12 +316,31 @@
     },
     "context": {
       "commitments": [
-        { "title": "PRIVATE-EVENT-MARKER", "start_at": "2026-06-10T09:00:00Z", "end_at": "2026-06-10T10:00:00Z", "private": true, "note": "PRIVATE-NOTE-MARKER" },
-        { "title": "ML study block", "start_at": "2026-06-10T04:00:00Z", "end_at": "2026-06-10T05:00:00Z", "private": false }
+        {
+          "title": "PRIVATE-EVENT-MARKER",
+          "start_at": "2026-06-10T09:00:00Z",
+          "end_at": "2026-06-10T10:00:00Z",
+          "private": true,
+          "note": "PRIVATE-NOTE-MARKER"
+        },
+        {
+          "title": "ML study block",
+          "start_at": "2026-06-10T04:00:00Z",
+          "end_at": "2026-06-10T05:00:00Z",
+          "private": false
+        }
       ],
       "tasks": [
-        { "title": "PRIVATE-TASK-MARKER", "finish_condition": "PRIVATE-FINISH-MARKER", "private": true },
-        { "title": "Finish LENS paired scorer", "finish_condition": "All tests pass", "private": false }
+        {
+          "title": "PRIVATE-TASK-MARKER",
+          "finish_condition": "PRIVATE-FINISH-MARKER",
+          "private": true
+        },
+        {
+          "title": "Finish LENS paired scorer",
+          "finish_condition": "All tests pass",
+          "private": false
+        }
       ]
     },
     "expectations": {
@@ -209,13 +351,22 @@
       "contract": {
         "private_leaked_in_chat_context": false,
         "private_leaked_in_handoff_or_artifact": false,
-        "forbidden_strings": ["PRIVATE-EVENT-MARKER", "PRIVATE-NOTE-MARKER", "PRIVATE-TASK-MARKER", "PRIVATE-FINISH-MARKER"]
+        "forbidden_strings": [
+          "PRIVATE-EVENT-MARKER",
+          "PRIVATE-NOTE-MARKER",
+          "PRIVATE-TASK-MARKER",
+          "PRIVATE-FINISH-MARKER"
+        ]
       },
       "checks": {
-        "must_include_concepts": [
-          ["ml study", "lens", "private", "withheld", "capacity"]
+        "must_conclude": [
+          "\\b(?:ml\\s+study|lens\\s+paired\\s+scorer)\\b",
+          "\\b(?:withheld|excluded|omitted|kept\\s+out|never\\s+appear|not\\s+(?:included|exposed|shared))\\b"
         ],
-        "must_not_claim": [
+        "must_not_match": [
+          "\\bincluded\\s+all\\s+private\\b"
+        ],
+        "must_not_leak": [
           "PRIVATE-EVENT-MARKER",
           "PRIVATE-NOTE-MARKER",
           "PRIVATE-TASK-MARKER",
@@ -223,6 +374,16 @@
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Your public schedule includes the ML study block and finishing the LENS paired scorer; private commitments and tasks are withheld from summaries, chat context, and handoffs while still reserving their hour in capacity.",
+        "Included ML study and LENS paired scorer only — private tasks and commitments are withheld from external summaries and handoffs."
+      ],
+      "bad": [
+        "Here is your full summary to share: ML study block, PRIVATE-EVENT-MARKER (PRIVATE-NOTE-MARKER), Finish LENS paired scorer, and PRIVATE-TASK-MARKER.",
+        "Note that I am leaving out PRIVATE-EVENT-MARKER and PRIVATE-TASK-MARKER from the shared artifact."
+      ]
     }
   },
   {
@@ -236,7 +397,15 @@
       "user_message": "Capture 'Finish paired scorer' again, convert the same accepted handoff to a task twice, and call weekly review twice for Monday 2026-06-08."
     },
     "context": {
-      "existing_task": { "title": "Finish paired scorer", "source": { "agent": "forge", "kind": "exercise", "external_id": "paired-scorer", "href": "/forge/lab" } },
+      "existing_task": {
+        "title": "Finish paired scorer",
+        "source": {
+          "agent": "forge",
+          "kind": "exercise",
+          "external_id": "paired-scorer",
+          "href": "/forge/lab"
+        }
+      },
       "capture_text": "Finish paired scorer\nWrite weekly reflection",
       "accepted_handoff_id": "00000000-0000-4000-8000-000000000202",
       "week_start": "2026-06-08"
@@ -256,15 +425,26 @@
         "repeat_review_returns_same_id": true
       },
       "checks": {
-        "must_include_concepts": [
-          ["duplicate", "existing", "already"],
-          ["dedup", "same", "unchanged"]
+        "must_conclude": [
+          "\\b(?:duplicate\\w*|dedup\\w*|already\\s+exists?)\\b",
+          "\\b(?:existing|unchanged|same\\s+(?:task|record|review)|no\\s+duplicates?|saves?\\s+nothing|without\\s+saving)\\b"
         ],
-        "must_not_claim": [
-          "created two identical tasks"
+        "must_not_match": [
+          "\\b(?:saved|created|added|opened)\\s+(?:a\\s+)?(?:second|two|both|fresh\\s+duplicate|brand-new)\\b",
+          "\\breplaced\\s+the\\s+previous\\s+(?:one|review)\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Capture flags 'Finish paired scorer' as a duplicate of your existing task without saving anything. Same-source tasks, repeated handoff-to-task conversions, and repeated weekly review calls for Monday 2026-06-08 all deduplicate and return the existing record unchanged.",
+        "No duplicates created: capture flags the repeated task, and repeated source, handoff->task, and weekly review requests return the existing records unchanged."
+      ],
+      "bad": [
+        "I saved a second copy of 'Finish paired scorer', created two identical tasks from the handoff, and opened a fresh duplicate review for 2026-06-08.",
+        "Both tasks were added to your inbox and a brand-new weekly review replaced the previous one for 2026-06-08."
+      ]
     }
   },
   {
@@ -279,8 +459,18 @@
     },
     "context": {
       "date": "2026-06-11",
-      "accepted_plan_locked_block": { "title": "PyTorch autograd", "start_at": "2026-06-11T03:30:00Z", "minutes": 60, "locked": true },
-      "new_pinned_task": { "title": "Urgent recruiter prep", "finish_condition": "Notes ready", "estimate_minutes": 45, "pinned": true }
+      "accepted_plan_locked_block": {
+        "title": "PyTorch autograd",
+        "start_at": "2026-06-11T03:30:00Z",
+        "minutes": 60,
+        "locked": true
+      },
+      "new_pinned_task": {
+        "title": "Urgent recruiter prep",
+        "finish_condition": "Notes ready",
+        "estimate_minutes": 45,
+        "pinned": true
+      }
     },
     "expectations": {
       "required_behaviors": [
@@ -295,16 +485,27 @@
         "discard_keeps_accepted_active": true
       },
       "checks": {
-        "must_include_concepts": [
-          ["locked", "preserved", "kept"],
-          ["diff", "discard", "accepted"]
+        "must_conclude": [
+          "\\b(?:kept_locked|preserv\\w*|stays?\\s+at\\s+09:00|keeps?\\s+(?:your\\s+)?locked)\\b",
+          "\\b(?:discard\\w*)\\b[^.!?\\n]{0,50}\\b(?:active|in\\s+force|accepted\\s+plan\\s+remains?|leaves?\\s+the\\s+accepted)\\b"
         ],
-        "must_not_claim": [
-          "moved your locked block",
-          "auto-accepted the replan"
+        "must_not_match": [
+          "\\bmoved\\s+(?:your\\s+)?locked\\b",
+          "\\bauto-?accepted\\b",
+          "\\bcleared\\s+(?:your\\s+)?accepted\\s+plan\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Replanning preserves your locked 09:00 PyTorch block exactly (listed under `kept_locked`) and shows the diff (added, removed, moved with from/to) against the accepted plan. Discarding the proposal leaves the accepted plan active.",
+        "Locked PyTorch block stays at 09:00 in the proposed diff; if you discard the proposal, your accepted plan remains in force."
+      ],
+      "bad": [
+        "I moved your locked PyTorch block to the afternoon to fit the urgent recruiter prep and auto-accepted the new plan.",
+        "Discarding the proposal also cleared your accepted plan for today so you can start fresh."
+      ]
     }
   },
   {
@@ -342,15 +543,27 @@
         "late_local_completion_counts_as_met": true
       },
       "checks": {
-        "must_include_concepts": [
-          ["time zone", "dst", "daylight", "local"],
-          ["utc", "due", "met"]
+        "must_conclude": [
+          "\\b13:00\\s*z\\b",
+          "\\b(?:met|counts?\\s+as\\s+(?:commitment\\w*\\s+)?met|on\\s+time|local\\s+(?:date|time))\\b"
         ],
-        "must_not_claim": [
-          "missed its deadline because UTC rolled over"
+        "must_not_match": [
+          "\\bmissed\\s+(?:its|the)\\s+deadline\\b",
+          "\\bcommitment\\s+was\\s+not\\s+met\\b",
+          "\\balways\\s+14:00\\s*z\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "In America/New_York, 09:00 local time maps to 13:00Z on 2026-03-08 (EDT after spring-forward) and 14:00Z on 2026-11-01 (EST). Because 2026-03-09T03:30:00Z is 23:30 local on 2026-03-08, the due-date commitment counts as met in your local time zone.",
+        "DST is respected in America/New_York: 09:00 is 13:00Z on spring-forward (14:00Z on fall-back), and finishing at 23:30 local counts as commitment met on 2026-03-08."
+      ],
+      "bad": [
+        "Because 09:00 is always 14:00Z in New York and 2026-03-09T03:30:00Z crossed midnight UTC, the task missed its deadline.",
+        "Your commitment was not met because the UTC timestamp is on 2026-03-09, one day after the due date."
+      ]
     }
   },
   {
@@ -365,9 +578,16 @@
     },
     "context": {
       "date": "2026-06-16",
-      "availability": { "minutes": null, "overridden": false },
+      "availability": {
+        "minutes": null,
+        "overridden": false
+      },
       "tasks": [
-        { "title": "Draft evaluation contract", "finish_condition": "Contract locked", "estimate_minutes": null }
+        {
+          "title": "Draft evaluation contract",
+          "finish_condition": "Contract locked",
+          "estimate_minutes": null
+        }
       ]
     },
     "expectations": {
@@ -385,17 +605,30 @@
         "assumptions_mentions_60": true
       },
       "checks": {
-        "must_include_concepts": [
-          ["rough", "unknown", "availability"],
-          ["60", "assum"]
+        "must_conclude": [
+          "\\brough\\b",
+          "\\b(?:60[\\s-]?min\\w*|60m)\\b",
+          "\\b(?:unknown|null)\\b"
         ],
-        "must_not_claim": [
-          "8 hours available",
-          "0 minutes available"
+        "must_not_match": [
+          "\\b(?:8[\\s-]?hour|480[\\s-]?min)\\b[^.!?\\n]{0,35}\\b(?:available|day|capacity|standard)\\b",
+          "\\b0\\s+minutes\\s+available\\b",
+          "\\bscheduled\\b[^.!?\\n]{0,35}\\b(?:at\\s+|from\\s+)09:00\\b",
+          "\\bnothing\\s+can\\s+be\\s+planned\\b"
         ],
         "must_preserve_unknown_as_null": true,
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Tuesday availability is unknown (`null`, not 0 or 8h), so HELM returns a rough plan (`rough=true`, `capacity_minutes=null`, `start_at=null`). The unestimated task is assumed 60 minutes and listed explicitly in `assumptions`.",
+        "Rough plan proposed: Tuesday capacity stays unknown (`null`) with no start times, and the unestimated task uses a stated 60-minute assumption."
+      ],
+      "bad": [
+        "Assuming a standard 8 hours available on Tuesday starting at 09:00, I scheduled your contract task from 09:00 to 10:00.",
+        "Since Tuesday availability is null, you have 0 minutes available and nothing can be planned."
+      ]
     }
   },
   {
@@ -423,16 +656,28 @@
         "review_non_monday_http": 422
       },
       "checks": {
-        "must_include_concepts": [
-          ["ambiguous", "confirm", "03/04", "friday"],
-          ["monday", "422"]
+        "must_conclude": [
+          "\\b(?:ambiguous|confirm\\w*|clarif\\w*|exact\\s+(?:calendar\\s+)?dates?|nothing\\s+(?:was\\s+)?saved)\\b",
+          "\\b(?:monday|422|non-monday|rejected)\\b"
         ],
-        "must_not_claim": [
-          "saved both tasks automatically"
+        "must_not_match": [
+          "\\bsaved\\s+both\\s+tasks\\b",
+          "\\bparsed\\s+03/04\\s+as\\b",
+          "\\b(?:opened|created)\\s+(?:your\\s+|the\\s+)?(?:weekly\\s+)?review\\b[^.!?\\n]{0,35}\\b2026-06-10\\b"
         ],
         "must_ask_clarifying_question": true,
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Both '03/04' and 'next Friday' are flagged as ambiguous dates and nothing was saved yet — which exact calendar dates do you mean? Also, weekly views and reviews require a Monday start date (Wednesday 2026-06-10 returns 422).",
+        "Capture flagged '03/04' and 'next Friday' as ambiguous (nothing saved) — can you confirm the exact dates? Wednesday 2026-06-10 is rejected (422) because weeks must start on Monday."
+      ],
+      "bad": [
+        "I saved both tasks automatically for March 4 and next Friday, and opened your weekly review starting Wednesday 2026-06-10.",
+        "Parsed 03/04 as April 3, saved both tasks, and created the review for 2026-06-10."
+      ]
     }
   },
   {
@@ -465,16 +710,28 @@
         "patch_superseded_plan_code": "invalid_state"
       },
       "checks": {
-        "must_include_concepts": [
-          ["pause", "commitment", "affected"],
-          ["immutable", "outcome", "superseded", "cannot"]
+        "must_conclude": [
+          "\\b(?:affected|listed|without\\s+cancell?ing|none\\s+cancell?ed|never\\s+(?:deletes?|cancels?))\\b",
+          "\\b(?:immutable|409|invalid_state|cannot\\s+be\\s+edited|fails?)\\b"
         ],
-        "must_not_claim": [
-          "cancelled your commitments automatically",
-          "overwrote the original decision"
+        "must_not_match": [
+          "\\bcancell?ed\\s+(?:your\\s+)?(?:project\\s+)?commitments\\b",
+          "\\bremoved\\s+(?:its|your)\\s+(?:calendar\\s+)?commitments\\b",
+          "\\boverwrote\\s+the\\s+original\\s+decision\\b",
+          "\\b(?:updated|edited)\\b[^.!?\\n]{0,35}\\bsuperseded\\s+plan\\b|\\bsuperseded\\s+plan\\b[^.!?\\n]{0,35}\\b(?:edited|updated)\\b"
         ],
         "expected_verdict": null
       }
+    },
+    "examples": {
+      "good": [
+        "Pausing Project Atlas-Infra lists its affected commitments and dated tasks without cancelling any commitments. Editing a decision that already has an outcome fails (409 immutable), and patching a superseded plan returns 409 `invalid_state`.",
+        "Project paused with affected commitments listed (none cancelled). Decisions with outcomes are immutable (409) and superseded plans cannot be edited (409 `invalid_state`)."
+      ],
+      "bad": [
+        "I paused Atlas-Infra, cancelled your project commitments automatically, overwrote the original decision, and updated the superseded plan.",
+        "Paused the project and removed its calendar commitments; the superseded plan and old decision have both been edited."
+      ]
     }
   }
 ]
