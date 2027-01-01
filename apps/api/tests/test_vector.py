@@ -7,8 +7,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from atlas.agents.plugin import plugins
-from atlas.agents.vector import assist
-from atlas.core import chat
+from atlas.core import assist, chat
 from atlas.core.db import engine, execute, now, one, rows
 from atlas.core.jobs import claim
 from atlas.core.models import Usage

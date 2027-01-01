@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter
 from pydantic import ValidationError
 
+from atlas.core.assist import guard
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, engine, execute, one
 from atlas.core.jobs import enqueue, event
@@ -273,7 +274,7 @@ async def perform(job):
         # The worker owns terminal status. Record only our fixed reason and count
         # while this lease is valid, never text from a provider exception.
         async with engine.begin() as db:
-            await assist.guard(db, job)
+            await guard(db, job)
             await publish(db, job, sid, [], exc.dropped, str(exc))
             await event(db, job["run_id"], "step", label=str(exc), state="failed")
         raise

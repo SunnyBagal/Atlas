@@ -10,9 +10,9 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
-from atlas.agents.signal import assist, demo, generate
+from atlas.agents.signal import demo, generate
 from atlas.agents.signal.plugin import PLUGIN
-from atlas.core import discovery
+from atlas.core import assist, discovery
 from atlas.core.db import encode, engine, execute, one, rows
 from atlas.core.jobs import claim
 from atlas.core.models import Usage
@@ -352,7 +352,7 @@ async def test_chat_reads_only_what_may_be_published(client):
 async def test_hosted_model_gets_nothing_undecided_and_no_secret(client, monkeypatch):
     sent = []
 
-    async def profile(db):
+    async def profile(db, slug):
         found = await one(
             db,
             "select profile,provider,model,temperature,max_tokens,version,unconfigured from core.model_profiles where profile='balanced'",
@@ -379,7 +379,7 @@ async def test_hosted_model_gets_nothing_undecided_and_no_secret(client, monkeyp
 
     monkeypatch.setattr(generate, "choose_profile", profile)
     monkeypatch.setattr(assist, "complete", complete)
-    monkeypatch.setattr(assist, "_enabled", fine)
+    monkeypatch.setattr(assist, "enabled", fine)
     for title, approved in ((MARK, False), ("Approved sound", True)):
         body = {"title": title, "text": f"{title} sample", "approved": approved}
         await ok(client.post("content/samples", json=body))

@@ -7,12 +7,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from atlas.core.assist import JSON_ONLY, ask, choose_profile
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, engine, execute, one, rows
 from atlas.core.jobs import audit, enqueue
 from atlas.core.models import Input, ListPage, Run
 
-from .assist import ask, choose_profile
 from .bank import RUBRIC_VERSION, choose
 from .store import load_requirements, load_skills
 from .terms import canonical, find
@@ -190,7 +190,7 @@ async def answer(id: UUID, body: AnswerInput, db: DB, once: Once):
     )
     if q["answer"] is not None:
         conflict("This question is answered. Start a new practice to try again.")
-    profile = await choose_profile(db)
+    profile = await choose_profile(db, "vector")
     run, result = None, None
     if profile["provider"] == "mock":
         # Without a model nobody pretends to grade: the owner gets the rubric.
@@ -255,7 +255,8 @@ async def perform(job):
             raise HTTPException(409, "Nothing to grade")
         result = await ask(
             job,
-            GRADE,
+            "vector",
+            GRADE + JSON_ONLY,
             {
                 "question": q["prompt"],
                 "rubric": q["criteria"],

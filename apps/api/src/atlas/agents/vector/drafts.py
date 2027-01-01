@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from atlas.core.assist import JSON_ONLY, ask, choose_profile
 from atlas.core.auth import Once
 from atlas.core.db import DB, check, conflict, engine, execute, one, rows
 from atlas.core.jobs import audit, enqueue
@@ -13,7 +14,6 @@ from atlas.core.models import Artifact, Input, Run
 from atlas.core.records import artifact, get_artifact
 
 from .applications import DRAFT_STATUS, FINAL
-from .assist import ask, choose_profile
 from .claims import (
     HIDDEN,
     Checker,
@@ -154,7 +154,7 @@ async def create(id: UUID, body: DraftInput, db: DB, once: Once):
         "select id from career.resume_versions where resume_id=:r order by number desc limit 1",
         r=body.resume_id,
     )
-    profile = await choose_profile(db)
+    profile = await choose_profile(db, "vector")
     d = await one(
         db,
         """insert into career.drafts(application_id,kind,base_version_id,instructions,provider,model,is_mock)
@@ -383,5 +383,11 @@ async def write(job, d, requirements, names, proven) -> str:
         },
     }
     if d["kind"] == "resume":
-        return await ask(job, TASK["resume"], data, lambda r: apply_edits(resume, r))
-    return await ask(job, TASK[d["kind"]], data, letter)
+        return await ask(
+            job,
+            "vector",
+            TASK["resume"] + JSON_ONLY,
+            data,
+            lambda r: apply_edits(resume, r),
+        )
+    return await ask(job, "vector", TASK[d["kind"]] + JSON_ONLY, data, letter)

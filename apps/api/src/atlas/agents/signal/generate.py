@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 
+from atlas.core.assist import JSON_ONLY, ask, choose_profile, hosted
 from atlas.core.auth import Once
 from atlas.core.db import DB, conflict, engine, execute, one, rows
 from atlas.core.jobs import enqueue
 from atlas.core.secrets import mask
 
-from .assist import ask, choose_profile, hosted
 from .claims import find_claims
 from .drafts import start
 from .models import (
@@ -93,7 +93,7 @@ async def write_draft(id: UUID, body: WriteRequest, db: DB, once: Once):
         return once.cached
     await exclusive(db)
     await one(db, "select id from content.ideas where id=:i", i=id)
-    profile = await choose_profile(db)
+    profile = await choose_profile(db, "signal")
     await _may_leave(db, profile, id)
     draft_id = await start(
         db,
@@ -214,7 +214,8 @@ async def _write(job, d, voice, samples, sources) -> Written:
     }
     return await ask(
         job,
-        DRAFT_TASK + SHAPES[d["format"]],
+        "signal",
+        DRAFT_TASK + SHAPES[d["format"]] + JSON_ONLY,
         data,
         lambda reply: read_written(d["format"], reply),
     )
@@ -261,7 +262,7 @@ async def propose_edit(id: UUID, body: EditInput, db: DB, once: Once):
         conflict("The selection contains a secret. Remove it first", "secret_in_text")
     if body.action == "evidence":
         await _source(db, d["idea_id"])
-    profile = await choose_profile(db)
+    profile = await choose_profile(db, "signal")
     await _may_leave(db, profile, d["idea_id"], d["privacy"])
     # One proposal per block: a new request takes the place of an older one.
     await execute(
@@ -370,8 +371,10 @@ async def _revise(job, p, source, quote) -> str:
     }
     return await ask(
         job,
+        "signal",
         EDIT_TASKS[p["action"]]
-        + ' Keep every "[removed]" exactly once and in order. Answer {"after":"the new text"}.',
+        + ' Keep every "[removed]" exactly once and in order. Answer {"after":"the new text"}.'
+        + JSON_ONLY,
         data,
         lambda reply: read_revision(reply, parts),
     )

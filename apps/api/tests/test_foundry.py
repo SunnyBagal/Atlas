@@ -651,7 +651,7 @@ async def use_synthetic_model(c):
 
 
 def fake_provider(monkeypatch, replies):
-    from atlas.agents.foundry import assist
+    from atlas.core import assist
     from atlas.core.db import encode
     from atlas.core.models import Usage
 
