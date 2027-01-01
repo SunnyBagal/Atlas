@@ -14720,7 +14720,7 @@
           "latest": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MetricSnapshot"
+                "$ref": "#/components/schemas/SavedSnapshot"
               },
               {
                 "type": "null"
@@ -16846,7 +16846,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/MetricSnapshot"
+              "$ref": "#/components/schemas/SavedSnapshot"
             },
             "title": "Items",
             "type": "array"
@@ -16856,6 +16856,107 @@
           "items"
         ],
         "title": "SavedMetrics",
+        "type": "object"
+      },
+      "SavedSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "clicks": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "impressions": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impressions"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "measured_on": {
+            "format": "date",
+            "title": "Measured On",
+            "type": "string"
+          },
+          "publication_id": {
+            "format": "uuid",
+            "title": "Publication Id",
+            "type": "string"
+          },
+          "replies": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replies"
+          },
+          "reposts": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reposts"
+          },
+          "source": {
+            "default": "manual",
+            "enum": [
+              "csv",
+              "manual"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publication_id",
+          "measured_on",
+          "id"
+        ],
+        "title": "SavedSnapshot",
         "type": "object"
       },
       "Schedule": {
@@ -28841,6 +28942,43 @@
         ]
       }
     },
+    "/api/content/metrics/{id}": {
+      "delete": {
+        "description": "An earlier measurement counts again. Without one the numbers are unknown.",
+        "operationId": "delete_measurement_api_content_metrics__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Measurement",
+        "tags": [
+          "content"
+        ]
+      }
+    },
     "/api/content/proposals/{id}": {
       "get": {
         "operationId": "proposal_api_content_proposals__id__get",
@@ -29027,6 +29165,43 @@
           }
         },
         "summary": "Record",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/api/content/publications/{id}": {
+      "delete": {
+        "description": "Removes a wrong record and its measurements. The post itself is not touched.",
+        "operationId": "delete_publication_api_content_publications__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Publication",
         "tags": [
           "content"
         ]
