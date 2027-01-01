@@ -35,7 +35,9 @@ class Plugin:
 
 def plugins() -> dict[str, Plugin]:
     # Imported late: plugins import core modules that import this one.
+    from atlas.agents.foundry.plugin import PLUGIN as foundry
     from atlas.agents.helm.plugin import PLUGIN as helm
+    from atlas.agents.signal.plugin import PLUGIN as signal
     from atlas.agents.vector.plugin import PLUGIN as vector
 
-    return {p.slug: p for p in (helm, vector)}
+    return {p.slug: p for p in (helm, vector, signal, foundry)}

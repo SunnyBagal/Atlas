@@ -45,6 +45,12 @@ class Context(Input):
         "goal",
         "review",
         "decision",
+        "idea",
+        "content_draft",
+        "publication",
+        "product",
+        "work_item",
+        "adr",
     ]
     id: UUID
 
