@@ -7,8 +7,12 @@
 | `apps/api/` (rest), `infra/`, `scripts/` | atlas-backend (Codex, t1b4) |
 | `apps/api/src/atlas/agents/vector/`, `migrations/versions/003_career.py`, `tests/test_vector*` | atlas-vector (T-201) |
 | `apps/api/src/atlas/agents/helm/`, `migrations/versions/004_chief.py`, `tests/test_helm*` | atlas-helm (T-202) |
-| `apps/web/` | atlas-ui |
+| `agents/signal/`, `migrations/versions/005_content.py`, `tests/test_signal*` | atlas-helm (T-301) |
+| `agents/foundry/`, `migrations/versions/006_build.py`, `tests/test_foundry*` | Codex (T-302) |
+| `apps/api/src/atlas/core/secrets.py`, `agents/plugin.py` | orchestrator |
+| `apps/web/` except `features/build/`, `api/build.ts`, `fixtures/build.ts`, `test/build.test.tsx` (T-304, atlas-curriculum) | atlas-ui |
 | `curriculum/` | atlas-curriculum |
 | `tests/e2e/`, `tests/evals/`, `experiments/`, `benchmarks/`, `docs/testing/`, `docs/BLOOD_EXPERIMENT.md`, `.tools/` | atlas-qa (AGY, t1b5) |
 | `.orchestration/out/<TASK>.md` and `.done` | the worker holding that task |
 - 2026-12-31 19:13: Codex reached its usage limit (resets 20:08). Orchestrator temporarily owns `apps/api/` for H1-H3 and J1-J3; Codex must re-read before editing again.
+- 2027-01-01: Codex no longer owns the rest of `apps/api/`; changes there go through the orchestrator. `005` and `006` stay uncommitted until their tables are real. Do not run `alembic upgrade head` on `atlas` before that.
