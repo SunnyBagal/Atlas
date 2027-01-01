@@ -315,3 +315,16 @@ FOUNDRY and RADAR gain an inbox for accepted handoffs: `GET /build/inbox`, `GET 
 - **D.** Evidence from another paper names that paper wherever it is shown, exported or shared. Changing or removing that paper follows J: a cited passage cannot disappear.
 - **H.** `abandon` works without any run. `finish` does not change the plan, and the finding is the owner's text.
 - **I.** The server computes the hash again from the code it received and runs exactly those bytes. `stdout` is masked before it is stored.
+
+# v4.1 amendments: RADAR (from T-404 and T-402; these win over v4)
+`out/T-404-contract.md` (A to Q) and `out/T-402-contract.md` (1 to 14) are part of this contract. Where they differ, or change v4, this decides:
+1. **Contradiction (changes v4).** `contradicted` only for the same scope on the same `observed_on`, or when the owner records it. Otherwise the newer day wins and the difference appears under Changes.
+2. **Denominator.** On import the owner may give `asked:{group, of}|null` ("people in the beta list", 40). `counts.denominator` = `{n, of, group}|null` with `n` = origins. It is shown only when every counted import names the same group with the same `of`. Numbers of different groups are never added.
+3. **Import.** Input items as in T-402 1. `parse` -> `{import_id, items[] with line, duplicate_of|null, same_origin_as|null, problems:[{line, text, reason}], masked:int}`; `problems[].text` is masked too. `POST` -> `{items, counts, added, already}`. `GET /intel/feedback` takes the filters of T-404 F and also returns `notes[]` and `can_undo`.
+4. **Matrix.** Columns as in T-404 B with `last_check` (not `failed_check`); cells with `sources[]`. `comparable` as in T-402 8: same plan, region and user type, all known, at most 30 days apart.
+5. **Clusters.** `POST /intel/clusters/{id}/merge {other_id}`, `/split {item_ids[], task}`, `POST /intel/clusters/undo {decision_id}`. Origins and clusters have separate undo. An undo answers the new list plus `undone`.
+6. **Decided.** 409 code `decided`. Only the fields of the decision are read-only then, except `revisit_when`. Evidence, feedback, snapshots, changes and trials go on, because a trial often follows a decision; they make the memo `stale` and can add a warning.
+7. **Snapshots.** `DELETE` removes its cells too; 409 `in_use` when a memo is based on it. `GET /intel/snapshots` takes `decision_id` or `alternative_id`.
+8. **Memo.** Fields as in T-404 K, `recommendation` required. The demand check (T-402 14) looks for a stated market size, share or willingness to pay. It must not stop a sentence that denies or doubts it ("we do not know if anyone would pay"). 422 `unsupported_demand` names the field and the sentence; `confirm_unsupported:true` saves it, and the memo then shows the sentence as not supported. Exports and shares show private evidence only as a count.
+9. **Estimate.** Formulas as in T-404 Q, with `low:null` for `never` and `within_ceiling:null` when the ceiling lies inside the range. atlas-helm writes `apps/api/tests/estimate_cases.json`; both suites use it.
+10. **History** gains kind `corrected`. `warnings[]` = `{kind, text}`. `stale` of feedback as in T-402 6.
