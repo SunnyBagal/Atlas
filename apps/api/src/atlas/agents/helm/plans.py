@@ -311,12 +311,15 @@ async def propose(body: Propose, db: DB, once: Once):
     await serial(db, day)
     moment = store.now()
     inputs = await gather(db, day, body.minutes)
+    is_today = local(moment, inputs.day.zone) == day
+    if body.from_now and (not is_today or not body.minutes):
+        raise HTTPException(
+            422, "Time from now on needs minutes, and only today has it"
+        )
     base = inputs.base
     before = (await items(db, [base["id"]]))[base["id"]] if base else []
     draft = planner.propose(
-        replace(
-            inputs.day, now=moment if local(moment, inputs.day.zone) == day else None
-        ),
+        replace(inputs.day, now=moment if is_today else None, from_now=body.from_now),
         inputs.tasks,
         [commitment(c) for c in inputs.commitments],
         [b for b in before if b.locked and b.kind != "commitment"],

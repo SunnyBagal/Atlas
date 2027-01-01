@@ -991,3 +991,38 @@ async def test_five_hundred_tasks(client):
             spent.append(time.perf_counter() - began)
         print(f"{min(spent) * 1000:.0f} ms")
         assert min(spent) < 1
+
+
+async def test_an_evening_hour_from_now(client, monkeypatch):
+    today = datetime.now(IST).date()
+    url = "chief/plans/propose"
+    week = await ok(client.get("chief/availability"))
+    body = {k: week[k] for k in ("version", "weekly_minutes", "buffer_percent")}
+    body["weekly_minutes"] = dict.fromkeys(body["weekly_minutes"], 120)
+    await ok(client.put("chief/availability", json=body | {"day_start": "09:00"}))
+    t = await ok(
+        client.post("chief/tasks", json={"title": "Read", "estimate_minutes": 45})
+    )
+    await edit(client, t, status="open", finish_condition="Read once")
+    set_clock(monkeypatch, 18)
+    assert planned(await propose(client, str(today))) == []
+    plan = await propose(client, str(today), minutes=60, from_now=True)
+    assert planned(plan) == ["Read"] and not plan["overbooked_minutes"]
+    first = datetime.fromisoformat(plan["blocks"][0]["start_at"]).astimezone(IST)
+    assert (first.hour, first.minute) == (18, 0)
+    plan = await accept(client, plan)
+    # Moving the block keeps the plan sound.
+    move = {"id": plan["blocks"][0]["id"], "start_at": str(first + timedelta(hours=1))}
+    plan = await ok(
+        client.patch(
+            f"chief/plans/{plan['id']}",
+            json={"version": plan["version"], "blocks": [move]},
+        )
+    )
+    assert plan["overbooked_minutes"] == 0
+    for wrong in (
+        {"date": str(today), "from_now": True},
+        {"date": str(today), "from_now": True, "minutes": 0},
+        {"date": str(today + timedelta(days=1)), "from_now": True, "minutes": 60},
+    ):
+        await fails(client.post(url, json=wrong), 422)

@@ -308,6 +308,41 @@ def test_today_without_a_day_start_is_limited_by_midnight():
     assert ids(plan) == ["b"] and plan.capacity_minutes == 60
 
 
+def test_an_hour_in_the_evening():
+    plan = propose(
+        day(120, now=at("18:12"), from_now=True), [task("a", 45), task("b", 90)]
+    )
+    assert starts(plan) == ["18:15"] and ids(plan) == ["a"]
+    assert plan.capacity_minutes == 120 and plan.overbooked_minutes == 0
+    assert plan.deferred[0]["reason"] == "Needs 90 minutes, 75 left"
+    assert "18:15" in plan.assumptions[0]
+
+
+def test_time_from_now_is_not_used_up_by_the_rest_of_the_day():
+    """Logged work, a past meeting, a later one and kept blocks stay beside it."""
+    kept = [
+        Block("task", "Task l", 60, at("11:00"), task_id="l", locked=True),
+        Block("task", "Task n", 30, at("21:00"), task_id="n", locked=True),
+    ]
+    plan = propose(
+        day(60, now=at("18:00"), from_now=True, spent=200, buffer_percent=20),
+        [task("l"), task("n"), task("a", 45, impact=3), task("b", 10)],
+        [meeting("m", "09:30", "10:30"), meeting("d", "18:30", "19:30")],
+        kept,
+    )
+    # 12 of the 60 minutes are the buffer. No unbroken 45 minutes before the dinner.
+    assert sorted(starts(plan)) == ["11:00", "19:30", "21:00"]
+    assert plan.buffer_minutes == 12 and plan.overbooked_minutes == 0
+    assert plan.deferred[0]["reason"] == "Needs 10 minutes, 3 left"
+
+
+def test_time_from_now_without_a_day_start_and_at_the_end_of_the_day():
+    plan = propose(day(30, start=None, now=at("18:00"), from_now=True), [task("a", 30)])
+    assert starts(plan) == ["18:00"]
+    plan = propose(day(120, now=at("23:30"), from_now=True), [task("a", 45)])
+    assert not ids(plan) and plan.capacity_minutes == 30
+
+
 # Dates
 
 

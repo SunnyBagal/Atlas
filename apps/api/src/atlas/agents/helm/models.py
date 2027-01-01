@@ -311,6 +311,8 @@ class TimeEntry(Input):
 class Propose(Input):
     date: Day
     minutes: Capacity | None = None
+    # `minutes` is time for work from now on. Only for today.
+    from_now: bool = False
 
 
 class BlockPatch(Input):

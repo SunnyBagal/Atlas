@@ -11,3 +11,9 @@ Still to check by me: the last step, the first plan, light theme.
 **Second look: last step, first plan, light.** The last step is clear and light looks as finished as dark. Two more points:
 7. **P1 The first plan at 18:00 proposes 09:00 to 09:45 today**, a time that is over. The setup should end with a plan the owner can use: late in the day, offer tomorrow, or the time that is left today. Look at what the real API does with the current time; if it cannot, tell me the exact request and answer, and I change the backend.
 8. **P2 The first plan opens as a small dialog at the top of a dark, empty page.** This is the moment the setup was for. Show it as a page or a large, calm view: the day, why this is first, what was assumed, and Accept as the one clear action.
+**Third look, 18:12: points 1 to 8 are solved.** Home in the evening, the first day and the plan page are right. Small ones left:
+9. P2 Today after accepting a plan without start times: in "Schedule" the titles are pushed to the right or the middle; they belong at the left, above their length.
+10. P2 "First step: Start with: I can explain it in five sentences" only repeats "Done when". Show a first step only if there is a real one (say where the text comes from if it is the API).
+11. P3 Home at 11:10: two tasks are past their time, but only the sentence says so. Make them reachable from the first card, at 1920 in its empty right half.
+12. P3 LOOM has no first step on the first day: "See how your agents are set up", to /loom.
+Evening planning in the backend: t1b3 does it.

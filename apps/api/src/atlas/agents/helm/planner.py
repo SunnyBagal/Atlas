@@ -65,7 +65,8 @@ class Block:
 class Day:
     """What is known about one day. `minutes` None means capacity is unknown.
 
-    The host sets `now` only when it plans the current day.
+    The host sets `now` only when it plans the current day. `from_now` means that
+    `minutes` is time for work from now on, whatever the day held before.
     """
 
     date: date
@@ -75,6 +76,7 @@ class Day:
     buffer_percent: int = 15
     spent: int = 0
     now: datetime | None = None
+    from_now: bool = False
 
 
 @dataclass
@@ -180,9 +182,7 @@ def remaining(
     fixed time ends later. Time already used before now does not shrink what is left.
     """
     assert day.now is not None and day.minutes is not None
-    step = 5 * 60
-    now = datetime.fromtimestamp(-(-day.now.timestamp() // step) * step, UTC)
-    begin = min(max(start, now), end)
+    begin = min(max(start, rounded(day.now)), end)
     stop = min(start + day.minutes * MINUTE, end)
     fixed = [(b.kind, b.start_at, b.end_at) for b in blocks if b.start_at and b.end_at]
     if day.day_start is None or any(b > stop for _, _, b in fixed):
@@ -192,6 +192,34 @@ def remaining(
     used += sum(minutes([(a, b)]) for k, a, b in past if k != "commitment")
     left = minutes([(begin, max(begin, stop))])
     return begin, min(day.minutes, day.spent + used + left)
+
+
+def extra(
+    day: Day, blocks: Sequence[Block], end: datetime
+) -> tuple[datetime, int, int]:
+    """Earliest start, capacity and new minutes when the owner has time from now on.
+
+    Commitments, kept blocks and work already logged do not use up the new minutes.
+    """
+    assert day.now is not None and day.minutes is not None
+    begin = min(rounded(day.now), end)
+    fixed = [(b.start_at, b.end_at) for b in blocks if b.start_at and b.end_at]
+    ahead = merged((max(a, begin), b) for a, b in fixed if b > begin)
+    room = min(day.minutes, minutes([(begin, end)]) - minutes(ahead))
+    held = minutes(
+        merged(
+            (b.start_at, b.end_at)
+            for b in blocks
+            if b.kind == "commitment" and b.start_at and b.end_at
+        )
+    ) + sum(b.minutes for b in blocks if b.kind != "commitment")
+    return begin, day.spent + held + room, room
+
+
+def rounded(now: datetime) -> datetime:
+    """The next full five minutes."""
+    step = 5 * 60
+    return datetime.fromtimestamp(-(-now.timestamp() // step) * step, UTC)
 
 
 def totals(
@@ -361,7 +389,12 @@ def propose(
     start = window[0]
     if day.day_start is not None:
         start = datetime.combine(day.date, day.day_start, day.zone).astimezone(UTC)
-    if day.now is not None and day.minutes is not None:
+    fresh = None
+    if day.from_now and day.now is not None and day.minutes is not None:
+        start, plan.capacity_minutes, fresh = extra(day, blocks, window[1])
+        clock = start.astimezone(day.zone).strftime("%H:%M")
+        plan.assumptions.append(f"Planned from {clock} with {fresh} minutes for work")
+    elif day.now is not None and day.minutes is not None:
         begin, plan.capacity_minutes = remaining(day, start, blocks, window[1])
         if begin > start and plan.capacity_minutes < day.minutes:
             clock = begin.astimezone(day.zone).strftime("%H:%M")
@@ -371,9 +404,13 @@ def propose(
         start = begin
     capacity = plan.capacity_minutes
     free = None if capacity is None else max(0, capacity - committed - day.spent)
-    buffer = 0 if free is None else free * day.buffer_percent // 100
+    buffer = (
+        0
+        if free is None
+        else (free if fresh is None else fresh) * day.buffer_percent // 100
+    )
     left = None if free is None else free - buffer - sum(b.minutes for b in keep)
-    timed = free is not None and day.day_start is not None
+    timed = free is not None and (day.day_start is not None or fresh is not None)
     taken = merged((b.start_at, b.end_at) for b in blocks if b.start_at and b.end_at)
 
     chosen: dict[str, int] = {b.task_id: 0 for b in keep if b.task_id}
