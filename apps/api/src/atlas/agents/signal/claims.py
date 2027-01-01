@@ -108,9 +108,12 @@ VAGUE = (
     " millions billions couple several lakh lakhs crore crores tenfold"
 ).split()
 UNITS = {
-    alias: name
+    alias.replace("_", " "): name
     for name, aliases in {
-        "%": "% percent pct percentage",
+        "%": "% \u066a percent pct percentage per_cent per-cent",
+        "pp": "pp percentage_points percentage_point percent_points",
+        "\u2030": "\u2030 \u0609 permille per_mille per_mil",
+        "\u2031": "\u2031 \u060a bp bps basis_points basis_point",
         "x": "x × times fold",
         "ms": "ms millisecond milliseconds",
         "s": "s sec secs second seconds",
@@ -133,28 +136,41 @@ UNITS = {
 MAGNITUDE = {"k": 1e3, "m": 1e6, "bn": 1e9, "b": 1e9}
 _UNIT = "|".join(sorted(map(re.escape, UNITS), key=len, reverse=True))
 _WORD = "|".join([*ONES, *TENS, *SCALES, "dozen"])
+_DASH = "-\u2010\u2012\u2013\u2212"
+# Chinese and Japanese numerals are also parts of ordinary words, such as 一般, 万一
+# and 十分. They count as a number only with a unit, a counter or several digits.
+_ONE = "一二三四五六七八九〇零两兩壹贰貳叁參肆伍陆陸柒捌玖弐"
+_TEN = "十百千万萬亿億兆拾佰仟廿卅"
+_HAN = rf"""(?<![{_ONE}{_TEN}])(?!万一|萬一|五十嵐|八百屋|万年筆)(?:
+    百分之\s?[{_ONE}{_TEN}]+
+    |[{_ONE}{_TEN}]+(?=[^\S\n]{{0,3}}(?:(?:{_UNIT})(?![a-z])|\d))
+    |[{_ONE}{_TEN}]+(?=[个個件人倍次名台円元块]|分[钟鐘間间]|小[时時]|ヶ月|か月|公)
+    |(?![一百千万萬亿億兆]+(?![{_ONE}{_TEN}]))[{_ONE}{_TEN}]+(?=[年天秒周週歳岁])
+    |(?=[{_TEN}]*[{_ONE}])(?=[{_ONE}]*[{_TEN}])[{_ONE}{_TEN}]{{2,}}
+    |[{_ONE}]{{3,}})"""
 IDENTIFIER = re.compile(
     r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b[0-9a-f]{32,}\b", re.IGNORECASE
 )
 LINK = re.compile(r"https?://\S+", re.IGNORECASE)
+UNCLEAR = "\ue000"  # stands for a numeral whose value is not certain
 TOKEN = re.compile(
     rf"""(?P<name>(?<![\w.])(?=[\w.-]{{0,60}}\d)[^\W\d_][\w]*(?:[-.]?\w+)*)
     |(?P<version>(?<![\w.])\d+(?:\.\d+){{2,}}(?!\w))
     |(?P<ordinal>(?<![\w.])\d+(?:st|nd|rd|th)\b)
-    |(?P<sign>(?<![\w.)])[-\u2212])?(?P<money>[$\u20b9\u20ac])?\s?
+    |(?P<sign>(?<![\w.)])[{_DASH}](?=[$\u20b9\u20ac%\u066a]?[\d.]))?(?P<money>[$\u20b9\u20ac%\u066a])?\s?
       (?P<digits>\d{{1,3}}(?:,\d{{2,3}})*,\d{{3}}(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?|(?<!\w)\.\d+)
       (?:(?P<size>bn|[kmb])(?![a-z]))?
       (?:[\s-]?(?P<scale>{"|".join(SCALES)})\b)?
-      (?:[\s-]?(?P<unit>{_UNIT})(?![a-z]))?
+      (?:(?:-|[^\S\n]{{0,3}})(?P<unit>{_UNIT})(?![a-z]))?
       (?P<tail>\w+)?
-    |\b(?P<words>(?:{_WORD})(?:(?:[\s-]+(?:and\s+)?)(?:{_WORD}))*)\b(?:[\s-]?(?P<wunit>{_UNIT})(?![a-z]))?
+    |\b(?P<words>(?:{_WORD})(?:(?:-|\s+(?:and\s+)?)(?:{_WORD}))*)\b(?:(?:-|[^\S\n]{{0,3}})(?P<wunit>{_UNIT})(?![a-z]))?
     |\b(?P<times>{"|".join(TIMES)})\b
     |\b(?P<vague>{"|".join(VAGUE)})\b
-    |(?P<other>[\u00b2\u00b3\u00b9\u00bc-\u00be\u2150-\u215e])""",
+    |(?P<unclear>{UNCLEAR}|{_HAN})""",
     re.IGNORECASE | re.VERBOSE,
 )
 RANGE = re.compile(
-    r"\s*(?:-|\u2013|to|and|or|vs\.?|versus|from|\u2192|->)\s*", re.IGNORECASE
+    rf"\s*(?:[{_DASH}\u2014~]|to|and|or|vs\.?|versus|from|\u2192|->)\s*", re.IGNORECASE
 )
 
 
@@ -184,13 +200,42 @@ def _words_value(text: str) -> float | None:
     return total + current
 
 
+# A dash here may be a minus or only a dash: "changed by - 20%".
+MAYBE_MINUS = re.compile(
+    rf"(?:(?:\b(?:by|of|to|from|at|is|was)|=)\s+[{_DASH}]|\u2212)\s+$", re.IGNORECASE
+)
+MINUS_WORD = re.compile(r"\b(?:minus|negative)\s+$", re.IGNORECASE)
+INVISIBLE = re.compile(
+    "[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\u20e3\ue000]"
+)
+
+
+def _readable(text: str) -> tuple[str, list[str]]:
+    """One way of writing for the same number, and the numerals that stay unclear."""
+    text = INVISIBLE.sub("", LINK.sub(" ", IDENTIFIER.sub(" ", text)))
+    unclear: list[str] = []
+    odd = [c for c in set(text) if unicodedata.category(c) in ("Nl", "No")]
+    circled = {
+        c for c in odd if unicodedata.decomposition(c).startswith("<circle> 003")
+    }
+    for c in circled:
+        text = text.replace(c, f" {unicodedata.normalize('NFKC', c)} ")
+    if rest := "".join(re.escape(c) for c in odd if c not in circled):
+        # Inside or after a word it belongs to the word: m\u00b2, CO\u2082.
+        pattern = rf"(?<![\w.,])[\d.,]{{0,20}}[{rest}][\d{rest}]*"
+        unclear = re.findall(pattern, text)
+        text = re.sub(pattern, UNCLEAR, text)
+    text = unicodedata.normalize("NFKC", text.replace("\u2044", "/"))
+    return text.translate({0x2044: "/", 0x066B: ".", 0x066C: ","}), unclear
+
+
 def numbers(text: str) -> list[Number]:
     """Every number in the text, by value. Links and long identifiers are skipped."""
-    text = unicodedata.normalize("NFKC", LINK.sub(" ", IDENTIFIER.sub(" ", text)))
-    text = text.replace("\u2044", "/")
+    text, unclear = _readable(text)
+    marks = iter(unclear)
     found: list[tuple[Number, int, int]] = []
     for m in TOKEN.finditer(text):
-        shown = m[0].strip()
+        shown = next(marks) if m[0] == UNCLEAR else m[0].strip()
         key: Key | None = None
         if m["name"] or m["version"]:
             key = (shown.lower(), "name")
@@ -212,6 +257,18 @@ def numbers(text: str) -> list[Number]:
                 key = (clear, UNITS.get((m["wunit"] or "").lower(), ""))
         elif m["times"]:
             key = (float(TIMES[m["times"].lower()]), "x")
+        amount = key[0] if key else None
+        if key and isinstance(amount, (int, float)) and key[1] != "ordinal":
+            start = m.end() - len(m[0].lstrip())
+            before = text[max(0, start - 16) : start]
+            gap = text[found[-1][2] : start] if found else "start"
+            # "10 -20" may be a range or a negative number.
+            if (m["sign"] and not gap.strip()) or (
+                MAYBE_MINUS.search(before) and not RANGE.fullmatch(gap)
+            ):
+                key = None
+            elif MINUS_WORD.search(before):
+                key = (-amount, key[1])
         found.append((Number(shown, key), m.start(), m.end()))
     # "from 120 to 40 ms": the first number has the unit of the second.
     for i in range(len(found) - 2, -1, -1):

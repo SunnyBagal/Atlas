@@ -97,6 +97,24 @@ def test_plain_sentences_are_not_listed(text):
         ("\uff14\uff10", "40"),
         ("GPT-4", "gpt-4"),
         ("a dozen", "12"),
+        ("10 - 20%", "10% to 20%"),
+        ("10 \u2013 20 %", "10-20%"),
+        ("10 \u2212 20%", "10-20%"),
+        ("120 - 40 ms", "from 120 ms to 40 ms"),
+        ("2026 - 2027", "2026 and 2027"),
+        ("ten - twenty percent", "10-20%"),
+        ("$10 - $20", "$10 to $20"),
+        ("changed by -20%", "changed by \u221220%"),
+        ("changed by \u201320%", "minus 20 percent"),
+        ("\u0664\u0660\u066a", "40%"),
+        ("\u0664\u066b\u0665\u066a", "4.5%"),
+        ("\uff14\uff10\uff05", "40\ufe6a"),
+        ("%40", "40%"),
+        ("40  %", "40%"),
+        ("40\u200f%", "40%"),
+        ("40 per cent", "40%"),
+        ("5\u2030", "5 per mille"),
+        ("\u2463x", "4x"),
     ],
 )
 def test_equal_numbers(a, b):
@@ -126,10 +144,39 @@ def test_equal_numbers(a, b):
         ),
         ("from 120 to 40 ms", "120 ms before, 40 ms after", []),
         ("no number", "", []),
+        ("10 - 20%", "10 hosts, -20% drift", ["10", "20%"]),
+        ("from -20% to 5%", "20% and 5%", ["-20%"]),
+        ("minus 20%", "20%", ["20%"]),
+        ("changed by - 20%", "20%", ["20%"]),
+        ("changed by - 20%", "-20%", ["20%"]),
+        ("10 -20%", "10, -20%", ["-20%"]),
+        ("- 20% faster", "20%", []),
+        ("\u0664\u0660\u066a", "40 files", ["\u0664\u0660\u066a"]),
+        ("40 per cent", "40 files", ["40 per cent"]),
+        ("%40", "40 files", ["%40"]),
+        ("5\u2030", "5%", ["5\u2030"]),
+        ("5 percentage points", "5%", ["5 percentage points"]),
+        ("\u216b cases", "12 cases", ["\u216b"]),
+        ("\u00bd of it", "1 of 2", ["\u00bd"]),
+        ("10\u00b2", "102", ["10\u00b2"]),
+        ("\u4e09\u5341", "30", ["\u4e09\u5341"]),
+        ("\u56db\u5341%", "40%", ["\u56db\u5341"]),
+        ("\u767e\u5206\u4e4b\u56db\u5341", "", ["\u767e\u5206\u4e4b\u56db\u5341"]),
+        ("\u4e8c\u3007\u4e8c\u4e03", "", ["\u4e8c\u3007\u4e8c\u4e03"]),
     ],
 )
 def test_numbers_against_a_source(claim, source, missing):
     assert claims.missing_numbers(claim, [source]) == missing
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["一般", "万一", "十分", "千万", "一方", "三菱", "一点", "統一", "第一", "九州"]
+    + ["五十嵐", "CO\u2082", "m\u00b2", "Phase\u2163"],
+)
+def test_ordinary_words_are_not_unclear_numbers(text):
+    assert all(n.key for n in claims.numbers(text))
+    assert claims.missing_numbers(text, [text]) == []
 
 
 def test_sentence_positions_are_code_points():
@@ -203,8 +250,10 @@ def test_unlisted_sentences():
 @pytest.mark.parametrize(
     "text",
     ["!" * 25000 + "a", "a-" * 12500, "a." * 12500, "1.\n" * 8000, "1," * 12500]
-    + ["one" + " " * 24000 + "x", "![" * 12500, "just " * 5000, "'" * 25000],
-    ids=range(9),
+    + ["one" + " " * 24000 + "x", "![" * 12500, "just " * 5000, "'" * 25000]
+    + ["\u5341" * 25000, "\u56db" * 25000, "\u56db\u5341" * 12500, "\u00bd" * 25000]
+    + ["1,\u00bd" * 8000, "10 - " * 5000, "40" + "  " * 12000 + "%", "minus " * 4000],
+    ids=range(17),
 )
 def test_hostile_text_is_fast(text):
     begin = time.perf_counter()
