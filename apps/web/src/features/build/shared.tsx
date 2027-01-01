@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client';
 import { useSubject } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { Button, Field, IconButton, InlineError, Loaded, Overlay, SaveError, toast, toastError } from '@/ui/kit';
+import { First } from './first';
 import './build.css';
 
 export const WORK: Record<WorkStatus, string> = { doing: 'Doing', review: 'In review', ready: 'Ready', backlog: 'Backlog', done: 'Done', cut: 'Cut' };
@@ -57,17 +58,17 @@ export function HoursInput({ value, onChange }: { value: Hours | null; onChange:
 
 const LAST = 'atlas.foundry.product';
 /** The product every Foundry screen is about. Only its id is remembered between visits. */
-export function Frame({ owner, children }: { /** The product of the record in the address. It wins over the remembered one. */ owner?: string; children: (product: Product) => ReactNode }) {
+export function Frame({ owner, titled, children }: { /** The page itself shows the outcome. */ titled?: boolean; /** The product of the record in the address. It wins over the remembered one. */ owner?: string; children: (product: Product) => ReactNode }) {
   const [params, setParams] = useSearchParams();
   const products = useQuery(buildQ.products());
   const asked = owner ?? params.get('product') ?? localStorage.getItem(LAST);
   return <Loaded query={products} lines={9}>{({ items }) => {
     const current = items.find((p) => p.id === asked) ?? items.find((p) => p.status === 'active') ?? items[0];
-    if (!current) return <First />;
-    return <Inside key={current.id} product={current} all={items} choose={(id) => { localStorage.setItem(LAST, id); setParams({ product: id }); }} locked={Boolean(owner)}>{children(current)}</Inside>;
+    if (!current) return <First done={(p) => { localStorage.setItem(LAST, p.id); setParams({ product: p.id }); }} />;
+    return <Inside key={current.id} product={current} all={items} choose={(id) => { localStorage.setItem(LAST, id); setParams({ product: id }); }} locked={Boolean(owner)} titled={titled}>{children(current)}</Inside>;
   }}</Loaded>;
 }
-function Inside({ product: p, all, choose, locked, children }: { product: Product; all: Product[]; choose: (id: string) => void; locked: boolean; children: ReactNode }) {
+function Inside({ product: p, all, choose, locked, titled, children }: { titled?: boolean; product: Product; all: Product[]; choose: (id: string) => void; locked: boolean; children: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const form = params.get('form');
   const open = (value: string | null) => setParams((old) => { const next = new URLSearchParams(old); if (value) next.set('form', value); else next.delete('form'); return next; }, { replace: !value });
@@ -77,7 +78,7 @@ function Inside({ product: p, all, choose, locked, children }: { product: Produc
     <div className="fd">
       <header className="fd-head">
         {locked || all.length === 1 ? <strong className="clip">{p.name}</strong> : <select className="input fd-switch" aria-label="Product" value={p.id} onChange={(e) => choose(e.target.value)}>{all.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-        <p className="grow clip muted">{PRODUCT[p.status]}{p.is_demo ? ', synthetic data' : ''}. {p.outcome ?? 'No outcome yet'}</p>
+        <p className="grow clip muted">{PRODUCT[p.status]}{p.is_demo ? ', synthetic data' : ''}{titled ? '' : `. ${p.outcome ?? 'No outcome yet'}`}</p>
         <IconButton label="Edit product" small onClick={() => open('product')}><Pencil /></IconButton><Button small onClick={() => open('new')}><Plus />Product</Button>
       </header>
       <div className="fd-body" data-scroll>{children}</div>
@@ -87,14 +88,14 @@ function Inside({ product: p, all, choose, locked, children }: { product: Produc
     </div>
   );
 }
-function ProductForm({ done, label = 'Add product' }: { done: (p: Product) => void; label?: string }) {
+function ProductForm({ done }: { done: (p: Product) => void }) {
   const [form, setForm] = useState({ name: '', outcome: '' });
   const act = useAct(build.createProduct, { quiet: true, after: done });
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim() && !act.isPending) act.mutate({ name: form.name.trim(), outcome: form.outcome.trim() || null }); }}>
       <Field label="Name"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
       <Field label="One outcome" hint="What somebody can do that they cannot do today. You can add it later."><textarea className="input" rows={2} value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })} /></Field>
-      <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={!form.name.trim() && 'Enter a name'}>{label}</Button></div>
+      <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={!form.name.trim() && 'Enter a name'}>Add product</Button></div>
     </form>
   );
 }
@@ -109,10 +110,6 @@ function ProductEdit({ product, close }: { product: Product; close: () => void }
       <SaveError error={act.error} reload={() => { edit.reset(); act.reset(); }} /><div><Button type="submit" variant="primary" why={!edit.form.name.trim() && 'Enter a name'}>Save product</Button></div>
     </form>
   );
-}
-function First() {
-  const [, setParams] = useSearchParams();
-  return <div className="page fd-first"><div className="page-head"><div><h1>What do you want to build?</h1><p>Name it and write one outcome. Foundry then asks at most three questions.</p></div></div><ProductForm label="Start the brief" done={(p) => setParams({ product: p.id })} /></div>;
 }
 /** A list and one open record. */
 export function useOpen(key: string): (patch: string | null) => void {

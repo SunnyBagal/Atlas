@@ -32,7 +32,7 @@ describe('fixtures follow the contract', () => {
 describe('unknown values', () => {
   it('are never written as zero', () => {
     expect([percent(null), points(null), duration(null), cost(null)]).toEqual(['not measured', 'not measured', 'not measured', 'unknown']);
-    expect([percent(0), points(0), duration(0), cost(0)]).toEqual(['0.0%', '0.0 pp', '0 ms', '$0.00']);
+    expect([percent(0), points(0), duration(0), cost(0)]).toEqual(['0.0%', '0.0 points', '0 ms', '$0.00']);
   });
   it('lists a case without a reference as not scored', () => {
     renderAlone(<><TransitionLabel id="awaiting_reference" /><Grade answer={1} expected={null} /></>);
@@ -69,7 +69,7 @@ describe('transition filter', () => {
   it('moves with j and k, opens with Enter, and gives focus back', async () => {
     const user = userEvent.setup();
     renderApp('/lens/compare/cmp-1?transition=regressed');
-    await screen.findByRole('button', { name: 'res-008' });
+    await screen.findByRole('button', { name: 'res-029' });
     await user.keyboard('jj');
     const second = document.activeElement as HTMLElement;
     expect(second).toHaveTextContent('res-029');

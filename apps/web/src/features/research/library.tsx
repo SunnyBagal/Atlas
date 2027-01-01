@@ -9,6 +9,7 @@ import { useEdit } from '@/features/chief/shared';
 import { plural } from '@/ui/format';
 import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, Partial, SaveError, toast } from '@/ui/kit';
 import { saveFile } from '@/app/overlays';
+import { First } from './first';
 import { ACCESS, byline, Confirm, identity, KIND, Lines, Options, READ, readNumber, score, useAct, useGo } from './shared';
 
 export default function Library() {
@@ -27,6 +28,8 @@ export default function Library() {
   const topics = [...new Set(everything.data?.items.flatMap((p) => p.topics))].toSorted();
   const current = collections.data?.items.find((c) => c.id === filter.collection_id);
   const choice = (key: string, value: string | null, label: string, n?: number) => <button key={`${key}${value}`} type="button" className="rs-choice" aria-pressed={(params.get(key) ?? null) === value} onClick={() => { choose([]); go({ [key]: value }); }}><span className="grow">{label}</span>{n === undefined ? null : <span className="muted">{n}</span>}</button>;
+  if (everything.data && !everything.data.items.length && !form) return <First />;
+  const order = { reading: 0, unread: 1, read: 2 } as const;
   return (
     <div className="split rs-library">
       <nav aria-label="Filters" className="rs-filters">
@@ -39,7 +42,7 @@ export default function Library() {
         <Loaded query={papers} lines={8}>{({ items, next_cursor }) => items.length ? <>
           <div className="row spread wrap rs-bar"><label className="check"><input type="checkbox" checked={items.every((p) => chosen.includes(p.id))} onChange={(e) => choose(e.target.checked ? items.map((p) => p.id) : [])} />{chosen.length ? `${chosen.length} chosen` : next_cursor ? `First ${plural(items.length, 'paper')}` : plural(items.length, 'paper')}</label>
             <div className="row wrap"><Button small why={!chosen.length && 'Choose papers first'} onClick={() => go({ form: 'collect' })}>Collections</Button><Button small why={!chosen.length && 'Choose papers first'} onClick={() => go({ form: 'export' })}>Export citations</Button></div></div>
-          <ul className="rs-rows">{items.map((p) => <Row key={p.id} paper={p} chosen={chosen.includes(p.id)} choose={(on) => choose(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</ul><Partial more={next_cursor} />
+          <ul className="panel rs-shelf">{items.toSorted((x, y) => order[x.read] - order[y.read]).map((p) => <Row key={p.id} paper={p} chosen={chosen.includes(p.id)} choose={(on) => choose(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</ul><Partial more={next_cursor} />
         </> : filtered ? <Empty title="No paper matches" action={<Button onClick={() => { setTyped(''); go({ read: null, in: null, topic: null }); }}>Show all papers</Button>}>Change the words or the filters.</Empty> : <Empty title="No papers yet" action={<div className="row wrap"><Button variant="primary" onClick={() => go({ form: 'new' })}>Add a paper</Button><Link className="btn" to="/prism/discover">Search for papers</Link></div>}>Add one you want to read. You can attach its PDF afterwards.</Empty>}</Loaded>
       </div>
       <Overlay open={form === 'new'} onClose={close} title="Add a paper" kind="sheet"><PaperForm done={(p) => void navigate(`/prism/library/${p.id}`)} /></Overlay>
@@ -55,7 +58,8 @@ function Row({ paper: p, chosen, choose }: { paper: Paper; chosen: boolean; choo
       <input type="checkbox" aria-label={`Choose ${p.title}`} checked={chosen} onChange={(e) => choose(e.target.checked)} />
       <Link to={`/prism/library/${p.id}`} className="grow"><h2>{p.title}</h2><span className="muted">{byline(p)}{p.venue ? `, ${p.venue}` : ''}</span>
         {p.triage?.relevance.reason ? <span>{p.triage.relevance.reason}</span> : null}{p.publication_status === 'withdrawn' ? <span className="bad">Withdrawn</span> : p.publication_status === 'superseded' ? <span className="warn">A newer version exists</span> : null}</Link>
-      <div className="rs-facts"><span>{KIND[p.kind]}, {ACCESS[p.access].toLowerCase()}</span><span className="muted">{identity(p)}</span><span className="muted">{[READ[p.read], score(p.triage).toLowerCase(), p.is_demo ? 'synthetic' : null].filter(Boolean).join(', ')}</span></div>
+      <p className="rs-facts" data-read={p.read}><strong><i aria-hidden />{READ[p.read]}</strong><span className="muted">{p.triage ? score(p.triage) : 'Not rated'}{p.is_demo ? ', synthetic' : ''}</span></p>
+      <p className="rs-facts"><span>{KIND[p.kind]}, {ACCESS[p.access].toLowerCase()}</span><span className="muted">{identity(p)}</span></p>
     </li>
   );
 }

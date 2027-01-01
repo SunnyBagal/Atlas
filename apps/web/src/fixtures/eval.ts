@@ -1,6 +1,6 @@
 // Synthetic evaluation data. Counts are computed from the rows below with the contract's rules, never typed in.
 import type * as T from '@/api/types';
-import { ago, DAY, fakeHash, rng } from './util';
+import { ago, DAY, fakeHash, rng, scenario } from './util';
 
 export type Row = {
   id: string; expected: 0 | 1 | null; a: 0 | 1 | null; b: 0 | 1 | null; input: string; expected_text: string; a_output: string | null; b_output: string | null;
@@ -179,4 +179,11 @@ export function validate(format: string, content: string): T.Validation & { rows
     valid: !errors.length, row_count: rows.length, errors, duplicate_ids: [...duplicates], columns: [...new Set(rows.flatMap((r) => Object.keys(r)))], preview: rows.slice(0, 5),
     rows: rows.map((r) => ({ input: '', expected_text: '', a_output: null, b_output: null, a_latency_ms: null, b_latency_ms: null, a_status: 'ok', b_status: 'ok', group: String(r.id), split: '', tags: [], ...r }) as unknown as Row),
   };
+}
+
+// The first day is what the seed gives a new ATLAS: one tutorial dataset, no contract, no run.
+if (scenario() === 'fresh') {
+  for (const list of [contracts, comparisons, evalRuns]) list.length = 0;
+  datasets.splice(0, 1);
+  datasets[0]!.name = 'Paired replay tutorial';
 }

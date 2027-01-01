@@ -1,52 +1,72 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { type Candidate, research, researchQ, type Search, type Source, type Topics } from '@/api/research';
+import { type Candidate, type Paper, research, researchQ, type Search, type Source, type Topics } from '@/api/research';
 import { useParam } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { date, fromNow, plural } from '@/ui/format';
 import { Button, Empty, Field, InlineError, Loaded, Loading, Overlay, SaveError, toast } from '@/ui/kit';
-import { byline, Lines, useAct, useSettled } from './shared';
+import { Lead } from '@/ui/lead';
+import { Ask } from './ask';
+import { First } from './first';
+import { openPoint } from './review';
+import { ACCESS, byline, judged, Lines, place, useAct, useSettled, writeSpot } from './shared';
 
 export default function Discover() {
   const sources = useQuery(researchQ.sources());
-  return <Loaded query={sources} lines={7}>{({ items }) => items[0] ? <Desk source={items[0]} /> : <Empty title="No source is set up">You can still add papers by hand in the library.</Empty>}</Loaded>;
+  const papers = useQuery(researchQ.allPapers());
+  const [search] = useParam('search');
+  return <Loaded query={papers} lines={7}>{({ items: all }) => !all.length && !search ? <First /> : <Loaded query={sources} lines={7}>{({ items }) => <Desk source={items[0]} papers={all} />}</Loaded>}</Loaded>;
 }
-function Desk({ source }: { source: Source }) {
+function Desk({ source, papers }: { source: Source | undefined; papers: Paper[] }) {
   const searches = useQuery(researchQ.searches());
   const topics = useQuery(researchQ.topics());
   const [picked, pick] = useParam('search');
   const [form, setForm] = useParam('form');
   const open = picked ?? searches.data?.items[0]?.id ?? null;
   return (
-    <div className="split">
-      <div>
-        <section className="rs-side"><div className="row spread"><h2>My topics</h2><Button small variant="plain" onClick={() => setForm('topics')}>Edit</Button></div>
-          {topics.error ? <InlineError error={topics.error} /> : topics.data ? <><p>{topics.data.watch.join(', ') || <span className="muted">None yet. Topics mark the results that matter to you.</span>}</p>{topics.data.exclude.length ? <p className="muted">Not interested in: {topics.data.exclude.join(', ')}</p> : null}</> : <Loading lines={2} />}</section>
-        <h2 className="rs-group">Recent searches</h2>
-        {searches.error ? <InlineError error={searches.error} /> : searches.data?.items.length ? searches.data.items.map((s) => <button key={s.id} type="button" className="pick" aria-current={s.id === open} onClick={() => pick(s.id)}><span>{s.query}</span><span className="muted">{s.status === 'running' ? 'Searching' : s.status === 'failed' ? 'Failed' : `${plural(s.candidates.length, 'result')}, ${fromNow(s.searched_at)}`}</span></button>) : <p className="rs-side muted">{searches.data ? 'None yet' : 'Loading'}</p>}
-      </div>
-      <div className="page rs-page">
-        <div className="page-head"><div><h1>Find papers</h1><p>{source.last_success_at ? `${source.name} last answered ${fromNow(source.last_success_at)}.` : `${source.name} has not been asked yet.`}{source.last_error ? ` The last error: ${source.last_error}` : ''}</p></div></div>
-        <Ask source={source} found={pick} />
-        {open ? <Results key={open} id={open} /> : null}
+    <div className="page rs-discover"><h1 className="sr">Discover</h1>
+      {papers.length ? <Next papers={papers} /> : null}
+      <div className="rs-two">
+        <section className="stack" aria-label="Find papers"><div><h2>Find papers</h2>{source ? <p className="muted">{source.last_success_at ? `${source.name} last answered ${fromNow(source.last_success_at)}.` : `${source.name} has not been asked yet.`}{source.last_error ? ` The last error: ${source.last_error}` : ''}</p> : null}</div>
+          {source ? <Ask source={source} found={pick} /> : <p>No source is set up. You can still <Link className="link" to="/prism/library?form=new">add papers by hand</Link>.</p>}
+          {open ? <Results key={open} id={open} /> : null}</section>
+        <aside aria-label="Topics and searches">
+          <section className="stack tight"><div className="row spread"><h2>My topics</h2><Button small onClick={() => setForm('topics')}>Edit</Button></div>
+            {topics.error ? <InlineError error={topics.error} /> : topics.data ? <>{topics.data.watch.length ? <ul className="rs-topics">{topics.data.watch.map((t) => <li key={t}>{t}</li>)}</ul> : <p className="muted">None yet. Topics mark the results that matter to you.</p>}{topics.data.exclude.length ? <p className="muted">Not interested in: {topics.data.exclude.join(', ')}</p> : null}</> : <Loading lines={2} />}</section>
+          <section className="stack tight"><h2>Recent searches</h2>
+            {searches.error ? <InlineError error={searches.error} /> : searches.data?.items.length ? <div className="rs-recent">{searches.data.items.map((s) => <button key={s.id} type="button" className="pick" aria-current={s.id === open} onClick={() => pick(s.id)}><span>{s.query}</span><span className="muted">{s.status === 'running' ? 'Searching' : s.status === 'failed' ? 'Failed' : `${plural(s.candidates.length, 'result')}, ${fromNow(s.searched_at)}`}</span></button>)}</div> : <p className="muted">{searches.data ? 'None yet' : 'Loading'}</p>}</section>
+        </aside>
       </div>
       <Overlay open={form === 'topics'} onClose={() => setForm(null)} title="My topics">{topics.data ? <TopicsForm topics={topics.data} close={() => setForm(null)} /> : <Loading />}</Overlay>
     </div>
   );
 }
-function Ask({ source, found }: { source: Source; found: (id: string) => void }) {
-  const [words, setWords] = useState('');
-  const [max, setMax] = useState('10');
-  const enable = useAct((on: boolean) => research.enableSource(source.id, on));
-  const search = useAct(() => research.search({ source: source.id, query: words.trim(), max: Number(max) }), { quiet: true, after: (out) => found(out.search.id) });
-  if (!source.enabled) return <div className="note stack"><p><strong>{source.name} is switched off.</strong> Nothing is sent until you switch it on and search.</p><p className="muted">What a search sends: {source.sends}</p><div className="row wrap"><Button variant="primary" why={enable.isPending && 'Saving'} onClick={() => enable.mutate(true)}>Switch on {source.name}</Button><Link className="btn" to="/prism/library?form=new">Add a paper by hand</Link></div></div>;
+/** The paper to go on with, and what its review still needs. */
+function Next({ papers }: { papers: Paper[] }) {
+  const reviews = useQuery(researchQ.reviews());
+  if (reviews.isError) return <InlineError error={reviews.error} />;
+  if (!reviews.data) return <div className="ld panel"><Loading lines={4} /></div>;
+  const drafts = reviews.data.items.filter((r) => r.status === 'draft');
+  const draftOf = (p: Paper) => drafts.find((r) => r.paper_id === p.id);
+  const reading = papers.filter((p) => p.read === 'reading');
+  const good = papers.filter((p) => p.publication_status !== 'withdrawn');
+  const unread = good.filter((p) => p.read === 'unread');
+  const paper = reading.find(draftOf) ?? reading[0] ?? good.find(draftOf) ?? unread.find((p) => p.access === 'full_text') ?? unread[0];
+  if (!paper) return <Lead agent="prism" when="Nothing waits" title="You have read every paper in your library" why="Search for a new one below, or compare what you have." actions={<Link className="btn lg" to="/prism/library">Open the library</Link>} />;
+  const review = draftOf(paper);
+  const points = review?.blockers ?? [];
+  const claim = review?.claims.find((c) => c.evidence.some((e) => e.relation === 'supports')) ?? review?.claims[0];
+  const quote = claim?.evidence.find((e) => e.relation === 'supports') ?? claim?.evidence[0];
+  const at = `/prism/library/${paper.id}`;
+  const started = paper.read === 'reading' || Boolean(review);
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (words.trim() && !search.isPending) search.mutate(undefined); }}>
-      <div className="rs-ask"><Field label="Search words"><input className="input" value={words} onChange={(e) => setWords(e.target.value)} /></Field><Field label="Results"><select className="input" value={max} onChange={(e) => setMax(e.target.value)}>{[5, 10, 25].map((n) => <option key={n}>{n}</option>)}</select></Field><Button type="submit" variant="primary" why={!words.trim() ? 'Enter what to look for' : search.isPending && 'Searching'}>Search</Button></div>
-      <p className="muted">Sent to {source.name}: {source.sends} <button type="button" className="link" onClick={() => enable.mutate(false)}>Switch off</button></p>
-      <InlineError error={search.error} />
-    </form>
+    <Lead agent="prism" when={started ? 'Go on reading' : 'Read next'} title={paper.title} why={[byline(paper), ACCESS[paper.access].toLowerCase(), paper.is_demo ? 'synthetic data' : ''].filter(Boolean).join(', ')}
+      actions={<><Link className="btn primary lg" to={at}>{started ? 'Open the paper' : paper.access === 'metadata_only' ? 'Open it and add the text' : 'Start reading'}</Link><Link className="btn lg" to="/prism/library">Library</Link></>}
+      side={claim ? <div className="rs-link"><div className="rs-link-claim"><p className="muted">{claim.by === 'authors' ? 'The authors say' : 'My view'}</p><p>{claim.text}</p>{judged(claim)[1] === 'warn' ? <p className="warn">{judged(claim)[0]}</p> : null}</div>{quote ? <Link className="rs-link-quote" to={`${at}?view=review&claim=${claim.id}&spot=${encodeURIComponent(writeSpot(quote))}`}><mark data-active>{quote.quote}</mark><span className="muted">{quote.paper_id === paper.id ? '' : `${quote.paper_title}, `}{place(quote)}</span></Link> : <p className="rs-link-quote" data-open>No sentence behind it yet</p>}</div>
+        : paper.triage?.relevance.reason ? <div className="rs-abstract"><p className="muted">Why you kept it</p><p>{paper.triage.relevance.reason}</p></div> : paper.abstract ? <div className="rs-abstract"><p className="muted">Abstract</p><p>{paper.abstract}</p></div> : undefined}>
+      {review ? points.length ? <p className="rs-needs"><strong>Its review still needs: </strong>{openPoint(points[0]!, review)}{points.length > 1 ? <span className="muted"> And {plural(points.length - 1, 'more point')}.</span> : null}</p> : <p className="rs-needs"><strong>Its review can be made final.</strong></p> : started ? <p className="rs-needs">It has no review yet. Start with what the paper asks.</p> : null}
+    </Lead>
   );
 }
 function Results({ id }: { id: string }) {

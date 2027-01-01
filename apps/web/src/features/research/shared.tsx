@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '@/api/client';
-import { type Access, type ClaimKind, type Evidence, type Paper, type PaperKind, type Publication, type ReadState, type ReviewField, research, researchQ, type ShareTarget, type Stance, type SuggestPart, type Triage } from '@/api/research';
+import { type Claim, type Access, type ClaimKind, type Evidence, type Paper, type PaperKind, type Publication, type ReadState, type ReviewField, research, researchQ, type ShareTarget, type Stance, type SuggestPart, type Triage } from '@/api/research';
 import { approvalPage } from '@/app/names';
 import { Button, Field, InlineError, Loading, Overlay, toast, toastError } from '@/ui/kit';
 import './research.css';
@@ -14,6 +14,8 @@ export const PUBLICATION: Record<Publication, string> = { current: 'Current vers
 export const READ: Record<ReadState, string> = { unread: 'Unread', reading: 'Reading', read: 'Read' };
 export const BASIS = { full_text: 'the full text', abstract: 'the abstract only', metadata: 'the title and authors only' } as const;
 export const CLAIM: Record<ClaimKind, string> = { claim: 'Claim', result: 'Result', limitation: 'Limitation', hypothesis: 'Hypothesis' };
+/** The owner's judgement in words. A passage against a supported claim must not be hidden behind the green word. */
+export const judged = (c: Claim): [text: string, tone: string] => { const against = c.evidence.filter((e) => e.relation === 'contradicts').length; return c.stance === 'supported' && against ? [`Supported, but ${against === 1 ? 'one passage speaks' : `${against} passages speak`} against it`, 'warn'] : STANCE[c.stance]; };
 export const STANCE: Record<Stance, [string, string]> = { supported: ['Supported', 'good'], contradicted: ['Contradicted', 'bad'], unclear: ['Unclear', 'muted'] };
 export const FIELD: Record<ReviewField, string> = { question: 'Research question', background: 'Background', method: 'Method', data: 'Data', baselines: 'Baselines', metrics: 'Metrics', assumptions: 'Assumptions', limitations: 'Limitations', critique: 'My critique', replication: 'How to repeat it' };
 export const FIELDS = Object.keys(FIELD) as ReviewField[];

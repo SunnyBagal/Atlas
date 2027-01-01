@@ -71,7 +71,8 @@ describe('the RADAR fixtures keep the rules of the contract', () => {
 describe('the RADAR screens', () => {
   it('opens with the question, and with the strongest support and objection', async () => {
     renderApp('/radar/decisions/dec-1'); expect(await screen.findByRole('heading', { level: 1, name: 'Would a local rewrite tool save me time?' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Strongest support' })).toBeInTheDocument(); await waitFor(() => expect(screen.getAllByText('Five timed rewrites').length).toBeGreaterThan(1)); expect(screen.getByRole('link', { name: '7 records from 5 origins' })).toBeInTheDocument();
+    const support = await screen.findByRole('region', { name: 'For it' }); const objection = screen.getByRole('region', { name: 'Against it' });
+    expect(within(within(support).getAllByRole('listitem')[0]!).getByText('Five timed rewrites')).toBeInTheDocument(); expect(within(support).getAllByText('Seen by you').length).toBeGreaterThan(0); expect(within(within(objection).getAllByRole('listitem')[0]!).getByText('Clearline now marks changed numbers')).toBeInTheDocument(); expect(screen.getByRole('link', { name: '7 records from 5 origins' })).toBeInTheDocument();
   });
   it('uses shared research as evidence, once', async () => {
     const user = userEvent.setup(); renderApp('/radar/decisions/dec-1'); await user.click(await button('Use as evidence: Paper review: marking changed facts'));
@@ -96,7 +97,7 @@ describe('the RADAR screens', () => {
   });
   it('names records and origins together, and folds copies', async () => {
     const user = userEvent.setup(); renderApp('/radar/feedback?decision=dec-1'); expect(await screen.findByRole('heading', { level: 1, name: '7 records from 5 origins' })).toBeInTheDocument();
-    const group = within(screen.getByRole('region', { name: 'Keep the facts when shortening' })); expect(group.getByText('3 origins')).toBeInTheDocument(); expect(group.getByText('5 records')).toBeInTheDocument(); expect(group.getByText(/2 more records from the same origin/)).toBeInTheDocument();
+    const group = within(screen.getByRole('region', { name: 'Keep the facts when shortening' })); expect(screen.getByRole('region', { name: 'Keep the facts when shortening' })).toHaveTextContent('3 origins'); expect(group.getByText('5 records')).toBeInTheDocument(); expect(group.getByText(/2 more records from the same origin/)).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /^Choose: A name was swapped/ })); await user.click(screen.getByRole('checkbox', { name: /^Choose: I would love/ })); await user.click(await button('Same origin')); const box = within(await screen.findByRole('dialog')); await user.type(box.getByRole('textbox'), 'The same person'); await user.click(box.getByRole('button', { name: 'Count as one' }));
     expect(await screen.findByRole('heading', { level: 1, name: '7 records from 4 origins' })).toBeInTheDocument(); await user.click(await button('Undo the last origin change')); expect(await screen.findByRole('heading', { level: 1, name: '7 records from 5 origins' })).toBeInTheDocument();
   });
@@ -160,4 +161,11 @@ describe('a slow answer', () => {
       await screen.findByText('The decision is open again', {}, { timeout: 4000 }); await new Promise((done) => { setTimeout(done, 150); }); expect(screen.getByRole('dialog', { name: 'Decide' })).toBeInTheDocument();
     } finally { setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
   });
+});
+it('names the gap that matters most in the comparison, and where the evidence is only a guess', async () => {
+  const user = userEvent.setup(); renderApp('/radar/alternatives?decision=dec-1');
+  const next = await screen.findByRole('region', { name: 'Next' });
+  expect(next).toHaveTextContent(/is not checked yet|could not be checked|has open answers/);
+  await user.click(within(next).getByRole('button'));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });

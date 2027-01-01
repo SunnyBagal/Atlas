@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Undo2 } from 'lucide-react';
-import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { type Application, career, cq, type Stage } from '@/api/career';
 import { useHotkeys, useStored } from '@/app/hooks';
 import { plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Overlay, Partial, toastError } from '@/ui/kit';
+import { FirstVisit, NextStrip } from '@/ui/first-visit';
+import { Button, Field, InlineError, Loaded, Overlay, Partial, toastError } from '@/ui/kit';
 import { ApplicationSheet } from './application';
 import { day, isFinal, rate, STAGE_ORDER, STAGES, today } from './shared';
 
@@ -59,11 +60,16 @@ export default function Pipeline() {
             <header className="vc-pipe-head"><h1>Pipeline</h1>
               {stats.data ? <p className="muted">{plural(stats.data.applied, 'application')} sent by you in the last 90 days. Any answer: {rate(stats.data.response_rate)}. Interview: {rate(stats.data.interview_rate)}.</p> : <p className="muted">{stats.error ? 'The counts did not load.' : 'Counting'}</p>}
               <div className="row"><Button small variant="plain" aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</Button><Button small variant="plain" aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</Button></div></header>
+            <NextUp items={all} onOpen={(a) => void navigate(`/vector/pipeline/${a.id}`)} />
             {view === 'board' ? <Board items={all} onMove={ask} onOpen={(a) => void navigate(`/vector/pipeline/${a.id}`)} /> : <Table items={all} onMove={ask} onOpen={(a) => void navigate(`/vector/pipeline/${a.id}`)} />}
             <Partial more={next_cursor} />
             <div className="vc-undo" role="status">{last ? <><span>{last.text}</span><Button small why={busy && 'Saving'} onClick={() => undo.mutate(last.id)}><Undo2 />Undo <kbd>U</kbd></Button></> : <span className="muted vc-keys">{view === 'board' ? 'Drag a card, or focus it and press Shift with an arrow key. ' : ''}Changing the stage only records what you did.</span>}</div>
           </div>
-        ) : <><h1 className="sr">Pipeline</h1><Empty title="Your pipeline is empty" action={<Button variant="primary" onClick={() => void navigate('/vector/opportunities')}>Go to opportunities</Button>}>Save a job to start tracking it here.</Empty></>}
+        ) : <FirstVisit title="Know where each application stands" action={<Button variant="primary" className="lg" onClick={() => void navigate('/vector/opportunities')}>Choose a job to track</Button>}
+          steps={[{ title: 'Save a job', text: 'From its page, with one button.' }, { title: 'Prepare it', text: 'Draft a résumé or a letter from claims you confirmed.' }, { title: 'Apply yourself', text: 'Then record the day. Atlas never sends an application.' }, { title: 'Follow up', text: 'Set a date, and it comes first here when it is due.' }]}
+          example={<div className="vc-ex-board">{([['Preparing', 'Evaluation engineer', 'Harbour Labs', ''], ['Applied', 'ML engineer', 'Linden AI', 'Follow-up due'], ['Interview', 'Data engineer', 'Oak Metrics', '']] as const).map(([stage, title, at, due]) => <div key={stage}><p className="muted">{stage}</p><div className="vc-ex-card"><strong>{title}</strong><span className="muted">{at}</span>{due ? <span className="warn">{due}</span> : null}</div></div>)}</div>}>
+          Every job you save moves through the same stages here, from the first look to the offer.
+        </FirstVisit>}
         {asking ? <AppliedDialog move={asking} error={move.error} busy={move.isPending} onClose={() => setAsking(null)} onSave={(on, note) => move.mutate({ ...asking, on, note })} /> : null}
         {id ? <ApplicationSheet id={id} onClose={() => void navigate('/vector/pipeline')} /> : null}
       </>
@@ -83,6 +89,18 @@ function AppliedDialog({ move, error, busy, onClose, onSave }: { move: Move; err
   );
 }
 
+/** The application that needs the owner first: a follow-up that was due, then the next date, then one not sent yet. */
+function NextUp({ items, onOpen }: { items: Application[]; onOpen: (a: Application) => void }) {
+  const dated = items.filter((a) => a.follow_up_on && !isFinal(a.status)).toSorted((a, b) => a.follow_up_on!.localeCompare(b.follow_up_on!));
+  const late = dated.filter(overdue);
+  const a = late[0] ?? items.find((x) => x.status === 'preparing') ?? dated[0] ?? items.find((x) => x.status === 'saved');
+  if (!a) return null;
+  const sent = a.applied_on ? `You applied on ${day(a.applied_on)}. ` : '';
+  const [title, why] = overdue(a) ? [`Follow up with ${a.job.employer}`, `${sent}The follow-up was due ${day(a.follow_up_on)}${late.length > 1 ? `, and ${plural(late.length - 1, 'other')} ${late.length === 2 ? 'is' : 'are'} late too` : ''}.`]
+    : a.status === 'preparing' ? [`Finish the application to ${a.job.employer}`, a.drafts.length ? `${plural(a.drafts.length, 'draft')} started, not sent yet.` : 'No draft yet, and not sent.']
+      : a.follow_up_on ? [`Next: ${a.job.employer}`, `${sent}Follow up on ${day(a.follow_up_on)}.`] : [`Start the application to ${a.job.employer}`, 'You saved it and did nothing with it yet.'];
+  return <div className="vc-next"><NextStrip title={title} action={<Button variant="primary" onClick={() => onOpen(a)}>Open application</Button>}>{a.job.title}. {why}</NextStrip></div>;
+}
 type ViewProps = { items: Application[]; onMove: (m: Move) => void; onOpen: (a: Application) => void };
 function Board({ items, onMove, onOpen }: ViewProps) {
   const [dragged, setDragged] = useState<Application | null>(null);
@@ -106,9 +124,9 @@ function Board({ items, onMove, onOpen }: ViewProps) {
     onDrop: (e: DragEvent) => { e.preventDefault(); setOver(null); if (dragged) onMove({ app: dragged, to: stage }); setDragged(null); },
   });
   return (
-    <div className="vc-board" ref={root} data-dragging={dragged ? true : undefined}>
+    <div className="vc-board" ref={root} style={{ '--stages': STAGE_ORDER.map((s) => (column(s).length ? 'minmax(170px, 1fr)' : '114px')).join(' ') } as CSSProperties} data-dragging={dragged ? true : undefined}>
       {STAGE_ORDER.map((stage) => (
-        <section key={stage} aria-label={`${STAGES[stage]}, ${column(stage).length}`} className={`vc-col ${isFinal(stage) ? 'final' : ''} ${over === stage ? 'over' : ''}`} {...drop(stage)}>
+        <section key={stage} aria-label={`${STAGES[stage]}, ${column(stage).length}`} data-empty={!column(stage).length || undefined} className={`vc-col ${isFinal(stage) ? 'final' : ''} ${over === stage ? 'over' : ''}`} {...drop(stage)}>
           <h2>{STAGES[stage]} <span className="muted">{column(stage).length}</span></h2>
           <ul>{column(stage).map((a) => (
             <li key={a.id}><button type="button" className="vc-card" data-card={a.id} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'move'; setDragged(a); }} onDragEnd={() => { setDragged(null); setOver(null); }} onKeyDown={(e) => keys(e, a)} onClick={() => onOpen(a)}>

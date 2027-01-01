@@ -2,26 +2,62 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CircleDashed, Plus, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { career, type CareerSkill, cq, type InboxItem, type Profile, type WorkMode } from '@/api/career';
+import { career, type CareerSkill, type ComponentName, cq, type InboxItem, type Profile, type WorkMode } from '@/api/career';
 import { agentName } from '@/app/agents';
 import { useParam } from '@/app/hooks';
 import { date, words } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Field, IconButton, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
-import { lines, MODES, Outside, SaveError } from './shared';
+import { COMPONENTS, lines, MODES, Outside, SaveError } from './shared';
 
 export default function ProfilePage() {
   const profile = useQuery(cq.profile());
   const inbox = useQuery(cq.inbox());
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ['career'] });
+  const p = profile.data;
+  const shared = inbox.data?.items.length ? <section className="stack" aria-label="Shared with you"><h2>Shared with Vector</h2><ul className="list panel vc-inbox">{inbox.data.items.flatMap((h) => h.artifacts.map((a) => <Shared key={`${h.handoff_id}-${a.id}`} item={h} artifact={a} />))}</ul></section> : null;
+  if (p && !p.headline && !p.target_roles.length && !p.locations.length && !p.work_modes.length) {
+    return (
+      <>
+        <FirstVisit title="What kind of job do you want?" action={<Wanted key={p.version} profile={p} refresh={refresh} />} label="What each answer changes in a match" example={<Changes />}
+          steps={[{ title: 'Add your résumé', text: 'Its lines become claims that you confirm.', to: '/vector/documents?add=1' }, { title: 'Name your skills', text: 'Below on this page, each with what shows it.' }, { title: 'Paste a listing', text: 'Then you see what fits and why.', to: '/vector/opportunities' }]}>
+          Three answers are enough to start. What you leave empty stays unknown, and a match says so.
+        </FirstVisit>
+        <div className="page vc-profile"><InlineError error={inbox.error} />{shared}<Skills /><details><summary>All other fields: level, pay, limits, where you may work, links</summary><div className="vc-all"><About key={p.version} profile={p} refresh={refresh} /></div></details></div>
+      </>
+    );
+  }
   return (
     <div className="page vc-profile"><header className="page-head"><div><h1>Profile</h1><p>Matches and drafts use only what you write or confirm here. What you leave empty stays unknown.</p></div></header>
-      <InlineError error={inbox.error} />
-      {inbox.data?.items.length ? <section className="stack" aria-label="Shared with you"><h2>Shared with Vector</h2><ul className="list panel vc-inbox">{inbox.data.items.flatMap((h) => h.artifacts.map((a) => <Shared key={`${h.handoff_id}-${a.id}`} item={h} artifact={a} />))}</ul></section> : null}
-      <Skills />
-      <Loaded query={profile} lines={9}>{(p) => <About key={p.version} profile={p} refresh={refresh} />}</Loaded>
+      <InlineError error={inbox.error} />{shared}
+      <div className="vc-halves"><div><Loaded query={profile} lines={9}>{(now) => <About key={now.version} profile={now} refresh={refresh} />}</Loaded></div><Skills /></div>
     </div>
   );
+}
+const parts = (text: string) => text.split(',').map((x) => x.trim()).filter(Boolean);
+/** The first three answers. They save into the same profile as the full form. */
+function Wanted({ profile, refresh }: { profile: Profile; refresh: () => Promise<void> }) {
+  const [roles, setRoles] = useState('');
+  const [places, setPlaces] = useState('');
+  const [modes, setModes] = useState<WorkMode[]>([]);
+  const save = useMutation({ mutationFn: () => career.saveProfile({ ...profile, target_roles: parts(roles), locations: parts(places), work_modes: modes }), onSuccess: async () => { await refresh(); toast('Profile saved'); } });
+  const why = parts(roles).length || parts(places).length || modes.length ? save.isPending && 'Saving' : 'Answer at least one';
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) save.mutate(); }}>
+      <Field label="Roles"><input className="input big" placeholder="ML engineer, data engineer" value={roles} onChange={(e) => setRoles(e.target.value)} /></Field>
+      <Field label="Places"><input className="input" placeholder="Separate them with commas" value={places} onChange={(e) => setPlaces(e.target.value)} /></Field>
+      <fieldset><legend><span style={{ fontWeight: 500 }}>How you want to work</span></legend><div className="row wrap">{(Object.keys(MODES) as WorkMode[]).map((m) => <label key={m} className="check"><input type="checkbox" checked={modes.includes(m)} onChange={(e) => setModes(e.target.checked ? [...modes, m] : modes.filter((x) => x !== m))} />{MODES[m]}</label>)}</div></fieldset>
+      <SaveError error={save.error} reload={() => { save.reset(); void refresh(); }} />
+      <div><Button type="submit" variant="primary" className="lg" why={why}>Save what I want</Button></div>
+    </form>
+  );
+}
+const ASKS: [ComponentName, string][] = [['preference', 'Roles'], ['location', 'Places, and how you want to work'], ['scope', 'Level'], ['skills', 'Skills, each with what shows it'], ['learning', 'Skills you do not have yet']];
+/** The real weights of the owner's criteria, so this is not an example. */
+function Changes() {
+  const criteria = useQuery(cq.criteria());
+  return <Loaded query={criteria} lines={5}>{({ weights }) => <ul className="vc-asks">{ASKS.map(([name, answer]) => <li key={name}><div><strong>{answer}</strong><span className="muted vc-sub">{COMPONENTS[name]}</span></div><span className="vc-meter" aria-hidden><i style={{ width: `${weights[name]}%` }} /></span><span>{weights[name]} of 100</span></li>)}</ul>}</Loaded>;
 }
 function Shared({ item, artifact }: { item: InboxItem; artifact: InboxItem['artifacts'][number] }) {
   const client = useQueryClient();

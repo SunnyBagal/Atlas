@@ -17,9 +17,9 @@ const versioned = <R extends { version: number }>(record: R, { version, ...body 
 
 // Work that other agents shared. `art-c1` waits in the inbox.
 core.contents['art-c1'] = '# Batch size and the last partial batch\n\nSynthetic data. With 103 rows and a batch size of 20, the last batch has 3 rows. Its gradient had 2.6 times the variance of a full batch over 200 seeds.';
-core.artifacts.push({ id: 'art-c1', agent: 'forge', kind: 'learning_work', title: 'The last partial batch is noisy', mime: 'text/markdown', size: 210, sha256: fakeHash('art-c1'), is_demo: true, created_at: ago(DAY), run_id: null });
+if (!fresh) core.artifacts.push({ id: 'art-c1', agent: 'forge', kind: 'learning_work', title: 'The last partial batch is noisy', mime: 'text/markdown', size: 210, sha256: fakeHash('art-c1'), is_demo: true, created_at: ago(DAY), run_id: null });
 core.contents['art-c2'] = '# Saved-output replay, 48 cases\n\nSynthetic data. Version 4 improved 9 cases and regressed 2. The mean score rose from 0.71 to 0.83. One critical case failed: the edit named an employer that is not in the source.';
-core.artifacts.push({ id: 'art-c2', agent: 'lens', kind: 'eval_report', title: 'Saved-output replay, 48 cases', mime: 'text/markdown', size: 260, sha256: fakeHash('art-c2'), is_demo: true, created_at: ago(4 * DAY), run_id: null });
+if (!fresh) core.artifacts.push({ id: 'art-c2', agent: 'lens', kind: 'eval_report', title: 'Saved-output replay, 48 cases', mime: 'text/markdown', size: 260, sha256: fakeHash('art-c2'), is_demo: true, created_at: ago(4 * DAY), run_id: null });
 if (!fresh) core.handoffs.push({ id: 'hand-c1', from: 'forge', to: 'signal', intent: 'Use for a post', note: 'The surprise was how large the effect is for such a small batch.', expected_output: 'Idea', artifact_ids: ['art-c1'], status: 'accepted', created_at: ago(DAY), approval_id: null, parent_run_id: null, hop_count: 1 });
 
 export const voice: C.Voice = fresh

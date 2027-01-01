@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client';
 import { api, q } from '@/api/endpoints';
 import type { BlindReview, Verdict } from '@/api/types';
 import { date, plural } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, InlineError, Loaded } from '@/ui/kit';
 import './shared';
 
@@ -16,7 +17,13 @@ export default function Review() {
   const comparisons = useQuery(q.comparisons());
   return <Loaded query={comparisons} lines={6}>{({ items }) => {
     const current = items.find((c) => c.id === id) ?? items[0];
-    if (!current) return <Empty title="Nothing to review" action={<Link className="btn" to="/lens/runs">Go to Runs</Link>}>Run a comparison first. Its outputs can then be judged here without showing which version wrote them.</Empty>;
+    if (!current) {
+      return <FirstVisit title="Judge answers without knowing who wrote them" action={<Link className="btn primary lg" to="/lens/runs">Go to Runs</Link>}
+        steps={[{ title: 'Run a comparison', text: 'Its saved answers then wait here in pairs.' }, { title: 'Choose the better one', text: 'Left, right, equally good, or cannot tell.' }, { title: 'See who wrote it', text: 'Your verdict stays beside the original grade and never changes the gate.' }]}
+        example={<div className="stack"><p><span className="muted">Request: </span>Shorten this line.</p><div className="ex-blind"><div><span className="muted">Left</span><p>Moved weekly reports to a scheduled pipeline.</p></div><div><span className="muted">Right</span><p>Was responsible for helping with reports.</p></div></div><p className="muted">You chose left. It was written by B.</p></div>}>
+        A name on an answer changes how you read it. Here you see two answers side by side, and which version wrote them only after you decide.
+      </FirstVisit>;
+    }
     return (
       <div className="page blind">
         <div className="page-head"><div><h1>Which answer is better?</h1><p>You see which version wrote each side after you decide.</p></div>

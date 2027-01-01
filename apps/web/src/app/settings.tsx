@@ -3,12 +3,15 @@ import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { api, q } from '@/api/endpoints';
 import type { ModelProfile, Preferences, Provider } from '@/api/types';
+import { useAnswering } from '@/app/answering';
 import { fromNow, plural, words } from '@/ui/format';
 import { Button, Field, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
 import { Status } from '@/ui/status';
+import './pages.css';
 
 const sections = [['appearance', 'Appearance'], ['providers', 'Model providers'], ['models', 'Model profiles'], ['privacy', 'Privacy and limits'], ['experiments', 'Experiments'], ['system', 'System'], ['session', 'Session']] as const;
 export function Settings() {
+  const answering = useAnswering();
   const client = useQueryClient();
   const preferences = useQuery(q.preferences());
   const save = useMutation({
@@ -20,7 +23,7 @@ export function Settings() {
     <div className="settings">
       <nav aria-label="Settings sections">{sections.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</nav>
       <div className="sections">
-        <h1>Settings</h1>
+        <div className="stack"><h1>Settings</h1>{answering ? <p className={`set-now ${answering.test ? 'warn' : ''}`}>{answering.text}</p> : null}</div>
         <Loaded query={preferences}>{(p) => <>
           <section id="appearance"><h2>Appearance</h2><Row title="Theme"><select className="input" aria-label="Theme" value={p.theme} onChange={(e) => save.mutate({ theme: e.target.value as Preferences['theme'] })}><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match the system</option></select></Row></section>
           <Providers />

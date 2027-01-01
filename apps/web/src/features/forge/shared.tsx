@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { q } from '@/api/endpoints';
 import type { Skill, SkillGraph, SkillState } from '@/api/types';
 import { words } from '@/ui/format';
 import './forge.css';
@@ -8,6 +11,13 @@ export const STATES: { id: SkillState; label: string; meaning: string }[] = [
   { id: 'independent', label: 'Independent', meaning: 'Passed all tests without help' },
   { id: 'retained', label: 'Retained', meaning: 'Still correct at least a week later' },
 ];
+/** What moves a skill on from each state. These are the rules of the API, in plain words. */
+export const MOVES_ON: Record<SkillState, string> = {
+  not_assessed: 'Submit an exercise that passes all tests.',
+  assisted: 'Pass once without hints, the solution or AI.',
+  independent: 'Answer its review well, at least a week after the pass.',
+  retained: 'Nothing to do. Its reviews come back now and then.',
+};
 export const stateLabel = (state: SkillState) => STATES.find((s) => s.id === state)!.label;
 
 /** Four shapes, so the state reads without colour. */
@@ -54,9 +64,25 @@ export function directEdges(edges: SkillGraph['edges']): SkillGraph['edges'] {
   return edges.filter((e) => !(next.get(e.from) ?? []).some((other) => other.to !== e.to && reaches(other.to, e.to)));
 }
 
+/** All that a skill builds on, directly or not, and what it opens next. */
+export function skillPath(edges: SkillGraph['edges'], id: string | undefined): { before: Set<string>; after: Set<string> } {
+  const before = new Set<string>();
+  const queue = id ? [id] : [];
+  for (let at = queue.pop(); at; at = queue.pop()) for (const e of edges) if (e.to === at && e.from !== id && !before.has(e.from)) { before.add(e.from); queue.push(e.from); }
+  return { before, after: new Set(directEdges(edges).filter((e) => e.from === id).map((e) => e.to)) };
+}
+
 /** The API may repeat the outcome in both fields; say it once. */
 export const attemptSummary = (item: { summary: string; kind: string }) => {
   const summary = item.summary.replaceAll(' \u00b7 ', ', ');
   const kind = words(item.kind).toLowerCase();
   return summary.toLowerCase().includes(kind) ? summary : `${summary}, ${kind}`;
 };
+
+/** The first step on a page without work: the first questions while they are open, after that the lab. */
+export function FirstStep({ label }: { label: string }) {
+  const diagnostic = useQuery(q.diagnostic());
+  const open = diagnostic.data?.completed_at === null && diagnostic.data.questions.length > 0;
+  if (diagnostic.isPending) return null;
+  return open ? <><Link className="btn primary lg" to="/forge/roadmap">Answer the first questions</Link><p className="muted">They choose where you start. Or go straight to <Link className="link" to="/forge/lab">Code Lab</Link>.</p></> : <Link className="btn primary lg" to="/forge/lab">{label}</Link>;
+}

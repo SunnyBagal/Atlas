@@ -24,7 +24,7 @@ export function duration(ms: number | null | undefined): string {
 export const integer = (n: number | null | undefined, none = NOT_MEASURED) => (n === null || n === undefined ? none : n.toLocaleString());
 export const percent = (ratio: number | null | undefined) => (ratio === null || ratio === undefined ? NOT_MEASURED : `${(ratio * 100).toFixed(1)}%`);
 const minus = (text: string) => text.replace('-', '\u2212');
-export const points = (pp: number | null | undefined) => (pp === null || pp === undefined ? NOT_MEASURED : `${pp > 0 ? '+' : ''}${minus(pp.toFixed(1))} pp`);
+export const points = (pp: number | null | undefined) => (pp === null || pp === undefined ? NOT_MEASURED : `${pp > 0 ? '+' : ''}${minus(pp.toFixed(1))} points`);
 export const cost = (usd: number | null | undefined) => (usd === null || usd === undefined ? 'unknown' : `$${usd.toFixed(usd > 0 && usd < 1 ? 4 : 2)}`);
 export const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`);
 export const value = (v: unknown) => (v === null || v === undefined ? 'not set' : typeof v === 'string' ? v : JSON.stringify(v));

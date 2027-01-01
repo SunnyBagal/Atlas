@@ -1,7 +1,11 @@
 /** Screens for scripts/shots.mjs: [name, address, action?, fixture situation?]. */
 const button = (name) => async (p) => { await p.getByRole('button', { name }).first().click(); };
 const suggest = (name, done) => async (p) => { await button(name)(p); await p.getByRole('button', { name: 'Accept', exact: true }).first().waitFor(); await done?.(p); };
+/** Answers the first questions of the guided first visit with its own examples. */
+const answer = (n) => async (p) => { for (let i = 0; i < n; i++) { const own = p.locator('.gd-examples .chip'); if (await own.count()) await own.first().click(); await p.locator('.gd-nav button[type=submit]').click(); } };
 export const screens = [
+  ['build-first-slice', '/foundry/brief', answer(3), 'fresh'], ['build-first-ready', '/foundry/brief', answer(5), 'fresh'], ['build-work-first', '/foundry/work', null, 'fresh'],
+  ['build-decisions-empty', '/foundry/decisions?product=prod-2'], ['build-releases-empty', '/foundry/releases?product=prod-2'], ['build-work-empty', '/foundry/work?product=prod-2'], ['build-roadmap-empty', '/foundry/roadmap?product=prod-2'],
   ['build-first', '/foundry/brief', null, 'fresh'], ['build-brief', '/foundry/brief'], ['build-brief-empty', '/foundry/brief?product=prod-2'], ['build-brief-edit', '/foundry/brief', button('Edit Must do')], ['build-brief-suggest', '/foundry/brief', suggest('Suggest changes')],
   ['build-roadmap', '/foundry/roadmap'], ['build-roadmap-table', '/foundry/roadmap', button('Table')], ['build-reduce', '/foundry/roadmap?reduce=mile-1', async (p) => { await p.getByText('Proposed cuts').waitFor(); }], ['build-milestone', '/foundry/roadmap?milestone=mile-1'],
   ['build-architecture', '/foundry/architecture'], ['build-architecture-part', '/foundry/architecture?part=node-2'], ['build-architecture-empty', '/foundry/architecture?product=prod-2'],

@@ -15,7 +15,7 @@ export function marksOf(d: Draft, block: Local, current: string | null, clean: b
     const start = block.text.indexOf(c.text);
     if (start < 0) return [];
     const range = { start, end: start + c.text.length, id: c.id };
-    return [...(c.status === 'confirmed' ? [] : [{ ...range, name: c.status === 'stale' || c.mismatch.length ? 'doubt' : 'open' }]), ...(c.id === current ? [{ ...range, name: 'current' }] : [])];
+    return [{ ...range, name: c.status === 'confirmed' || c.status === 'reworded' ? 'sure' : c.status === 'stale' || c.mismatch.length ? 'doubt' : 'open' }, ...(c.id === current ? [{ ...range, name: 'current' }] : [])];
   });
   const flags = clean ? d.flags.filter((f) => f.block_id === block.id && !f.resolved && f.start !== null && f.end !== null).map((f): Range => ({ start: fromPoints(block.text, f.start!), end: fromPoints(block.text, f.end!), name: f.blocking ? 'stop' : 'look', id: f.id })) : [];
   const unlisted = clean ? d.unlisted.filter((u) => u.block_id === block.id && unlistedKey(u) === current).map((u): Range => ({ start: fromPoints(block.text, u.start), end: fromPoints(block.text, u.end), name: 'current', id: unlistedKey(u) })) : [];

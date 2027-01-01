@@ -1,6 +1,5 @@
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import type { Comparison, Transition } from '@/api/types';
-import { percent } from '@/ui/format';
 import { TRANSITIONS } from './shared';
 
 const CELL_LIMIT = 160;
@@ -19,12 +18,12 @@ export function cellWidth(width: number, counts: number[]): number {
   }
   return low;
 }
-type Props = { comparison: Comparison; selected: string | null; onSelect: (id: Transition | null) => void; /** Shown directly under the pass counts. */ below?: ReactNode };
+type Props = { comparison: Comparison; selected: string | null; onSelect: (id: Transition | null) => void };
 /**
  * The primary metric and its cases in one figure. Each column of cells is one case: A above, B below.
  * Selecting a group filters the case table.
  */
-export function PairStrip({ comparison: c, selected, onSelect, below }: Props) {
+export function PairStrip({ comparison: c, selected, onSelect }: Props) {
   const cells = c.eligible <= CELL_LIMIT;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
@@ -35,14 +34,9 @@ export function PairStrip({ comparison: c, selected, onSelect, below }: Props) {
   }, []);
   const cell = cellWidth(width, TRANSITIONS.map((t) => c.counts[t.id]));
   const label = labelWidth(width, TRANSITIONS.length);
-  const side = (key: 'a' | 'b') => {
-    const v = c.variants[key];
-    return <div className="strip-side"><b>{key.toUpperCase()}</b><span className="strip-count"><strong>{v.passes}</strong> of {v.eligible} passed</span><span className="muted">{percent(v.pass_rate)}</span></div>;
-  };
   return (
     <div className="strip" role="group" aria-label="Paired results. Choose a group to filter the cases.">
-      <div className="strip-sides">{side('a')}{side('b')}</div>
-      {below}
+      <div className="strip-sides" aria-hidden><b>A</b><b>B</b></div>
       <div className="strip-groups" ref={box} style={{ '--w': `${cell}px` } as CSSProperties}>
         {TRANSITIONS.map((t) => {
           const n = c.counts[t.id];

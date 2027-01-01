@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Lock, LockOpen } from 'lucide-react';
+import { CircleHelp, Lock, LockOpen, Pencil, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { type Brief, type BriefContent, type BriefField, type BriefList, type BriefText, build, buildQ, type Product } from '@/api/build';
 import { fromNow } from '@/ui/format';
-import { Button, IconButton, Loaded, SaveError } from '@/ui/kit';
-import { Frame, hours, LinesInput, useAct } from './shared';
+import { Button, IconButton, Loaded, Loading, SaveError } from '@/ui/kit';
+import { Lead } from '@/ui/lead';
+import { Frame, hours, isOpen, LinesInput, useAct } from './shared';
+import { EmptyHours, Fit, SliceBar } from './slice';
 import { Suggest } from './suggest';
 
 const TEXT: Record<BriefText, [string, string]> = {
@@ -13,7 +15,10 @@ const TEXT: Record<BriefText, [string, string]> = {
   privacy: ['Privacy', 'What must not leave the device?'], platform: ['Platform', 'Where does it run?'], budget_note: ['Money', 'What may it cost?'], time_note: ['Time', 'How much time is there?'], decision_reason: ['Reason', 'Why?'],
 };
 const LISTS: Record<BriefList, string> = { must: 'Must do', later: 'Later', non_goals: 'Not doing', constraints: 'Constraints', assumptions: 'Assumptions' };
-const ORDER = ['problem', 'audience', 'workaround', 'measure', 'must', 'later', 'non_goals', 'constraints', 'privacy', 'platform', 'time_note', 'budget_note', 'assumptions'] as const;
+const WHY = ['problem', 'audience', 'workaround', 'measure'] as const;
+const SCOPE = ['must', 'later', 'non_goals'] as const;
+const LIMITS = ['constraints', 'privacy', 'platform', 'time_note', 'budget_note', 'assumptions'] as const;
+const ORDER = [...WHY, ...SCOPE, ...LIMITS] as const;
 const DECISIONS = { build: 'Build it', reuse: 'Use something that exists', defer: 'Not now' };
 /** A name this page does not know is shown as it is, so that one new field cannot break the brief. */
 export const fieldName = (f: BriefField | 'locked'): string => (f === 'decision' ? 'Decision' : f === 'locked' ? 'Locks' : f in LISTS ? LISTS[f as BriefList] : TEXT[f as BriefText]?.[0] ?? f);
@@ -39,27 +44,36 @@ function useLock(product: string, brief: Brief) {
 }
 
 export default function BriefPage() {
-  return <Frame>{(p) => <Document product={p} />}</Frame>;
+  return <Frame titled>{(p) => <Document product={p} />}</Frame>;
 }
 function Document({ product: p }: { product: Product }) {
   const [open, setOpen] = useState<BriefField[]>([]);
   const show = (f: BriefField) => { setOpen((old) => [...old.filter((x) => x !== f), f]); requestAnimationFrame(() => document.getElementById(`field-${f}`)?.scrollIntoView?.({ block: 'center' })); };
   const hide = (f: BriefField) => setOpen((old) => old.filter((x) => x !== f));
-  return <Loaded query={useQuery(buildQ.brief(p.id))} lines={10}>{(b) => (
-    <div className="fd-two">
-      <article className="fd-doc">
-        <h1>{p.outcome ?? p.name}</h1>
-        {b.questions.length ? <section className="note warn-edge stack tight"><h2>{b.questions.length === 1 ? 'One question' : `${b.questions.length} questions`} before you go on</h2><ul className="fd-questions">{b.questions.map((q) => <li key={q.field}><span>{q.question}</span><Button small why={b.locked.includes(q.field) && 'This field is locked'} onClick={() => show(q.field)}>Answer</Button></li>)}</ul></section> : null}
-        {b.conflicts.map((c) => <p key={c.text} className="note bad-edge row wrap spread" role="status"><span className="grow">{c.text}</span>{c.fields.filter((f) => !b.locked.includes(f)).slice(0, 1).map((f) => <Button key={f} small onClick={() => show(f)}>Edit {fieldName(f)}</Button>)}</p>)}
-        {ORDER.map((f) => <Block key={f} product={p.id} brief={b} field={f} open={open.includes(f)} show={() => show(f)} hide={() => hide(f)} />)}
-        <Decision product={p.id} brief={b} open={open.includes('decision')} show={() => show('decision')} hide={() => hide('decision')} />
-      </article>
-      <aside className="fd-side" aria-label="Next steps"><Next product={p} />
-        <section className="stack"><h2>Suggestions</h2><Suggest product={p.id} part="brief" label="Suggest changes" renderItem={(a) => <><strong>{fieldName(a.field as BriefField)}</strong><Value value={b[a.field as BriefField]} old /><Value value={a.value as string | string[]} /></>} /></section>
-        {b.versions.length ? <section><h2>Changes</h2><ul className="fd-plain">{b.versions.slice(0, 6).map((v) => <li key={v.number}>{v.changed.map(fieldName).join(', ')}<span className="muted">Version {v.number}, {fromNow(v.created_at)}</span></li>)}</ul></section> : null}
-      </aside>
-    </div>
-  )}</Loaded>;
+  return <Loaded query={useQuery(buildQ.brief(p.id))} lines={10}>{(b) => {
+    const block = (f: (typeof ORDER)[number]) => <Block key={f} product={p.id} brief={b} field={f} open={open.includes(f)} show={() => show(f)} hide={() => hide(f)} />;
+    return (
+      <div className="page fd-home">
+        <header className="fd-outcome"><h1>{p.outcome ?? p.name}</h1></header>
+        <Next product={p} brief={b} answer={show} />
+        <div className="fd-sheets">
+          <article className="fd-brief" aria-label="Brief">
+            {b.questions.length + b.conflicts.length ? <section className="panel fd-todo" aria-label="Open in this brief"><h2>{[b.questions.length ? (b.questions.length === 1 ? 'One open question' : `${b.questions.length} open questions`) : '', b.conflicts.length ? (b.conflicts.length === 1 ? 'one contradiction' : `${b.conflicts.length} contradictions`) : ''].filter(Boolean).join(' and ').replace(/^o/, 'O')}</h2>
+              <ul>{b.questions.map((q) => <li key={q.field}><CircleHelp aria-hidden /><span className="grow">{q.question}</span><Button small aria-label={`Answer: ${q.question}`} why={b.locked.includes(q.field) && 'This field is locked'} onClick={() => show(q.field)}>Answer</Button></li>)}
+                {b.conflicts.map((c) => <li key={c.text} className="is-conflict"><TriangleAlert aria-hidden /><span className="grow">{c.text}</span>{c.fields.filter((f) => !b.locked.includes(f)).slice(0, 1).map((f) => <Button key={f} small onClick={() => show(f)}>Edit {fieldName(f)}</Button>)}</li>)}</ul></section> : null}
+            <section className="panel fd-why" aria-label="Why it exists">{WHY.map(block)}</section>
+            <section className="panel fd-scope" aria-label="Scope">{SCOPE.map(block)}</section>
+            <section className="fd-limits" aria-label="Limits">{LIMITS.map(block)}</section>
+          </article>
+          <aside className="fd-beside" aria-label="Decision and changes">
+            <div className="panel pad"><Decision product={p.id} brief={b} open={open.includes('decision')} show={() => show('decision')} hide={() => hide('decision')} /></div>
+            <section className="stack"><h2>Suggestions</h2><Suggest product={p.id} part="brief" label="Suggest changes" renderItem={(a) => <><strong>{fieldName(a.field as BriefField)}</strong><Value value={b[a.field as BriefField]} old /><Value value={a.value as string | string[]} /></>} /></section>
+            {b.versions.length ? <section><h2>Changes</h2><ul className="fd-plain">{b.versions.slice(0, 6).map((v) => <li key={v.number}>{v.changed.map(fieldName).join(', ')}<span className="muted">Version {v.number}, {fromNow(v.created_at)}</span></li>)}</ul></section> : null}
+          </aside>
+        </div>
+      </div>
+    );
+  }}</Loaded>;
 }
 function Value({ value, old }: { value: string | string[] | null; old?: boolean }) {
   const text = Array.isArray(value) ? value.join(', ') : value;
@@ -72,7 +86,7 @@ function Head({ product, brief, name, fields, open, show }: BlockProps & { name:
   const lock = useLock(product, brief);
   return (
     <div className="fd-field-head"><h2>{name}</h2>
-      {open ? null : locked ? <span className="muted">Locked</span> : <Button small variant="plain" aria-label={`Edit ${name}`} onClick={show}>Edit</Button>}
+      {open ? null : locked ? <span className="muted">Locked</span> : <IconButton small label={`Edit ${name}`} onClick={show}><Pencil /></IconButton>}
       <IconButton small label={locked ? `Unlock ${name}` : `Lock ${name}`} aria-pressed={locked} why={lock.isPending && 'Saving'} onClick={() => lock.mutate(fields)}>{locked ? <Lock /> : <LockOpen />}</IconButton></div>
   );
 }
@@ -81,7 +95,7 @@ function Block({ field, ...rest }: BlockProps & { field: (typeof ORDER)[number] 
   const name = fieldName(field);
   const value = brief[field];
   return (
-    <section id={`field-${field}`} className="fd-field"><Head {...rest} name={name} fields={[field]} />
+    <section id={`field-${field}`} className="fd-field" data-field={field} data-empty={!value.length || undefined}><Head {...rest} name={name} fields={[field]} />
       {open ? <FieldForm product={rest.product} brief={brief} field={field} close={hide} /> : isList(field) ? (value.length ? <ul className="fd-list">{(value as string[]).map((t) => <li key={t}>{t}</li>)}</ul> : <p className="muted">Nothing yet</p>) : value ? <p className="fd-text">{value}</p> : <p className="muted">{TEXT[field][1]}</p>}</section>
   );
 }
@@ -119,12 +133,38 @@ function DecisionForm({ product, brief: b, close }: { product: string; brief: Br
     </form>
   );
 }
-function Next({ product: p }: { product: Product }) {
-  const m = useQuery(buildQ.milestones(p.id)).data?.items.find((x) => x.id === p.active_milestone_id);
-  return (
-    <section className="stack"><h2>Next</h2>
-      {m ? <p><Link className="link" to="/foundry/roadmap">{m.title}</Link><span className="muted fd-below">{m.items.done} of {m.items.total - m.items.cut} tasks done{m.fits === 'no' ? `, ${m.gap_hours} h too much` : ''}</span></p> : <p className="muted">No milestone is active. <Link className="link" to="/foundry/roadmap">Plan the first slice</Link></p>}
-      {p.next_items.length ? <ol className="fd-next">{p.next_items.map((w) => <li key={w.id}><Link to={`/foundry/work/${w.id}`}>{w.title}</Link><span className="muted">{w.status === 'doing' ? 'Started, ' : ''}{hours(w.estimate)}</span></li>)}</ol> : <p className="muted">No task is ready to start.</p>}
-    </section>
-  );
+const goTo = (href: string, label: string, primary = true) => <Link className={`btn lg ${primary ? 'primary' : ''}`} to={href}>{label}</Link>;
+/** The one step that comes next for this product, and the slice it belongs to. */
+function Next({ product: p, brief: b, answer }: { product: Product; brief: Brief; answer: (f: BriefField) => void }) {
+  const milestones = useQuery(buildQ.milestones(p.id)).data?.items;
+  const work = useQuery(buildQ.work(p.id)).data?.items;
+  if (!milestones || !work) return <div className="ld panel"><Loading lines={4} /></div>;
+  const slice = milestones.find((m) => m.id === p.active_milestone_id);
+  const task = p.next_items[0];
+  const own = slice ? work.filter((w) => w.milestone_id === slice.id) : [];
+  const question = b.questions.find((q) => !b.locked.includes(q.field));
+  const side = slice ? (
+    <div className="fd-slice"><header><div><p className="muted">The slice you work on</p><h3><Link to="/foundry/roadmap">{slice.title}</Link></h3></div>{slice.items.total ? <p className="fd-tally"><b>{slice.items.done}</b> of {slice.items.total - slice.items.cut} tasks done</p> : null}</header>
+      {own.some(isOpen) ? <SliceBar milestone={slice} work={work} now={task?.id} /> : slice.hours_available ? <EmptyHours count={slice.hours_available} /> : null}
+      <div className="row wrap spread"><Fit milestone={slice} work={own} />{slice.fits === 'no' ? <Link className="btn sm" to={`/foundry/roadmap?reduce=${slice.id}`}>Reduce scope</Link> : slice.hours_available === null ? <Link className="btn sm" to={`/foundry/roadmap?milestone=${slice.id}`}>Set your hours</Link> : null}</div></div>
+  ) : undefined;
+  if (b.decision === 'reuse' || b.decision === 'defer') return <Lead agent="foundry" when="Your decision" title={DECISIONS[b.decision]} why={b.decision_reason || 'No reason is written yet.'} actions={<Button className="lg" why={b.locked.includes('decision') && 'The decision is locked'} onClick={() => answer('decision')}>Change the decision</Button>} side={side} />;
+  if (task) {
+    const passed = task.criteria.filter((c) => c.state === 'passed').length;
+    const open = task.criteria.find((c) => c.state !== 'passed');
+    const after = p.next_items.slice(1);
+    return (
+      <Lead agent="foundry" when={task.status === 'doing' ? 'You started this' : task.status === 'review' ? 'In review' : 'Next'} title={task.title} side={side}
+        why={!task.criteria.length ? 'Nothing says yet when this is done. Add one criterion, then start.' : `${passed} of ${task.criteria.length} results are there${task.estimate ? `, and it needs ${hours(task.estimate)} in all` : ''}.`}
+        actions={<>{goTo(`/foundry/work/${task.id}`, 'Open the task')}{task.criteria.length ? goTo(`/foundry/work/${task.id}?open=prompt`, 'Coding prompt', false) : null}</>}>
+        {open ? <dl className="fd-open"><dt>{open.state === 'failed' ? 'Failed last' : 'Show next'}</dt><dd>{open.text}</dd></dl> : null}
+        {after.length ? <p className="muted fd-after">After that: {after.map((w, i) => <span key={w.id}>{i ? ', ' : ''}<Link className="link" to={`/foundry/work/${w.id}`}>{w.title}</Link></span>)}</p> : null}
+      </Lead>
+    );
+  }
+  if (slice && own.length && !own.some(isOpen)) return <Lead agent="foundry" when="This slice is finished" title={`Release "${slice.title}"`} why="All of its tasks are done. A release collects their results, and records that you shipped." actions={goTo('/foundry/releases', 'Prepare the release')} side={side} />;
+  if (slice && own.some(isOpen)) return <Lead agent="foundry" when="Nothing can start now" title="Every open task waits for another one, or is a risk" why="Look at the order of the tasks in the roadmap." actions={goTo('/foundry/roadmap', 'Open the roadmap')} side={side} />;
+  if (slice) return <Lead agent="foundry" when="Next" title="Cut the slice into small tasks" why="A task is small enough to finish and test in one go. Start with the one that everything else needs." actions={goTo(`/foundry/work?form=task&in=${slice.id}`, 'Add the first task')} side={side} />;
+  if (question) return <Lead agent="foundry" when="Next" title={question.question} why="The first slice is easier to choose when this is written down." actions={<><Button variant="primary" className="lg" onClick={() => answer(question.field)}>Answer</Button>{goTo('/foundry/roadmap?milestone=new', 'Plan the first slice', false)}</>} />;
+  return <Lead agent="foundry" when="Next" title={milestones.length ? 'Choose the slice you work on' : 'Plan the first slice'} why={milestones.length ? 'No milestone is active. Open one and set its status to active.' : 'The smallest thing that works from start to end.'} actions={goTo(milestones.length ? '/foundry/roadmap' : '/foundry/roadmap?milestone=new', milestones.length ? 'Open the roadmap' : 'Plan the first slice')} />;
 }

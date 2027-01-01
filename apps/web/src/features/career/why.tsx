@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { career, type ComponentName, cq, type Criteria, type Job, type Match, type Weights } from '@/api/career';
 import { Button, Loaded, Overlay, toast } from '@/ui/kit';
 import { balance, scoreWith, type Score, total, weightsOf } from './scoring';
-import { COMPONENTS, HardChecks, Recommended, SaveError } from './shared';
+import { COMPONENTS, HardChecks, Recommended, SaveError, sayDates } from './shared';
 
 const one = (n: number) => n.toFixed(1);
 /** The fit as a length out of 100, made of what each component adds. */
@@ -42,7 +42,7 @@ function Weigh({ match, job, criteria }: { match: Match; job: Job; criteria: Cri
       </section>
       <div className="table-wrap"><table className="table vc-weights"><thead><tr><th>Criterion</th><th className="num">Score</th><th>Weight</th><th className="num">Adds to fit</th></tr></thead>
         <tbody>{match.components.map((c, i) => { const was = before.parts[i]!.points; const now = after.parts[i]!.points; return (
-          <tr key={c.name}><th scope="row"><span className="vc-key" data-part={i} aria-hidden />{COMPONENTS[c.name]}<span className="muted vc-sub">{c.reason}</span></th>
+          <tr key={c.name}><th scope="row"><span className="vc-key" data-part={i} aria-hidden />{COMPONENTS[c.name]}<span className="muted vc-sub">{sayDates(c.reason)}</span></th>
             <td className="num" data-label="Score">{c.score === null ? 'unknown' : c.score.toFixed(2)}</td>
             <td><span className="row"><input type="range" min={0} max={100} aria-label={`${COMPONENTS[c.name]}, slider`} value={weights[c.name]} onChange={(e) => set(c.name, Number(e.target.value))} /><input className="input vc-weight" type="number" min={0} max={100} aria-label={`${COMPONENTS[c.name]}, weight`} value={weights[c.name]} onChange={(e) => set(c.name, Number(e.target.value))} /></span></td>
             <td className="num vc-adds" data-label="Adds">{now === null ? 'left out' : <>{changed && was !== null && one(was) !== one(now) ? <><s className="muted">{one(was)}</s> </> : null}<strong>{one(now)}</strong></>}</td></tr>); })}</tbody>

@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Scale } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { type Availability, career, cq, type Job, type Match } from '@/api/career';
+import { Link, useNavigate, useParams } from 'react-router';
+import { type Availability, career, cq, type Job, type Match, type Parsed, type RequirementState } from '@/api/career';
 import { useHotkeys, useParam, useSubject } from '@/app/hooks';
-import { words } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Overlay, Partial, toast, toastError } from '@/ui/kit';
-import { AddJobs, EditJob } from './job-form';
-import { availabilityText, day, HardChecks, MatchLine, Outside, place, Recommended, ReqState } from './shared';
+import { plural, words } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Field, InlineError, Loaded, Overlay, Partial, toast, toastError } from '@/ui/kit';
+import { AddJobs, EditJob, PasteListing } from './job-form';
+import { availabilityText, day, HardChecks, MatchLine, Outside, place, Recommended, ReqState, sayDates } from './shared';
 import { CompareJobs, WhyMatch } from './why';
 
 export default function Opportunities() {
@@ -30,13 +31,24 @@ export default function Opportunities() {
   useHotkeys({ j: () => step(1), k: () => step(-1), n: () => setAdding('1') });
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs when the selection moves
   useEffect(() => { list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }); }, [current]);
-  const add = <Button variant="primary" onClick={() => setAdding('1')}><Plus />Add jobs</Button>;
+  const [read, setRead] = useState<Parsed | null>(null);
   return (
     <Loaded query={jobs} lines={8}>{() => (
       <>
-        <h1 className="sr">Opportunities</h1>
+        {items.length || filtered || id ? <h1 className="sr">Opportunities</h1> : null}
         {!items.length && !filtered && !id ? (
-          <Empty title="No jobs yet" action={<div className="row wrap" style={{ justifyContent: 'center' }}>{add}<Button onClick={() => void navigate('/vector/documents?add=1')}>Add a résumé</Button></div>}>Paste the text of a job listing. Vector reads it here and compares it with what you can show.</Empty>
+          <FirstVisit title="Is this job worth your time?" action={<PasteListing onRead={(found) => { setRead(found); setAdding('1'); }} />}
+            steps={[
+              { title: 'Add your résumé', text: 'Its lines become claims that you confirm.', to: '/vector/documents?add=1' },
+              { title: 'Say what you want', text: 'Roles, places and limits. What you leave empty stays unknown.', to: '/vector/profile' },
+              { title: 'Apply, or learn first', text: 'Vector drafts from what is true. Only you send it.' },
+            ]}
+            example={<div className="stack loose"><div><strong className="ex-big">Evaluation engineer</strong><p className="muted">Harbour Labs, remote</p></div>
+              <div className="vc-ex-result"><p className="vc-decision"><Recommended value="stretch" /></p><p className="muted"><strong>64</strong> of 100 fit</p></div>
+              <ul className="vc-ex-needs"><li><span>Python for data work</span><ReqState value="evidence" /></li><li><span>PyTorch</span><ReqState value="claimed" /></li><li><span>Kubernetes</span><ReqState value="gap" /></li></ul>
+              <p className="muted">To close the gap: show one service you ran on Kubernetes.</p></div>}>
+            Vector compares a listing with what you can show, and says apply, investigate, stretch or skip, always with the reason.
+          </FirstVisit>
         ) : (
           <div className="split vc-split">
             <section aria-label="Jobs">
@@ -52,7 +64,7 @@ export default function Opportunities() {
             <section aria-label="Job" data-scroll>{current ? <Detail key={current} id={current} others={items} /> : null}</section>
           </div>
         )}
-        <AddJobs open={adding !== null} onClose={() => setAdding(null)} />
+        <AddJobs open={adding !== null} read={read} onClose={() => { setAdding(null); setRead(null); }} />
       </>
     )}</Loaded>
   );
@@ -79,22 +91,28 @@ function JobPage({ job, others }: { job: Job; others: Job[] }) {
   const update = <Button variant={job.match?.stale || !job.match ? 'primary' : 'default'} why={run.isPending && 'Working it out'} onClick={() => run.mutate()}>{job.match ? 'Update the match' : 'Check the match'}</Button>;
   return (
     <article className="page vc-job">
-      <header className="page-head"><div><h2 className="vc-title">{job.title}</h2><p>{job.employer}, {place(job)}{job.is_demo ? <> <span className="tag">synthetic</span></> : null}</p></div>
-        <div className="row wrap"><Button onClick={() => setEditing('1')}><Pencil />Edit</Button>{job.application_id ? <Button variant="primary" onClick={() => void navigate(`/vector/pipeline/${job.application_id}`)}>Open application</Button> : <Button variant={job.match && !job.match.stale ? 'primary' : 'default'} why={save.isPending && 'Saving'} onClick={() => save.mutate()}>Save to pipeline</Button>}</div></header>
-      <section className="vc-verdict" aria-label="Recommendation">
-        {!job.match ? <><h2>Not compared with your profile yet</h2><p className="muted">The match uses your skills, evidence and criteria. No model is involved.</p><div>{update}</div></> : (
-          <Loaded query={match} lines={3}>{(m) => (
-            <>
-              <p className="vc-decision"><Recommended value={m.recommendation} /></p>
-              <Numbers match={m} />
-              {m.stale ? <p className="note warn-edge">Your profile, criteria or this job changed after this match was made.</p> : null}
-              <ul className="vc-reasons">{m.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-              {m.closing_step ? <p><strong>To close the gap:</strong> {m.closing_step}</p> : null}
-              <div className="row wrap"><Button onClick={() => setWhy('1')}><Scale />Why this match?</Button>{m.stale ? update : null}
-                {comparable.length ? <select className="input vc-compare-pick" aria-label="Compare with another job" value="" onChange={(e) => setOther(e.target.value)}><option value="">Compare with…</option>{comparable.map((j) => <option key={j.id} value={j.match!.id}>{j.title}, {j.employer}</option>)}</select> : null}</div>
-            </>)}</Loaded>)}
+      <section className={`vc-hero ${job.match?.recommendation ?? ''}`} aria-label="Recommendation">
+        <div className="vc-hero-main">
+          <h2 className="vc-title">{job.title}</h2><p className="muted">{job.employer}, {place(job)}{job.is_demo ? <> <span className="tag">synthetic</span></> : null}</p>
+          {!job.match ? <div className="vc-open"><h3>Not compared with your profile yet</h3><p className="muted">The match uses your skills, evidence and criteria. No model is involved.</p></div> : (
+            <Loaded query={match} lines={3}>{(m) => (
+              <>
+                <p className="vc-decision"><Recommended value={m.recommendation} /></p>
+                {m.stale ? <p className="note warn-edge">Your profile, criteria or this job changed after this match was made.</p> : null}
+                <Shown match={m} /><ul className="vc-reasons">{m.reasons.filter((r) => !m.requirements.length || !/^\d+ of \d+ .*confirmed evidence/.test(r)).map((r) => <li key={r}>{sayDates(r)}</li>)}</ul>
+                {m.closing_step ? <p><strong>To close the gap:</strong> {sayDates(m.closing_step)}</p> : null}
+              </>)}</Loaded>)}
+          <div className="vc-do">
+            {!job.match || job.match.stale ? update : null}
+            {job.application_id ? <Button variant={job.match && !job.match.stale ? 'primary' : 'default'} onClick={() => void navigate(`/vector/pipeline/${job.application_id}`)}>Open application</Button> : <Button variant={job.match && !job.match.stale ? 'primary' : 'default'} why={save.isPending && 'Saving'} onClick={() => save.mutate()}>Save to pipeline</Button>}
+            {match.data ? <Button onClick={() => setWhy('1')}><Scale />Why this match?</Button> : null}
+            <Button variant="plain" onClick={() => setEditing('1')}><Pencil />Edit</Button>
+            {match.data && comparable.length ? <select className="input vc-compare-pick" aria-label="Compare with another job" value="" onChange={(e) => setOther(e.target.value)}><option value="">Compare with…</option>{comparable.map((j) => <option key={j.id} value={j.match!.id}>{j.title}, {j.employer}</option>)}</select> : null}
+          </div>
+        </div>
+        {match.data ? <div className="vc-hero-side"><Fit match={match.data} /><section><h3>Checks that can rule it out</h3><HardChecks match={match.data} /></section></div> : null}
       </section>
-      {match.data ? <section className="stack"><h2>Checks that can rule it out</h2><HardChecks match={match.data} /></section> : null}
+      <div className="vc-two">
       <section className="stack"><h2>Requirements</h2>
         {job.requirements.length ? <div className="table-wrap"><table className="table vc-req"><thead><tr><th>What they ask for</th><th>Need</th><th>What you have</th></tr></thead><tbody>{job.requirements.map((r) => { const state = match.data?.requirements.find((x) => x.requirement_id === r.id); return (
           <tr key={r.id}><td>{r.text}{r.years === null ? '' : <span className="muted"> ({r.years} years)</span>}</td><td>{words(r.kind)}</td><td>{state ? <ReqState value={state.state} /> : <span className="muted">Not compared</span>}{r.skill_id === null ? <span className="muted vc-sub">Not linked to a skill. <button type="button" className="link" onClick={() => setEditing('1')}>Link it</button></span> : null}</td></tr>); })}</tbody></table></div>
@@ -102,6 +120,7 @@ function JobPage({ job, others }: { job: Job; others: Job[] }) {
       <section className="stack"><h2>Listing</h2>
         <dl className="kv"><dt>Availability</dt><dd>{availabilityText(job)} <button type="button" className="link" onClick={() => setChecking('1')}>Record a check</button></dd><dt>Source</dt><dd>{job.source_url ? <Outside url={job.source_url} /> : job.source_name}</dd><dt>Posted</dt><dd>{day(job.posted_on)}</dd><dt>Closes</dt><dd>{day(job.closes_on, 'not stated')}</dd><dt>Level</dt><dd>{job.seniority ? words(job.seniority) : 'unknown'}</dd><dt>Eligibility</dt><dd>{job.eligibility_note ?? 'unknown'}</dd><dt>Pay</dt><dd>{job.compensation ?? 'unknown'}</dd></dl>
         {job.description ? <details><summary>Full text</summary><div className="vc-text">{job.description}</div></details> : null}</section>
+      </div>
       {match.data ? <WhyMatch match={match.data} job={job} open={why !== null} onClose={() => setWhy(null)} /> : null}
       {match.data && other ? <CompareJobs a={match.data} b={other} jobs={[job, ...others]} onClose={() => setOther(null)} /> : null}
       <EditJob job={job} open={editing !== null} onClose={() => setEditing(null)} />
@@ -109,8 +128,15 @@ function JobPage({ job, others }: { job: Job; others: Job[] }) {
     </article>
   );
 }
-export function Numbers({ match: m }: { match: Pick<Match, 'fit' | 'confidence'> }) {
-  return <p className="vc-numbers"><span><strong>{m.fit ?? 'Unknown'}</strong>{m.fit === null ? ' fit' : ' of 100 fit'}</span><span className="muted">{m.confidence === 100 ? 'based on all of your criteria' : `based on ${m.confidence}% of your criteria. The rest is unknown for this job.`}</span></p>;
+/** How much of the listing is really shown. A claim without evidence is named as one. */
+function Shown({ match: m }: { match: Match }) {
+  const n = (state: RequirementState) => m.requirements.filter((r) => r.state === state).length;
+  if (!m.requirements.length) return null;
+  const rest = [[n('claimed'), 'only claimed'], [n('gap'), 'missing'], [n('unknown'), 'unknown']].filter(([count]) => count).map(([count, word]) => `${count} ${word}`);
+  return <p className="vc-shown">{[`${n('evidence')} of ${plural(m.requirements.length, 'requirement')} shown`, ...rest].join(', ')}.{n('claimed') || n('unknown') ? <> <Link className="link" to="/vector/profile">Add evidence</Link></> : null}</p>;
+}
+function Fit({ match: m }: { match: Match }) {
+  return <div className="vc-fit-now"><p>{m.fit === null ? <strong className="vc-unknown">Fit unknown</strong> : <><strong>{m.fit}</strong> of 100 fit</>}</p>{m.fit === null ? null : <div className="vc-meter" aria-hidden><i style={{ width: `${m.fit}%` }} /></div>}<p className="muted">{m.confidence === 100 ? 'Based on all of your criteria.' : `Based on ${m.confidence}% of your criteria. The rest is unknown for this job.`}</p></div>;
 }
 function CheckJob({ job, open, onClose }: { job: Job; open: boolean; onClose: () => void }) {
   const client = useQueryClient();

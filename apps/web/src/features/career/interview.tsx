@@ -40,13 +40,14 @@ function Start() {
     onSuccess: ({ interview }) => { void client.invalidateQueries({ queryKey: ['career', 'interviews'] }); void navigate(`/vector/interview/${interview.id}`); },
   });
   return (
-    <form className="page vc-narrow" onSubmit={(e) => { e.preventDefault(); if (!start.isPending) start.mutate(); }}>
-      <div className="page-head"><div><h2 className="vc-title">Practise an interview</h2><p>You answer first. The points a good answer covers appear only after that.</p></div></div>
+    <div className="page"><div className="vc-hero vc-start"><form className="vc-hero-main" onSubmit={(e) => { e.preventDefault(); if (!start.isPending) start.mutate(); }}>
+      <div><h2 className="vc-title">Practise an interview</h2><p className="muted">You answer first. The points a good answer covers appear only after that.</p></div>
       <Field label="About"><select className="input" value={about} onChange={(e) => setAbout(e.target.value)}><option value="">General ML and evaluation</option>
         {jobs.data?.items.length ? <optgroup label="A job">{jobs.data.items.map((j) => <option key={j.id} value={`job:${j.id}`}>{j.title}, {j.employer}</option>)}</optgroup> : null}{skills.data?.items.length ? <optgroup label="A skill">{skills.data.items.map((s) => <option key={s.id} value={`skill:${s.id}`}>{s.name}</option>)}</optgroup> : null}</select></Field>
       <Field label="Questions"><input className="input" type="number" min={1} max={10} required value={count} onChange={(e) => setCount(Math.min(10, Math.max(1, Number(e.target.value) || 1)))} /></Field>
-      <InlineError error={jobs.error ?? skills.error} /><InlineError error={start.error} /><div><Button type="submit" variant="primary" why={start.isPending && 'Starting'}>Start</Button></div>
+      <InlineError error={jobs.error ?? skills.error} /><InlineError error={start.error} /><div><Button type="submit" variant="primary" className="lg" why={start.isPending && 'Starting'}>Start</Button></div>
     </form>
+      <figure className="vc-hero-side"><figcaption className="muted">Example</figcaption><p className="vc-ex-question">How do you tell that one prompt is better than another?</p><ul className="vc-ex-points"><li><Status value="passed" label="Compares on the same cases" /></li><li><Status value="passed" label="Looks at what got worse" /></li><li><Status value="failed" label="Says how sure the result is" /></li></ul><p className="muted">After your answer, you see which points it covered.</p></figure></div></div>
   );
 }
 function Session({ id }: { id: string }) {
@@ -76,7 +77,7 @@ function Ask({ session, question: x, hold, next }: { session: Interview; questio
   const submit = () => { if (text.trim() && !send.isPending) send.mutate(); };
   return (
     <>
-      <section className="stack"><p className="muted">{KINDS[x.kind]}</p><h2 className="vc-question">{x.prompt}</h2></section>
+      <section className="stack vc-ask"><p className="muted">{KINDS[x.kind]}</p><h2 className="vc-question">{x.prompt}</h2></section>
       {x.answer === null ? (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}><textarea className="input" rows={9} aria-label="Your answer" placeholder="Answer as you would say it" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
           <InlineError error={send.error} /><div className="row"><Button type="submit" variant="primary" why={text.trim() ? send.isPending && 'Sending' : 'Write an answer first'}>Submit answer <kbd>⌘ ↵</kbd></Button></div></form>

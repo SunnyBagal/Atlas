@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { followRun, TERMINAL } from '@/api/sse';
-import type { RunEvent, RunStatus } from '@/api/types';
+import type { Run, RunEvent, RunStatus } from '@/api/types';
 
 export function useMedia(text: string): boolean {
   const subscribe = useCallback((fn: () => void) => { const m = matchMedia(text); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn); }, [text]);
@@ -71,6 +71,8 @@ export function useRunStream(runId: string | null): RunStream {
       onEvent: (event) => {
         update((s) => ({ ...s, events: [...s.events, event], text: event.type === 'delta' ? s.text + event.text : s.text, status: event.type === 'status' ? event.status : s.status }));
         if (event.type === 'status' && TERMINAL.has(event.status)) {
+          // Kept even if the page closes before the refresh below ends, so that a finished run is not shown as running.
+          client.setQueryData<Run>(['run', runId], (run) => run && { ...run, status: event.status });
           for (const queryKey of [['run', runId], ['runs'], ['messages'], ['home'], ['usage'], ['notifications'], ['approvals'], ['handoffs'], ['career'], ['chief'], ['content'], ['build'], ['research'], ['intel'], ['architect']]) void client.invalidateQueries({ queryKey });
         }
       },

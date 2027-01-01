@@ -13,6 +13,8 @@ export const DRAFTS = { resume: 'Résumé', cover: 'Cover letter', outreach: 'Ou
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** A calendar date has no time zone, so it must not move by a day when it is shown. */
 export const day = (iso: string | null | undefined, none = 'unknown') => (iso ? dayFormat.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : none);
+/** The server writes dates as 2027-01-17 inside its sentences. */
+export const sayDates = (text: string) => text.replaceAll(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => day(iso));
 export const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 
 const recommendations: Record<Recommendation, { label: string; icon: typeof Check; tone: string }> = {
@@ -33,7 +35,7 @@ export function ReqState({ value }: { value: RequirementState }) {
 }
 const checks = { ok: { label: 'OK', icon: Check, tone: 'good' }, fail: { label: 'Fails', icon: Ban, tone: 'bad' }, unknown: { label: 'Unknown', icon: CircleHelp, tone: 'warn' } };
 export function HardChecks({ match }: { match: Match }) {
-  return <ul className="vc-checks">{match.hard.map((h) => { const { label, icon: Icon, tone } = checks[h.status]; return <li key={h.name}><span className={`icon-line ${tone}`}><Icon aria-hidden />{label}</span><span><strong>{h.name[0]!.toUpperCase() + h.name.slice(1)}</strong> <span className="muted">{h.reason}</span></span></li>; })}</ul>;
+  return <ul className="vc-checks">{match.hard.map((h) => { const { label, icon: Icon, tone } = checks[h.status]; return <li key={h.name}><Icon aria-hidden className={tone} /><p><strong>{h.name[0]!.toUpperCase() + h.name.slice(1)}</strong> <span className={tone}>{label}.</span> <span className="muted">{sayDates(h.reason)}</span></p></li>; })}</ul>;
 }
 /** The short form in lists. A stale match says so, because the number may no longer hold. */
 export function MatchLine({ match }: { match: MatchSummary | null }) {

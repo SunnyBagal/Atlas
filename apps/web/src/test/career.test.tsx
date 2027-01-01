@@ -188,8 +188,8 @@ describe('conflicts and empty data', () => {
   it('invites a first job and résumé, and shows no numbers', async () => {
     setTransport(async (req) => (/^\/career\/(jobs|applications)\b/.test(req.path) ? new Response('{"items":[],"next_cursor":null}') : fixtureTransport(req)));
     renderApp('/vector/opportunities');
-    expect(await screen.findByRole('heading', { name: 'No jobs yet' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add a résumé' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Is this job worth your time?' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Add your résumé' })).toHaveAttribute('href', '/vector/documents?add=1');
     record();
   });
 });

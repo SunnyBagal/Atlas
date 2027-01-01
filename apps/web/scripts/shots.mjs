@@ -42,7 +42,11 @@ const fixtureScreens = [
   ['overlay-assistant', '/forge/learn/lesson-broadcasting', async (p) => { await click('Assistant')(p); await p.getByPlaceholder('Ask a question').fill('Why keepdim?'); await click('Send')(p); await p.getByText('Show the trace').waitFor(); await p.waitForTimeout(300); }],
   ['overlay-run', '/activity?run=run-4'], ['overlay-artifact', '/artifacts?artifact=art-1'], ['overlay-shortcuts', '/lens/compare/cmp-1', press('?')],
   ['overlay-notifications', '/', click(/^Notifications/)],
-  ['approvals', '/approvals'], ['activity', '/activity'], ['memory', '/memory'], ['settings', '/settings'],
+  ['approvals', '/approvals'], ['activity', '/activity'], ['memory', '/memory'], ['settings', '/settings'], ['artifacts', '/artifacts'],
+  ['approvals-details', '/approvals', async (p) => { await p.getByText('Technical details').click(); }],
+  ...['approvals', 'artifacts', 'activity', 'memory'].map((x) => [`${x}-first`, `/${x}`, null, 'fresh']),
+  ...['compare', 'contracts', 'datasets', 'runs', 'review', 'reports'].map((x) => [`lens-${x}-first`, `/lens/${x}`, null, 'fresh']),
+  ...['review', 'projects', 'evidence'].map((x) => [`forge-${x}-first`, `/forge/${x}`, null, 'fresh']),
   ...career.screens, ...chief.screens, ...content.screens, ...build.screens, ...research.screens, ...intel.screens, ...architect.screens,
   ['state-offline', '/lens/compare', null, 'offline'], ['state-error', '/forge/evidence', null, 'errors'],
 ];

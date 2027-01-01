@@ -6,23 +6,24 @@ import { TERMINAL } from '@/api/sse';
 import { api, q } from '@/api/endpoints';
 import type { EvalRun } from '@/api/types';
 import { cost, dateTime, plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, toast, toastError } from '@/ui/kit';
+import { Button, Field, InlineError, Loaded, toast, toastError } from '@/ui/kit';
 import { Status } from '@/ui/status';
 import './shared';
 
 export default function Runs() {
   const client = useQueryClient();
   const runs = useQuery({ ...q.evalRuns(), refetchInterval: ({ state }) => (state.data?.items.some((r) => !TERMINAL.has(r.status)) ? 700 : false) });
+  const contracts = useQuery(q.contracts());
   const done = runs.data?.items.filter((r) => r.comparison_id).length ?? 0;
   useEffect(() => { if (done) void client.invalidateQueries({ queryKey: ['eval', 'comparisons'] }); }, [done, client]);
   return (
     <div className="runs">
       <Start />
-      <section className="runs-list"><h2>Runs</h2><Loaded query={runs}>{({ items }) => (items.length ? <ul className="list">{items.map((r) => <Row key={r.id} run={r} />)}</ul> : <Empty title="No runs yet">Choose a locked contract and a dataset, then start.</Empty>)}</Loaded></section>
+      <section className="runs-list"><h2>Runs</h2><Loaded query={runs}>{({ items }) => (items.length ? <ul className="run-list">{items.map((r) => <Row key={r.id} run={r} newest={r.id === items.find((x) => x.comparison_id)?.id} />)}</ul> : <div className="runs-empty"><h3>No runs yet</h3><p className="muted">A run scores every case by your locked rule and then shows here. {contracts.data && !contracts.data.items.some((c) => c.status === 'locked') ? <>It needs a <Link className="link" to="/lens/contracts">locked contract</Link> first.</> : 'Start one beside this.'}</p></div>)}</Loaded></section>
     </div>
   );
 }
-function Row({ run: r }: { run: EvalRun }) {
+function Row({ run: r, newest }: { run: EvalRun; newest: boolean }) {
   const client = useQueryClient();
   const [, openRun] = useParam('run');
   const refresh = () => client.invalidateQueries({ queryKey: ['eval', 'runs'] });
@@ -30,11 +31,11 @@ function Row({ run: r }: { run: EvalRun }) {
   const resume = useMutation({ mutationFn: () => api.resumeEvalRun(r.id), onSuccess: refresh, onError: toastError });
   const live = !TERMINAL.has(r.status);
   return (
-    <li className="run-row">
+    <li className="run-row panel">
       <Status value={r.status} />
       <div className="grow"><p>{r.completed} of {plural(r.total, 'case')}</p><progress max={r.total || 1} value={r.completed} aria-label={`Progress: ${r.completed} of ${r.total}`} /><p className="muted">{dateTime(r.created_at)}, saved outputs, {plural(r.estimate.calls, 'model call')}, cost {cost(r.estimate.max_cost_usd)}</p></div>
       <div className="row"><Button small variant="plain" onClick={() => openRun(r.run_id)}>Trace</Button>
-        {live ? <Button small onClick={() => cancel.mutate()}>Stop</Button> : r.comparison_id ? <Link className="btn sm" to={`/lens/compare/${r.comparison_id}`}>Open comparison</Link> : <Button small onClick={() => resume.mutate()} why={resume.isPending && 'Resuming'}>Resume</Button>}</div>
+        {live ? <Button small onClick={() => cancel.mutate()}>Stop</Button> : r.comparison_id ? <Link className={`btn sm ${newest ? 'primary' : ''}`} to={`/lens/compare/${r.comparison_id}`}>Open comparison</Link> : <Button small onClick={() => resume.mutate()} why={resume.isPending && 'Resuming'}>Resume</Button>}</div>
     </li>
   );
 }
@@ -44,7 +45,8 @@ function Start() {
   const contracts = useQuery(q.contracts());
   const datasets = useQuery(q.datasets());
   const [asked] = useParam('contract');
-  const [form, setForm] = useState({ contract: asked ?? '', version: '', a: 'baseline', b: 'candidate', configA: '', configB: '', holdout: false });
+  const [askedVersion] = useParam('version');
+  const [form, setForm] = useState({ contract: asked ?? '', version: askedVersion ?? '', a: 'baseline', b: 'candidate', configA: '', configB: '', holdout: false });
   const locked = contracts.data?.items.filter((c) => c.status === 'locked') ?? [];
   const versions = (datasets.data?.items ?? []).flatMap((d) => d.versions.toSorted((x, y) => y.number - x.number).map((v) => ({ v, label: `${d.name}, version ${v.number}` })));
   const contract = locked.find((c) => c.id === form.contract) ?? locked[0];
@@ -63,7 +65,7 @@ function Start() {
   const side = (key: 'a' | 'b') => { const config = key === 'a' ? 'configA' : 'configB'; const bad = (key === 'a' ? configA : configB) === null; return <fieldset className="stack"><legend><h2>{key === 'a' ? 'A, the baseline' : 'B, the candidate'}</h2></legend><Field label="Name"><input className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></Field><Field label="Settings (optional JSON)" hint={bad ? <span className="bad">This is not a JSON object yet</span> : 'Differences appear under What changed'}><textarea className="input mono" rows={3} aria-invalid={bad} placeholder={'{"prompt": "v3"}'} value={form[config]} onChange={(e) => setForm({ ...form, [config]: e.target.value })} /></Field></fieldset>; };
   return (
     <form className="runs-start" onSubmit={(e) => { e.preventDefault(); if (!why) start.mutate(); }}>
-      <div><h1>Score saved outputs</h1><p className="muted">Replays answers that are already in the dataset, so it needs no model.</p></div>
+      <div><h1>Score saved outputs</h1><p className="muted runs-lead">Replays answers that are already in the dataset, so it needs no model.</p></div>
       <InlineError error={contracts.error ?? datasets.error} />
       <Field label="Locked contract"><select className="input" value={contract?.id ?? ''} onChange={(e) => setForm({ ...form, contract: e.target.value })}>{contract ? null : <option value="">No locked contract</option>}{locked.map((c) => <option key={c.id} value={c.id}>{c.name}, revision {c.revision}</option>)}</select></Field>
       <Field label="Dataset"><select className="input" value={version?.v.id ?? ''} onChange={(e) => setForm({ ...form, version: e.target.value })}>{version ? null : <option value="">No dataset</option>}{versions.map(({ v, label }) => <option key={v.id} value={v.id}>{label}</option>)}</select></Field>

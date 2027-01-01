@@ -5,7 +5,8 @@ import { useNavigate, useParams } from 'react-router';
 import { career, type Claim, cq, type Resume } from '@/api/career';
 import { useParam, useSubject } from '@/app/hooks';
 import { date, plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Field, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
 import { Markdown } from '@/ui/markdown';
 import { Status } from '@/ui/status';
 import { DraftStatus } from './application';
@@ -21,12 +22,16 @@ export default function Documents() {
   const apps = useQuery(cq.applications());
   if (draft) return <DraftReview key={draft} id={draft} onBack={() => setDraft(null)} />;
   const drafts = (apps.data?.items ?? []).flatMap((a) => a.drafts.map((d) => ({ ...d, job: a.job }))).toSorted((a, b) => b.created_at.localeCompare(a.created_at));
-  const add = <Button variant="primary" onClick={() => setAdding('1')}><Plus />Add a résumé</Button>;
+  const add = <Button variant="primary" className="lg" onClick={() => setAdding('1')}><Plus />Add a résumé</Button>;
   return (
     <Loaded query={resumes} lines={8}>{({ items }) => (
       <>
-        <h1 className="sr">Documents</h1>
-        {!items.length && !id ? <Empty title="No résumé yet" action={add}>Paste it as text. Each bullet line becomes a claim that you can confirm, and drafts may only use what is confirmed or written there.</Empty> : (
+        {items.length || id ? <h1 className="sr">Documents</h1> : null}
+        {!items.length && !id ? <FirstVisit title="Drafts that only say what is true" action={add}
+          steps={[{ title: 'Paste your résumé', text: 'Plain text or Markdown. It stays on this computer.' }, { title: 'Confirm each claim', text: 'Only what you could explain in an interview.' }, { title: 'Draft for one job', text: 'Every change is marked, and you accept or reject it.' }]}
+          example={<ul className="vc-ex-claims"><li><p>Built nightly data checks in Python and SQL</p><Status value="confirmed" label="Confirmed by you" /></li><li><p>Trained text classifiers with PyTorch</p><Status value="confirmed" label="Confirmed by you" /></li><li><p>Led a team of five</p><Status value="unverified" label="Not confirmed" /></li></ul>}>
+          Each bullet line of your résumé becomes a claim. Vector writes a résumé or a letter for a job from those claims, and marks anything they do not support.
+        </FirstVisit> : (
           <div className="split">
             <section aria-label="Documents"><div className="pick-head"><h2>Résumés</h2><Button small onClick={() => setAdding('1')}><Plus />Add</Button></div>
               <ul>{items.map((r) => <li key={r.id}><button type="button" className="pick" aria-current={r.id === (id ?? items[0]?.id)} onClick={() => void navigate(`/vector/documents/${r.id}`)}><span>{r.name}</span><span className="muted">{plural(r.versions.length, 'version')}</span></button></li>)}</ul>
@@ -71,7 +76,7 @@ function Body({ resume }: { resume: Resume }) {
       <header className="page-head"><div><h2 className="vc-title">{resume.name}</h2><p>Version {resume.versions.length}, {date(resume.versions[0]?.created_at)}. {claims.length ? open ? `${plural(open, 'claim')} still to confirm.` : 'Every claim is confirmed.' : 'It has no bullet lines, so there are no claims.'}</p></div>{editing ? null : <Button onClick={() => setEditing(true)}>Write a new version</Button>}</header>
       {editing ? <NewVersion resume={resume} close={() => setEditing(false)} /> : (
         <div className="vc-resume"><section aria-label="Text" className="panel pad"><Markdown>{resume.current.content_md}</Markdown></section>
-          <section className="stack"><h2>Claims</h2><p className="muted">Confirm only what is true and what you could explain in an interview.</p>{claims.length ? <ul className="list">{claims.map((c) => <ClaimRow key={c.id} claim={c} />)}</ul> : null}
+          <section className="stack"><h2>Claims</h2>{claims.length ? <div className="vc-claims-done"><div className="vc-meter" aria-hidden><i style={{ width: `${((claims.length - open) / claims.length) * 100}%` }} /></div><p>{claims.length - open} of {claims.length} confirmed</p></div> : null}<p className="muted">Confirm only what is true and what you could explain in an interview.</p>{claims.length ? <ul className="list">{claims.map((c) => <ClaimRow key={c.id} claim={c} />)}</ul> : null}
             <details><summary>All versions</summary><ul className="list">{resume.versions.map((v) => <li key={v.id} style={{ padding: '8px 0' }}>Version {v.number}, {date(v.created_at)}<span className="muted vc-sub">{v.reason}</span></li>)}</ul></details></section></div>)}
     </div>
   );

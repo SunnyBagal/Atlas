@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Trash2, Undo2 } from 'lucide-react';
+import { AppWindow, Clock3, Database, Globe, Plus, Server, Trash2, Undo2 } from 'lucide-react';
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { type Architecture, type ArchEdge, type ArchNode, buildQ, type NodeKind, type Product, type Trust } from '@/api/build';
 import { ApiError } from '@/api/client';
 import { useHotkeys, useMedia, useParam } from '@/app/hooks';
-import { Button, Changed, Empty, errorText, Field, IconButton, Loaded } from '@/ui/kit';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Changed, errorText, Field, IconButton, Loaded } from '@/ui/kit';
 import { drop, freeSpot, type Graph, line, NODE, place, step, useGraph, WIDTH, ZONES, zone } from './graph';
 import { Frame, WORK } from './shared';
 import { Suggest } from './suggest';
 
 const KIND: Record<NodeKind, string> = { client: 'Screen or client', service: 'Service', store: 'Store', external: 'External service', job: 'Background job' };
+const ICON: Record<NodeKind, typeof Server> = { client: AppWindow, service: Server, store: Database, external: Globe, job: Clock3 };
 const KEYS: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
 
 export default function ArchitecturePage() {
@@ -38,6 +40,8 @@ function Workbench({ product, saved }: { product: Product; saved: Architecture }
   };
   const add = () => { const id = crypto.randomUUID(); change({ ...graph, nodes: [...graph.nodes, { id, name: 'New part', kind: 'service', purpose: '', data_contract: '', trust: 'app', ...freeSpot(graph.nodes, 'app') }] }); setPart(id); };
   const conflict = edit.error instanceof ApiError && edit.error.code === 'version_conflict';
+  if (!graph.nodes.length) return <div className="fd-none-yet"><FirstVisit title="Draw the parts and what flows between them" action={<><Button variant="primary" className="lg" onClick={add}>Add the first part</Button><Suggest product={product.id} part="architecture" label="Suggest a part" renderItem={(a) => <Proposed after={a} graph={graph} />} /></>} example={<ExampleDrawing />}
+    steps={[{ title: 'Connect it', text: 'Say what each connection carries. That is the contract between two parts.' }, { title: 'See the boundary', text: 'The drawing is divided by who controls a part, and it warns when data crosses without a description.' }, { title: 'Link tasks', text: 'A part shows every task that touches it.' }]}>Start with what the person sees, then where its data is kept. Three parts are often enough.</FirstVisit></div>;
   return (
     <div className="fd-arch">
       <div className="fd-arch-main">
@@ -45,17 +49,22 @@ function Workbench({ product, saved }: { product: Product; saved: Architecture }
           <div className="row"><span className="muted" role="status">{edit.saving ? 'Saving' : ''}</span><IconButton label="Undo" why={!edit.canUndo && 'Nothing to undo'} onClick={edit.undo}><Undo2 /></IconButton><Button onClick={add}><Plus />Part</Button></div></div>
         {conflict ? <Changed reload={() => void edit.reload()} /> : edit.error ? <div className="note bad-edge row wrap spread" role="alert"><span className="grow">Not saved: {errorText(edit.error)}</span><Button small onClick={edit.retry}>Try again</Button><Button small variant="plain" onClick={() => void edit.reload()}>Drop my changes</Button></div> : null}
         {saved.warnings.length ? <ul className="note warn-edge fd-plain">{saved.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
-        {graph.nodes.length ? <Canvas graph={graph} part={part} select={setPart} put={put} /> : <Empty title="No parts yet" action={<Button variant="primary" onClick={add}>Add the first part</Button>}>Start with what the person sees, then where its data is kept.</Empty>}
+        <Canvas graph={graph} part={part} select={setPart} put={put} />
         <p className="sr" role="status">{said}</p>
         <Suggest product={product.id} part="architecture" label="Suggest a part" renderItem={(a) => <Proposed after={a} graph={graph} />} />
       </div>
       {/* Without a chosen part this is only text, so the keyboard needs a way to scroll it. */}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <aside ref={side} className="fd-side" tabIndex={node || edge ? undefined : 0} aria-label={node?.name ?? edge?.label ?? 'In words'}>
-        {node ? <NodePanel key={node.id} node={node} graph={graph} product={product.id} change={change} put={put} select={setPart} /> : edge ? <EdgePanel key={edge.id} edge={edge} graph={graph} change={change} select={setPart} /> : <><h2>In words</h2>{saved.text ? <div className="fd-words">{saved.text}</div> : <p className="muted">The written version appears here.</p>}</>}
+        {node ? <NodePanel key={node.id} node={node} graph={graph} product={product.id} change={change} put={put} select={setPart} /> : edge ? <EdgePanel key={edge.id} edge={edge} graph={graph} change={change} select={setPart} /> : <><h2>In words</h2>{saved.text ? <div className="fd-words">{saved.text.split(/\n{2,}/).map((t) => { const [first, ...rest] = t.split('\n'); return <p key={t}><strong>{first}</strong>{rest.length ? `\n${rest.join('\n')}` : ''}</p>; })}</div> : <p className="muted">The written version appears here.</p>}</>}
       </aside>
     </div>
   );
+}
+const examplePart = (name: string, kind: NodeKind, x: number, y: number) => { const Icon = ICON[kind]; return <span className={`fd-node ${kind}`} style={{ left: `${x}%`, top: y, width: '34%', height: 62 }}><strong className="clip"><Icon aria-hidden />{name}</strong><span className="muted clip">{KIND[kind]}</span></span>; };
+function ExampleDrawing() {
+  return <div className="fd-example-drawing"><div className="fd-zone" style={{ left: 0, width: '50%' }}><span>Your device</span></div><div className="fd-zone outside" style={{ left: '50%', right: 0 }}><span>Outside your control</span></div>
+    <i className="fd-wire down" /><i className="fd-wire across" />{examplePart('Recipe page', 'client', 6, 48)}{examplePart('Recipe store', 'store', 6, 186)}{examplePart('Photo service', 'external', 62, 48)}<span className="fd-edge" style={{ left: '23%', top: 148 }}>saves and finds</span><span className="fd-edge" style={{ left: '51%', top: 79 }}>photo</span></div>;
 }
 function Proposed({ after, graph }: { after: Record<string, unknown>; graph: Graph }) {
   const n = after.node as Partial<ArchNode> | undefined;
@@ -66,6 +75,10 @@ function Proposed({ after, graph }: { after: Record<string, unknown>; graph: Gra
 function Canvas({ graph, part, select, put }: { graph: Graph; part: string | null; select: (id: string | null) => void; put: (n: ArchNode, burst?: string | null) => void }) {
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const start = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+  // On a wide screen the drawing grows with its room. Stored positions stay the same.
+  const frame = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => { const el = frame.current; if (!el || typeof ResizeObserver === 'undefined') return; const watch = new ResizeObserver(() => setScale(Math.min(1.3, Math.max(1, el.clientWidth / WIDTH)))); watch.observe(el); return () => watch.disconnect(); }, []);
   const nodes = graph.nodes.map((n) => (drag?.id === n.id ? { ...n, x: drag.x, y: drag.y } : place(n)));
   const height = Math.max(440, ...nodes.map((n) => n.y + NODE.h + 40));
   const at = (id: string) => nodes.find((n) => n.id === id);
@@ -73,7 +86,7 @@ function Canvas({ graph, part, select, put }: { graph: Graph; part: string | nul
   const move = (e: PointerEvent, n: ArchNode) => {
     const s = start.current;
     if (!s) return;
-    const dx = e.clientX - s.px; const dy = e.clientY - s.py;
+    const dx = (e.clientX - s.px) / scale; const dy = (e.clientY - s.py) / scale;
     if (!s.moved && Math.hypot(dx, dy) < 4) return;
     s.moved = true;
     setDrag({ id: n.id, x: Math.min(Math.max(s.x + dx, 0), WIDTH - NODE.w), y: Math.max(40, s.y + dy) });
@@ -81,19 +94,19 @@ function Canvas({ graph, part, select, put }: { graph: Graph; part: string | nul
   const end = (n: ArchNode) => { if (start.current?.moved && drag) put(drop(n, drag.x, drag.y)); setDrag(null); };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="fd-canvas" tabIndex={0} role="region" aria-label="Diagram">
-      <div className="fd-sheet" style={{ minWidth: WIDTH, height }}>
+    <div ref={frame} className="fd-canvas" tabIndex={0} role="region" aria-label="Diagram" style={{ height: height * scale + 2 }}>
+      <div className="fd-sheet" style={{ minWidth: WIDTH, width: `${100 / scale}%`, height, transform: scale === 1 ? undefined : `scale(${scale})` }}>
         {ZONES.map((z) => <div key={z.trust} className={`fd-zone ${z.trust}`} style={z.to === WIDTH ? { left: z.from, right: 0 } : { left: z.from, width: z.to - z.from }}><span>{z.name}</span></div>)}
         <svg width={WIDTH} height={height} aria-hidden><defs><marker id="fd-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" /></marker></defs>
           {graph.edges.map((e) => { const l = route(e, graph, at); return l ? <line key={e.id} {...l} data-near={near.has(e.id) || undefined} markerEnd="url(#fd-arrow)" markerStart={e.direction === 'both' ? 'url(#fd-arrow)' : undefined} /> : null; })}</svg>
         {graph.edges.map((e) => { const l = route(e, graph, at); const open = !e.data && at(e.from)?.trust !== at(e.to)?.trust; return l ? <button key={e.id} type="button" className="fd-edge" data-near={near.has(e.id) || undefined} aria-pressed={part === e.id} aria-label={`Connection from ${at(e.from)!.name} to ${at(e.to)!.name}: ${e.label || 'no label'}${open ? ', data not written down' : ''}`} style={{ left: (l.x1 + l.x2) / 2, top: (l.y1 + l.y2) / 2 }} onClick={() => select(part === e.id ? null : e.id)}>{open ? '? ' : ''}{e.label || 'connects'}</button> : null; })}
-        {nodes.map((n) => { const stored = graph.nodes.find((x) => x.id === n.id)!; return (
+        {nodes.map((n) => { const stored = graph.nodes.find((x) => x.id === n.id)!; const Icon = ICON[n.kind]; return (
           <button key={n.id} type="button" className={`fd-node ${n.kind}`} style={{ left: n.x, top: n.y, width: NODE.w, height: NODE.h }} aria-pressed={part === n.id} aria-describedby="fd-keys" data-near={near.has(n.id) || undefined} data-drag={drag?.id === n.id || undefined}
             onPointerDown={(e) => { if (e.button) return; start.current = { px: e.clientX, py: e.clientY, x: n.x, y: n.y, moved: false }; if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId); }}
             onPointerMove={(e) => { if (e.pointerType !== 'touch') move(e, stored); }} onPointerUp={() => end(stored)} onPointerCancel={() => { start.current = null; setDrag(null); }}
             onClick={() => { const moved = start.current?.moved; start.current = null; if (!moved) select(part === n.id ? null : n.id); }}
             onKeyDown={(e) => { const d = KEYS[e.key]; if (d && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); put(step(stored, ...d), `move ${n.id}`); } }}>
-            <strong className="clip">{n.name}</strong><span className="muted clip">{KIND[n.kind]}</span></button>); })}
+            <strong className="clip"><Icon aria-hidden />{n.name}</strong><span className="muted clip">{KIND[n.kind]}</span></button>); })}
       </div>
       <p id="fd-keys" className="sr">Arrow keys move this part. Enter shows its details.</p>
     </div>

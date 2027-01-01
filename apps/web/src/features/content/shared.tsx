@@ -1,6 +1,9 @@
 import { Ban, Check, CircleDashed, CircleHelp, Copy, FileText, Loader, Lock, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { type Blocker, type Draft, sq } from '@/api/content';
 import type { Count, DraftStatus, Format, IdeaStatus, Platform, Privacy } from '@/api/content';
+import { plural } from '@/ui/format';
 import { Tip } from '@/ui/kit';
 import './content.css';
 
@@ -18,6 +21,24 @@ const states: Record<DraftStatus, { label: string; icon: typeof Check; tone: str
 export function DraftState({ value }: { value: DraftStatus }) {
   const { label, icon: Icon, tone } = states[value];
   return <span className={`icon-line ${tone}`}><Icon aria-hidden />{label}</span>;
+}
+/** What still stands between a draft and a text that can be copied. The same count as under Check. */
+export function left(d: Draft | undefined): string {
+  if (!d || d.status !== 'editing' || !d.blockers.length) return '';
+  const n = (kind: Blocker['kind']) => d.blockers.filter((b) => b.kind === kind).length;
+  const parts = [n('claim') ? `${plural(n('claim'), 'claim')} to confirm` : '', n('flag') ? `${plural(n('flag'), 'problem')} to fix` : '', n('privacy') ? 'say that it may be public' : '', n('empty') ? 'write the text' : ''].filter(Boolean);
+  return `${plural(d.blockers.length, 'point')} left: ${parts.join(', ')}`;
+}
+/** A finished text, in words that are true: the rules do not see every statement. */
+export function checked(d: Draft): string {
+  const open = d.unlisted.length;
+  const found = d.claims.length === 0 ? 'Atlas found no claim in it.' : d.claims.length === 1 ? 'The claim Atlas found is confirmed.' : `The ${d.claims.length} claims Atlas found are confirmed.`;
+  return open ? `${found} ${plural(open, 'sentence')} it did not check: read ${open === 1 ? 'it' : 'them'} yourself.` : found;
+}
+/** Lists carry only a summary, which cannot say what is left. */
+export function useFull(ids: string[]) {
+  const all = useQueries({ queries: ids.map((id) => sq.draft(id)) });
+  return (id: string) => all[ids.indexOf(id)]?.data;
 }
 export function PrivacyLine({ value }: { value: Privacy }) {
   const Icon = value === 'ok_to_publish' ? Check : value === 'private' ? Lock : CircleHelp;

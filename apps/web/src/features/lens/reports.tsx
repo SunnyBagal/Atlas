@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useParam } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
 import { bytes, dateTime } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, InlineError, Loaded } from '@/ui/kit';
 import './shared';
 
@@ -16,6 +17,12 @@ export default function Reports() {
   const [format, setFormat] = useState<'markdown' | 'json'>('markdown');
   const current = comparisons.data?.items.find((c) => c.id === chosen) ?? comparisons.data?.items[0];
   const create = useMutation({ mutationFn: () => api.createReport(current!.id, format), onSuccess: (a) => { void client.invalidateQueries({ queryKey: ['artifacts'] }); open(a.id); } });
+  if (comparisons.data && !comparisons.data.items.length && artifacts.data && !artifacts.data.items.length) {
+    return <FirstVisit title="A result someone else can check" action={<Link className="btn primary lg" to="/lens/compare">Start with a comparison</Link>}
+      example={<div className="stack"><strong className="ex-big">Edit prompt v3 and v4</strong><dl className="kv"><dt>Gate</dt><dd>Blocked</dd><dt>Passed</dt><dd>A 8 of 12, B 10 of 12</dd><dt>Reason</dt><dd>One critical case was lost</dd><dt>Dataset</dt><dd><code>59f73e44</code>, version 2</dd></dl></div>}>
+      A report carries the counts, the gate decision and the hashes of the data. With them, another person can repeat the result.
+    </FirstVisit>;
+  }
   return (
     <div className="page reports">
       <div><h1>Reports</h1><p className="muted">A report carries the counts, the gate decision and the hashes someone needs to check it.</p></div>

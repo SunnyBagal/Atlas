@@ -234,7 +234,7 @@ describe('reader', () => {
     const user = userEvent.setup();
     const { container } = renderApp('/prism/library/pap-1');
     await user.click(await screen.findByRole('button', { name: 'Light page' }));
-    expect(container.querySelector('.rs-text')).toHaveAttribute('data-theme', 'light');
+    expect(container.querySelector('.rs-sheet')).toHaveAttribute('data-theme', 'light');
     expect(container.querySelectorAll('[data-theme]')).toHaveLength(1);
     expect(localStorage.getItem('atlas.prism.page')).toBe('light');
   });
@@ -391,6 +391,17 @@ describe('lab', () => {
   });
 });
 
+it('opens the comparison with two reviews, and names the gap that keeps a number apart', async () => {
+  renderApp('/prism/compare');
+  expect(await screen.findByRole('region', { name: 'Comparison' })).toHaveTextContent('Paired tests for small evaluation sets');
+  const next = screen.getByRole('region', { name: 'Next' });
+  expect(next).toHaveTextContent(/cannot be compared yet.*does not say the data set/);
+  expect(within(next).getByRole('link', { name: 'Open this review' })).toHaveAttribute('href', expect.stringContaining('review=rev-2'));
+});
+it('counts only clear results of planned seeds', async () => {
+  renderApp('/prism/lab/exp-1');
+  expect(await screen.findByText('1 of 3 planned seeds has a clear result.')).toBeInTheDocument();
+});
 it('keeps notes, and finds them', async () => {
   const user = userEvent.setup();
   renderApp('/prism/notes?form=new');
@@ -409,4 +420,24 @@ it.each(['/prism/discover', '/prism/library', '/prism/library/pap-1', '/prism/li
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull());
   const { violations } = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
   expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
+});
+// Last, because it empties the library.
+it('adds the first paper in one step, and a refused PDF does not add it twice', async () => {
+  for (const list of [papers, reviews, notes, annotations]) list.length = 0;
+  const user = userEvent.setup();
+  const { container, router } = renderApp('/prism/discover');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Read a paper, and keep what it really says' })).toBeInTheDocument();
+  expect((await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })).violations.map((v) => v.id)).toEqual([]);
+  // The example is a picture of what comes. It sends nothing.
+  await user.click(screen.getByRole('button', { name: /Nobody knows yet if it lasts/ }));
+  expect(container.querySelector('mark')).toHaveTextContent('We did not measure whether');
+  sent.length = 0;
+  await user.upload(screen.getByLabelText('PDF'), new File([''], 'walks_at-work.pdf', { type: 'application/pdf' }));
+  expect(screen.getByLabelText('Title of a paper that you want to read')).toHaveValue('walks at work');
+  await user.click(screen.getByRole('button', { name: 'Add and read it' }));
+  expect(await screen.findByText(/non-empty PDF/)).toBeInTheDocument();
+  await user.upload(screen.getByLabelText('PDF'), new File(['%PDF-1.4\nPeople who walked found more.'], 'again.pdf', { type: 'application/pdf' }));
+  await user.click(screen.getByRole('button', { name: 'Add and read it' }));
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/prism\/library\/.+/));
+  expect(sent.filter((r) => r.method === 'POST' && r.path.endsWith('/papers'))).toHaveLength(1);
 });

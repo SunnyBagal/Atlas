@@ -6,6 +6,7 @@ import { q } from '@/api/endpoints';
 import { helmQ, type Outcome, type Plan, type PlanBlock, type Task, type Today } from '@/api/chief';
 import type { AgentSlug, Approval, Home as HomeData } from '@/api/types';
 import { agentName } from '@/app/agents';
+import { useAnswering } from '@/app/answering';
 import { useParam } from '@/app/hooks';
 import { approvalPage, unsaid, useArtifactNames } from '@/app/names';
 import { addDays, clock, dayLong, length, useNow, useZone, zoned } from '@/features/chief/shared';
@@ -43,6 +44,7 @@ function nextSlot(plan: Plan, tasks: Task[], now: number, tz: string): Slot | nu
 }
 
 function HomePage({ home: h, today, retry }: { home: HomeData; today: Today | null; retry: () => void }) {
+  const answering = useAnswering();
   const now = useNow();
   const tz = useZone();
   const [finishing, setFinishing] = useState<Slot | null>(null);
@@ -84,6 +86,7 @@ function HomePage({ home: h, today, retry }: { home: HomeData; today: Today | nu
           </section>) : null}
       <Agents actions={h.next_actions} runs={runs} artifacts={h.recent_artifacts} firstRun={today?.first_run} shown={main === 'action' ? other!.title : null} />
       {fresh ? <p className="hq-promise muted">When an agent wants to share or send something, it asks here first. What they have done is listed here too. No agent has run yet.</p> : <Lately home={h} />}
+      {answering?.test ? <p className="muted">{answering.text} <Link className="link" to="/settings#providers">Open the settings</Link></p> : null}
       <CompleteDialog task={finishing ? { id: finishing.taskId, title: finishing.title, finish_condition: finishing.task?.finish_condition ?? finishing.outcome?.finish_condition ?? null } : null} onClose={() => setFinishing(null)} />
     </div>
   );

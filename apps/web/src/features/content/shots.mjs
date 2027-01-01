@@ -17,7 +17,7 @@ export const screens = [
   ['content-import', '/signal/analytics?import=1', async (p) => { await p.getByRole('textbox', { name: /^Rows/ }).fill('url,date,impressions,likes,replies,reposts,clicks\nhttps://x.com/example/status/1900000000000000008,2026-12-31,900,12,,3,4\nhttps://x.com/example/status/12,2026-12-31,5,1,0,0,0'); await p.getByRole('button', { name: 'Read the rows' }).click(); await p.getByText('Not matched').waitFor(); }],
   ['content-forget', '/signal/archive', async (p) => { await p.getByRole('button', { name: /^Delete the record of My test passed/ }).click(); await p.getByText(/does not delete the post/).waitFor(); }],
   ['content-forget-numbers', '/signal/analytics', async (p) => { await p.getByRole('button', { name: /numbers of What a holdout/ }).click(); await p.getByRole('button', { name: 'Delete these numbers' }).click(); await p.getByText(/does not delete the post/).waitFor(); }],
-  ['content-voice', '/signal/voice'], ['content-error', '/signal/calendar', null, 'errors'],
+  ['content-voice', '/signal/voice'], ...['studio', 'calendar', 'archive', 'voice'].map((x) => [`content-${x}-first`, `/signal/${x}`, null, 'fresh']), ['content-error', '/signal/calendar', null, 'errors'],
 ];
 /** For the live app: fixture id to the real id, or undefined when there is no such record. */
 export const liveIds = async (get) => {

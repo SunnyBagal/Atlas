@@ -4,6 +4,7 @@ import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { content, type Publication, type Slot, sq } from '@/api/content';
 import { useHotkeys, useParam } from '@/app/hooks';
+import { NextStrip } from '@/ui/first-visit';
 import { Button, Field, IconButton, InlineError, Loaded, Overlay, toastError } from '@/ui/kit';
 import { addDays, day, PLATFORMS, safeUrl, SaveError, shortDay, today } from './shared';
 
@@ -37,7 +38,8 @@ export default function CalendarPage() {
   return (
     <div className="page sg-calendar">
       <header className="page-head"><div><h1>Calendar</h1><p>{data?.note ?? 'A plan only. Nothing will be posted.'}{data?.posts_per_week ? ` You want ${data.posts_per_week} a week.` : ''}</p></div>
-        <div className="row"><IconButton label="One week back" onClick={() => setFrom(addDays(from, -7))}><ChevronLeft /></IconButton><Button onClick={() => setFrom(addDays(monday(today()), -7))}>Today</Button><IconButton label="One week on" onClick={() => setFrom(addDays(from, 7))}><ChevronRight /></IconButton><Button variant="primary" onClick={() => setOpen(today())}>Plan a post</Button></div></header>
+        <div className="row"><IconButton label="One week back" onClick={() => setFrom(addDays(from, -7))}><ChevronLeft /></IconButton><Button onClick={() => setFrom(addDays(monday(today()), -7))}>Today</Button><IconButton label="One week on" onClick={() => setFrom(addDays(from, 7))}><ChevronRight /></IconButton><Button onClick={() => setOpen(today())}>Plan a post</Button></div></header>
+      {data ? <Ahead slots={data.slots} until={to} onOpen={setOpen} /> : null}
       <Loaded query={calendar} lines={8}>{(c) => (
         <div className="sg-weeks" ref={grid}>
           <div className="sg-days" aria-hidden>{Array.from({ length: 7 }, (_, i) => <span key={i}>{dayName.format(new Date(`${addDays(from, i)}T00:00:00Z`))}</span>)}</div>
@@ -58,6 +60,16 @@ export default function CalendarPage() {
       <Overlay title={slot ? 'Planned post' : 'Plan a post'} open={open !== null} onClose={() => setOpen(null)}>{open === null ? null : slot ? <EditSlot key={slot.id} slot={slot} onClose={() => setOpen(null)} /> : /^\d{4}-/.test(open) ? <AddSlot date={open} onClose={() => setOpen(null)} /> : <p className="muted">{calendar.isFetching ? 'Loading' : 'This plan is not in the weeks you see.'}</p>}</Overlay>
     </div>
   );
+}
+/** The next planned post, or the way to the first one. Only the weeks on the screen are known. */
+function Ahead({ slots, until, onOpen }: { slots: Slot[]; until: string; onOpen: (id: string) => void }) {
+  const navigate = useNavigate();
+  if (until < today()) return null;
+  const next = slots.filter((s) => s.date >= today() && s.state !== 'published').toSorted((a, b) => a.date.localeCompare(b.date))[0];
+  if (!next) return <NextStrip title="Nothing is planned in these weeks" action={<Button variant="primary" onClick={() => onOpen(today())}>Choose a day</Button>}>A plan is a reminder for you. Pick a day, then a draft, an idea or a short note.</NextStrip>;
+  const when = next.date === today() ? 'Today' : next.date === addDays(today(), 1) ? 'Tomorrow' : day(next.date);
+  const to = next.draft_id ? `/signal/studio/${next.draft_id}` : next.idea_id ? `/signal/ideas/${next.idea_id}` : null;
+  return <NextStrip title={next.title ?? next.note} action={<Button variant="primary" onClick={() => (to ? void navigate(to) : onOpen(next.id))}>{next.state === 'ready' ? 'Open and copy' : next.draft_id ? 'Continue the draft' : next.idea_id ? 'Open the idea' : 'Open the plan'}</Button>}>{when}. {STATES[next.state]}.</NextStrip>;
 }
 function Posted({ post: p }: { post: Publication }) {
   const href = safeUrl(p.url);

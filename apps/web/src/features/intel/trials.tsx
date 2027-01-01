@@ -4,8 +4,9 @@ import { type Decision, intel, intelQ, type Outcome, type Trial, type TrialInput
 import { useHotkeys } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { date, plural } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Field, Loaded, Overlay, SaveError } from '@/ui/kit';
-import { AddButton, Area, Frame, OUTCOME, readNumber, Steps, Suggest, textOr, useAct, useForm } from './shared';
+import { AddButton, Area, Frame, OUTCOME, readNumber, Suggest, textOr, useAct, useForm } from './shared';
 
 const STATUS: Record<TrialStatus, string> = { proposed: 'Not started', running: 'Running', closed: 'Closed', abandoned: 'Abandoned' };
 const ORDER: TrialStatus[] = ['running', 'proposed', 'closed', 'abandoned'];
@@ -23,20 +24,23 @@ function List({ decision: d }: { decision: Decision }) {
   useHotkeys({ n: () => setForm('new') });
   const done = () => { setForm(null); setAct(null); };
   const current = trials.data?.items.find((t) => t.id === act?.id);
-  return <><Loaded query={trials} lines={8}>{({ items }) => <div className="page rd-trials">
-    <div className="page-head"><div><h1>{items.length ? 'Trials' : 'What would settle the question?'}</h1><p>A small test with its rules written first. They are locked when it starts.</p></div><AddButton primary onClick={() => setForm('new')}>Trial</AddButton></div>
-    <Suggest decision={d.id} part="trial" label="Suggest a trial" render={(a) => <><p><strong>{String(a.claim)}</strong></p><p>One try: {String(a.unit)}. At most {String(a.hours_cap)} hours. It holds if: {String(a.success_if)}. Stop if: {String(a.stop_if)}.</p></>} />
-    {items.length ? <ul>{items.toSorted((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)).map((t) => <li key={t.id}><One trial={t} open={(kind) => setAct({ kind, id: t.id })} /></li>)}</ul> : <Steps title="How a trial works" next={-1} steps={[['Write the rules', 'Choose the cheapest test that could change your mind. Say what you expect, when it holds and when to stop.'], ['Start it', 'The rules are locked from then on, so the result cannot be argued away.'], ['Close it with a result', 'What happened stands beside what you expected, and the decision shows it.']]} />}</div>}</Loaded>
+  return <><Loaded query={trials} lines={8}>{({ items }) => !items.length ? <FirstVisit title="Settle it with a small test" action={<><Button variant="primary" className="lg" onClick={() => setForm('new')}>Write the first trial</Button><Suggest decision={d.id} part="trial" label="Suggest a trial" render={proposed} /></>}
+      example={<div className="stack"><div><strong className="rd-shows">A shared list ends double shopping</strong><p className="muted">Closed after one week. At most 2 hours</p></div><div className="rd-before"><div><p className="muted">What you expected</p><p>Nothing is bought twice in a week.</p></div><div><p className="muted">What happened</p><p><strong>{OUTCOME.stop}.</strong> Milk was bought twice, on two days.</p></div></div><dl className="kv"><dt>{RULES.success_if}</dt><dd>No double in seven days</dd><dt>{RULES.stop_if}</dt><dd>Two doubles</dd></dl></div>}
+      steps={[{ title: 'Write the rules', text: 'Say what you expect, when it holds and when to stop.' }, { title: 'Start it', text: 'The rules are locked from then on, so the result cannot be argued away.' }, { title: 'Close it with a result', text: 'What happened stands beside what you expected, and the decision shows it.' }]}>Choose the cheapest test that could change your mind. A few hours of trying are worth more than another week of reading.</FirstVisit> : <div className="page rd-trials">
+    <div className="page-head"><div><h1>Trials</h1><p>A small test with its rules written first. They are locked when it starts.</p></div><AddButton primary onClick={() => setForm('new')}>Trial</AddButton></div>
+    <ul>{items.toSorted((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)).map((t) => <li key={t.id}><One trial={t} open={(kind) => setAct({ kind, id: t.id })} /></li>)}</ul>
+    <Suggest decision={d.id} part="trial" label="Suggest a trial" render={proposed} /></div>}</Loaded>
     <Overlay open={form === 'new'} onClose={done} kind="center wide" title="New trial"><TrialForm decision={d.id} trial={null} close={done} /></Overlay>
     {current && act ? <Overlay open onClose={done} kind={act.kind === 'edit' ? 'center wide' : 'center'} title={act.kind === 'edit' ? 'Edit the trial' : act.kind === 'close' ? 'Close the trial' : 'Abandon the trial'}>{act.kind === 'edit' ? <TrialForm decision={d.id} trial={current} close={done} /> : act.kind === 'close' ? <CloseForm trial={current} close={done} /> : <AbandonForm trial={current} close={done} />}</Overlay> : null}</>;
 }
+const proposed = (a: Record<string, unknown>) => <><p><strong>{String(a.claim)}</strong></p><p>One try: {String(a.unit)}. At most {String(a.hours_cap)} hours. It holds if: {String(a.success_if)}. Stop if: {String(a.stop_if)}.</p></>;
 function One({ trial: t, open }: { trial: Trial; open: (kind: 'edit' | 'close' | 'abandon') => void }) {
   const start = useAct(() => intel.saveTrial(t.id, { version: t.version, status: 'running' }), { done: 'Trial started' });
   const gaps = missing(t);
   const when = t.status === 'closed' ? `Closed on ${date(t.closed_on)}` : t.status === 'running' ? `Running since ${date(t.started_on)}` : STATUS[t.status];
-  return <article className="stack" aria-label={t.claim} data-status={t.status}><header className="row wrap spread"><div><h2>{t.claim}</h2><p className="muted">{when}. {t.hours_cap === null ? 'No limit on the hours yet' : `At most ${plural(t.hours_cap, 'hour')}`}</p></div>
+  return <article className="panel rd-trial" aria-label={t.claim} data-status={t.status}><header className="row wrap spread"><div><h2>{t.claim}</h2><p className="muted">{when}. {t.hours_cap === null ? 'No limit on the hours yet' : `At most ${plural(t.hours_cap, 'hour')}`}</p></div>
       {t.status === 'proposed' ? <div className="row"><Button small aria-label={`Edit: ${t.claim}`} onClick={() => open('edit')}>Edit</Button><Button small aria-label={`Start: ${t.claim}`} variant={gaps.length ? 'default' : 'primary'} why={start.isPending ? 'Starting' : gaps.length ? `Still empty: ${gaps.join(', ')}` : null} onClick={() => start.mutate(undefined)}>Start</Button></div> : t.status === 'running' ? <div className="row"><Button small variant="plain" aria-label={`Abandon: ${t.claim}`} onClick={() => open('abandon')}>Abandon</Button><Button small variant="primary" aria-label={`Close with a result: ${t.claim}`} onClick={() => open('close')}>Close with a result</Button></div> : null}</header>
-    <div className="rd-before"><div><p className="muted">What you expected</p><p>{textOr(t.prediction)}</p></div><div><p className="muted">What happened</p><p>{t.result ? <>{t.outcome ? <strong>{OUTCOME[t.outcome]}. </strong> : null}{t.result}</> : <span className="muted">{t.status === 'abandoned' ? 'Ended without a result' : 'No result yet'}</span>}</p></div></div>
+    <div className="rd-before"><div><p className="muted">What you expected</p><p>{textOr(t.prediction)}</p></div><div data-open={!t.result}><p className="muted">What happened</p><p>{t.result ? <>{t.outcome ? <strong>{OUTCOME[t.outcome]}. </strong> : null}{t.result}</> : <span className="muted">{t.status === 'abandoned' ? 'Ended without a result' : 'No result yet'}</span>}</p></div></div>
     {t.owner_decision ? <p><span className="muted">{t.status === 'abandoned' ? 'Why you ended it:' : 'What you decided:'}</span> {t.owner_decision}</p> : null}
     <details open={t.status === 'running' || t.status === 'proposed'}><summary>Rules{t.started_on ? `, locked on ${date(t.started_on)}` : ''}</summary><dl className="kv">{(['unit', 'success_if', 'stop_if', 'if_success', 'if_failure'] as const).map((k) => <div key={k} className="rd-kv"><dt>{RULES[k]}</dt><dd>{textOr(t[k])}</dd></div>)}</dl></details></article>;
 }

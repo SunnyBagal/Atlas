@@ -39,7 +39,8 @@ function Assistant({ agent }: { agent: AgentSlug }) {
   const runId = sentRun ?? (last?.role === 'user' ? last.run_id : null);
   const run = useQuery({ ...q.run(runId ?? ''), enabled: runId !== null });
   const stream = useRunStream(runId);
-  const busy = runId !== null && !(stream.status && TERMINAL.has(stream.status)) && !stream.error;
+  const ended = [stream.status, run.data?.status].some((s) => s && TERMINAL.has(s));
+  const busy = runId !== null && !ended && !stream.error;
   const answered = items.some((m) => m.role === 'assistant' && m.run_id === runId);
   const send = useMutation({
     mutationFn: async (content: string) => {

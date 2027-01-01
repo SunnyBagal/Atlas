@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { type Note, research, researchQ } from '@/api/research';
 import { useEdit } from '@/features/chief/shared';
 import { fromNow } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, Loaded, Overlay, Partial, SaveError } from '@/ui/kit';
 import { Markdown } from '@/ui/markdown';
 import { Marks } from './marks';
@@ -16,20 +17,25 @@ export default function Notes() {
   const marks = params.get('show') === 'highlights';
   const [typed, setTyped] = useState('');
   const words = useDeferredValue(typed.trim());
+  const own = useQuery(researchQ.annotations({}));
+  /** Nothing of either kind: then the page explains itself and has no tools. */
+  const bare = notes.data?.items.length === 0 && own.data?.items.length === 0 && !marks;
   const form = params.get('form');
   const close = () => go({ form: null }, true);
   return (
     <div className="page rs-page">
-      <div className="page-head"><div><h1>Notes</h1><p>Only for you. Notes and highlights are never shared or exported, and the assistant does not read them.</p></div><Button variant="primary" onClick={() => go({ form: 'new' })}><Plus />Note</Button></div>
-      <div className="row spread wrap"><div className="row" role="group" aria-label="Show"><Button small variant="plain" aria-pressed={!marks} onClick={() => go({ show: null })}>Notes</Button><Button small variant="plain" aria-pressed={marks} onClick={() => go({ show: 'highlights' })}>Highlights</Button></div><input className="input rs-search" type="search" aria-label={marks ? 'Search highlights' : 'Search notes'} placeholder="Search" value={typed} onChange={(e) => setTyped(e.target.value)} /></div>
-      {marks ? <Marks words={words} /> : <Loaded query={notes} lines={6}>{({ items, next_cursor }) => { const found = items.filter((n) => `${n.title} ${n.text}`.toLowerCase().includes(words.toLowerCase())); return !items.length ? <Empty title="No notes yet" action={<Button onClick={() => go({ form: 'new' })}>Write a note</Button>}>Keep open questions and ideas next to the papers they come from.</Empty> : found.length ? <><ul className="rs-rows">{found.map((n) => <Item key={n.id} note={n} edit={() => go({ form: n.id })} />)}</ul><Partial more={next_cursor} /></> : <Empty title="No note matches">Try other words.</Empty>; }}</Loaded>}
+      {bare ? null : <div className="page-head"><div><h1>Notes</h1><p>Only for you. Notes and highlights are never shared or exported, and the assistant does not read them.</p></div><Button variant="primary" onClick={() => go({ form: 'new' })}><Plus />Note</Button></div>}
+      {bare ? null : <div className="row spread wrap"><div className="row" role="group" aria-label="Show"><Button small variant="plain" aria-pressed={!marks} onClick={() => go({ show: null })}>Notes</Button><Button small variant="plain" aria-pressed={marks} onClick={() => go({ show: 'highlights' })}>Highlights</Button></div><input className="input rs-search" type="search" aria-label={marks ? 'Search highlights' : 'Search notes'} placeholder="Search" value={typed} onChange={(e) => setTyped(e.target.value)} /></div>}
+      {marks ? <Marks words={words} /> : <Loaded query={notes} lines={6}>{({ items, next_cursor }) => { const found = items.filter((n) => `${n.title} ${n.text}`.toLowerCase().includes(words.toLowerCase())); return !items.length ? <FirstVisit title="Keep the thought beside its paper" action={<Button variant="primary" className="lg" onClick={() => go({ form: 'new' })}>Write a note</Button>}
+        example={<div className="stack"><strong className="rs-lead">Ask about the walks</strong><p>Would it also work in the evening? They only tested after lunch.</p><p className="muted">Belongs to Walks at work</p></div>}
+        steps={[{ title: 'Write it down', text: 'An open question, an idea, or what to read next.' }, { title: 'Tie it to papers', text: 'The note then leads back to what it is about.' }, { title: 'Collect highlights too', text: 'Words that you mark while you read are listed here as well.' }]}>Notes and highlights are only for you. They are never shared or exported, and the assistant does not read them.</FirstVisit> : found.length ? <><ul className="rs-notes">{found.map((n) => <Item key={n.id} note={n} edit={() => go({ form: n.id })} />)}</ul><Partial more={next_cursor} /></> : <Empty title="No note matches">Try other words.</Empty>; }}</Loaded>}
       <Overlay open={form === 'new' || Boolean(notes.data?.items.some((n) => n.id === form))} onClose={close} title={form === 'new' ? 'New note' : 'Edit note'} kind="sheet"><NoteForm note={notes.data?.items.find((n) => n.id === form) ?? null} close={close} /></Overlay>
     </div>
   );
 }
 function Item({ note: n, edit }: { note: Note; edit: () => void }) {
   const papers = useQuery(researchQ.allPapers());
-  return <li className="stack"><div className="row spread"><h2>{n.title}</h2><Button small variant="plain" aria-label={`Edit note: ${n.title}`} onClick={edit}>Edit</Button></div><Markdown>{n.text}</Markdown><p className="muted">{fromNow(n.updated_at)}{n.paper_ids.map((id) => <span key={id}>, <Link className="link" to={`/prism/library/${id}`}>{papers.data?.items.find((p) => p.id === id)?.title ?? 'a paper'}</Link></span>)}</p></li>;
+  return <li className="panel stack"><div className="row spread"><h2>{n.title}</h2><Button small variant="plain" aria-label={`Edit note: ${n.title}`} onClick={edit}>Edit</Button></div><Markdown>{n.text}</Markdown><p className="muted">{fromNow(n.updated_at)}{n.paper_ids.map((id) => <span key={id}>, <Link className="link" to={`/prism/library/${id}`}>{papers.data?.items.find((p) => p.id === id)?.title ?? 'a paper'}</Link></span>)}</p></li>;
 }
 const blank: Note = { id: '', version: 0, title: '', text: '', paper_ids: [], updated_at: '' };
 function NoteForm({ note, close }: { note: Note | null; close: () => void }) {

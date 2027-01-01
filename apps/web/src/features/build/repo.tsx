@@ -4,6 +4,7 @@ import { useDeferredValue, useState } from 'react';
 import { build, buildQ, type Product, type Repo } from '@/api/build';
 import { useParam, useRunStream } from '@/app/hooks';
 import { bytes, dateTime, fromNow, plural } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, InlineError, Loaded, Overlay, Partial } from '@/ui/kit';
 import { Frame, useAct } from './shared';
 
@@ -18,9 +19,10 @@ function Choose({ product }: { product: string }) {
   const [path, setPath] = useState('');
   const act = useAct(() => build.addRepo({ product_id: product, path: path.trim() }), { quiet: true });
   return (
-    <div className="page fd-first"><div className="page-head"><div><h1>Choose the folder with the code</h1><p>Foundry only reads it. It lists the files git tracks, and leaves out secret files, ignored files and anything outside the folder. It changes nothing and runs nothing there.</p></div></div>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (path.trim() && !act.isPending) act.mutate(undefined); }}><Field label="Full path" hint="A git repository inside your home folder"><input className="input mono" spellCheck={false} autoCapitalize="off" placeholder="/Users/you/code/project" value={path} onChange={(e) => setPath(e.target.value)} /></Field>
-        <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={!path.trim().startsWith('/') && 'Enter the full path, starting with /'}>Use this folder</Button></div></form></div>
+    <FirstVisit title="Connect the folder with the code" action={<form className="stack" onSubmit={(e) => { e.preventDefault(); if (path.trim() && !act.isPending) act.mutate(undefined); }}><Field label="Full path" hint="A git repository inside your home folder"><input className="input big mono" spellCheck={false} autoCapitalize="off" placeholder="/Users/you/code/project" value={path} onChange={(e) => setPath(e.target.value)} /></Field>
+      <InlineError error={act.error} /><div><Button type="submit" variant="primary" className="lg" why={!path.trim().startsWith('/') && 'Enter the full path, starting with /'}>Use this folder</Button></div></form>}
+      label="What Foundry reads, and what it leaves out" example={<dl className="fd-reads"><div><dt>Reads</dt><dd><ul className="fd-list"><li>Files that git tracks: path, size, language</li><li>The commit and the branch</li><li>The text of a file, at the moment you open it</li></ul></dd></div><div><dt>Leaves out</dt><dd><ul className="fd-list"><li>Files with secrets, keys and passwords</li><li>Everything git ignores</li><li>Everything outside the folder</li></ul></dd></div><div><dt>Never does</dt><dd><ul className="fd-list"><li>Change a file or run a program there</li><li>Keep a copy of your code</li></ul></dd></div></dl>}
+      steps={[{ title: 'Scan it', text: 'You start each scan yourself.' }, { title: 'Name files in tasks', text: 'Foundry says when a path is missing or has changed.' }, { title: 'Get exact prompts', text: 'A coding prompt names the commit and the files it was checked against.' }]}>Then tasks can name real files, and Foundry can tell you when one has changed. It only reads.</FirstVisit>
   );
 }
 function Folder({ repo: r }: { repo: Repo }) {

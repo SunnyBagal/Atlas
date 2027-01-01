@@ -11,7 +11,7 @@ export const screens = [
   ['career-resume', '/vector/documents/res-1'], ['career-draft', '/vector/pipeline/app-1', draft],
   ['career-draft-claim', '/vector/pipeline/app-1', async (p) => { await draft(p); await p.getByRole('button', { name: 'Accept' }).nth(1).click(); await p.getByRole('dialog').waitFor(); }],
   ['career-interview', '/vector/interview'], ['career-interview-answer', '/vector/interview', async (p) => { await p.getByRole('button', { name: 'Start', exact: true }).click(); await p.getByRole('textbox', { name: 'Your answer' }).fill('The same cases are scored twice, so I can count what changed per case.'); await p.getByRole('button', { name: /^Submit answer/ }).click(); await p.getByText('What a good answer covers').waitFor(); }],
-  ['career-gaps', '/vector/gaps'], ['career-profile', '/vector/profile'], ['career-error', '/vector/pipeline', null, 'errors'],
+  ['career-gaps', '/vector/gaps'], ['career-profile', '/vector/profile'], ...['pipeline', 'documents', 'interview', 'gaps', 'profile'].map((x) => [`career-${x}-first`, `/vector/${x}`, null, 'fresh']), ['career-error', '/vector/pipeline', null, 'errors'],
 ];
 /** For the live app: fixture id to the real id, or undefined when there is no such record. */
 export const liveIds = async (get) => {

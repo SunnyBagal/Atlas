@@ -107,7 +107,7 @@ on('GET', '/search', ({ search }) => {
   ];
   return { items: hits.filter((h) => `${h.title} ${h.snippet}`.toLowerCase().includes(text)) };
 });
-on('GET', '/usage', () => ({ days: Array.from({ length: 7 }, (_, i) => ({ date: ago((6 - i) * DAY).slice(0, 10), ...(i === 6 ? core.usage(1, 820, 140) : core.usage()) })) }));
+on('GET', '/usage', () => ({ days: Array.from({ length: 7 }, (_, i) => ({ date: ago((6 - i) * DAY).slice(0, 10), ...(i === 6 && core.runs.length ? core.usage(1, 820, 140) : core.usage()) })) }));
 
 // FORGE
 on('GET', '/learn/skills', () => (diagnosticDone ? learn.graph : { ...learn.graph, skills: learn.graph.skills.map((s) => ({ ...s, state: 'not_assessed', confidence: null, attempts: 0, last_attempt_at: null, next_review_at: null })) }));
@@ -211,7 +211,7 @@ on('POST', '/learn/artifacts/:id/share', ({ params, body }) => {
   return core.askToShare({ from: 'forge', to: body.to as T.AgentSlug, title: artifact.title, note: String(body.note), artifact_ids: [artifact.id] });
 });
 // LENS
-const comparisons = () => (diagnosticDone ? ev.comparisons : []);
+const comparisons = () => ev.comparisons;
 on('GET', '/eval/contracts', () => page(ev.contracts));
 on('POST', '/eval/contracts', ({ body }) => { const c = { ...ev.contracts[0]!, critical_case_ids: [], ...body, id: uid('con'), lineage_id: uid('lin'), revision: 1, version: 1, status: 'draft', locked_at: null } as T.Contract; ev.contracts.unshift(c); return c; });
 on('PATCH', '/eval/contracts/:id', ({ params, body }) => { const c = find(ev.contracts, params[0], 'contract'); if (c.status === 'locked') throw new Fail(409, 'invalid_state', 'A locked contract cannot change. Start a new revision.'); return bump(c, body); });
@@ -223,7 +223,7 @@ on('POST', '/eval/datasets', ({ body }) => { const rows = accept(body); const v 
 on('POST', '/eval/datasets/:id/versions', ({ params, body }) => { const d = find(ev.datasets, params[0], 'dataset'); const rows = accept(body); const v = uid('dsv'); ev.rowsByVersion[v] = rows; d.versions.push(ev.makeVersion(v, d.versions.length + 1, rows, String(body.reason), new Date().toISOString())); return d; });
 on('GET', '/eval/datasets', () => page(ev.datasets));
 on('GET', '/eval/dataset-versions/:id/cases', ({ params, search }) => page((ev.rowsByVersion[params[0]!] ?? []).filter((r) => (!search.get('split') || (r.split || 'unassigned') === search.get('split')) && (search.get('reveal_holdout') === 'true' || r.split !== 'holdout') && `${r.id} ${r.input}`.toLowerCase().includes((search.get('q') ?? '').toLowerCase()))));
-on('GET', '/eval/runs', () => page(diagnosticDone ? ev.evalRuns : []));
+on('GET', '/eval/runs', () => page(ev.evalRuns));
 on('GET', '/eval/runs/:id', ({ params }) => find(ev.evalRuns, params[0], 'run'));
 const progress = (run: T.EvalRun, done: () => void) => {
   const tick = () => { if (run.status !== 'running') return; run.completed = Math.min(run.total, run.completed + Math.ceil(run.total / 8)); if (run.completed === run.total) { run.status = 'succeeded'; done(); } else setTimeout(tick, 350); };

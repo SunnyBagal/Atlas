@@ -1,14 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Check, Circle, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { type Decision, type Estimate, type EstimateInput, type Evidence, type EvidenceInput, type EvidenceKind, type HistoryItem, type InboxItem, intel, intelQ, type Outcome, type Recommendation, type Side, type Strength } from '@/api/intel';
+import { agentName } from '@/app/agents';
 import { useHotkeys, useSubject } from '@/app/hooks';
 import { date, dateTime, plural } from '@/ui/format';
-import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay } from '@/ui/kit';
+import { Button, Empty, Field, IconButton, InlineError, Loaded, Loading, Overlay } from '@/ui/kit';
+import { Lead } from '@/ui/lead';
 import { DecisionForm } from './decision-form';
+import { First } from './first';
 import { Memos } from './memo';
-import { AddButton, ADVICE, Area, badUrl, Confirm, counted, First, Line, OUTCOME, RangeInput, remember, Source, STRENGTH, textOr, today, useAct, useForm } from './shared';
+import { AddButton, ADVICE, Area, badUrl, Confirm, counted, Line, OUTCOME, RangeInput, remember, Source, STRENGTH, textOr, today, Trust, useAct, useForm } from './shared';
 
 const SIDE: Record<Side, string> = { for: 'For it', against: 'Against it', neutral: 'Neither' };
 const KIND: Record<EvidenceKind, string> = { usage: 'My own use', interview: 'Interview', owner_note: 'My note', release_note: 'Release note', pricing: 'Pricing page', docs: 'Documentation', feedback: 'Feedback', research: 'Research' };
@@ -49,24 +52,27 @@ function Detail({ decision: d, form, setForm }: { decision: Decision; form: stri
   const gaps = situation.filter(([, text]) => !text.trim());
   const made = history.data?.items.find((h) => h.kind === 'decided');
   const close = () => { setForm(null); setItem(null); };
-  const best = (side: Side) => evidence.data?.items.filter((e) => e.side === side).toSorted((a, b) => RANK.indexOf(a.strength) - RANK.indexOf(b.strength) || b.observed_on.localeCompare(a.observed_on))[0];
   return (
     <article className="page rd-decision">
-      <header className="stack"><div className="rd-title" data-long={d.question.length > 90 || undefined}><h1>{d.question}</h1><div className="row"><Button onClick={() => setForm('edit')}>Edit</Button><Button variant={decided ? 'default' : 'primary'} onClick={() => setForm(decided ? 'reopen' : 'decide')}>{decided ? 'Open again' : 'Decide'}</Button></div></div>
-        <p className="rd-line" data-decided={decided || undefined}>{decided ? <><strong>{ADVICE[d.recommendation!]}.</strong> {d.reason}</> : <><strong>Not decided.</strong> {d.decide_by ? `You want to decide by ${date(d.decide_by)}.` : 'No date is set.'}</>}</p>
-        {decided ? <p className="muted">{made ? `Decided on ${date(made.at)}. ` : ''}Wrong if: {d.wrong_if}{d.revisit_when ? ` Look again when: ${d.revisit_when}` : ''}</p> : null}
-        {d.is_demo ? <p className="muted">Synthetic data</p> : null}</header>
+      <header className="rd-title" data-long={d.question.length > 90 || undefined}><div><h1>{d.question}</h1><p className="muted">{[decided ? `Decided${made ? ` on ${date(made.at)}` : ''}` : d.decide_by ? `Not decided. You want to decide by ${date(d.decide_by)}` : 'Not decided, and no date is set', d.is_demo ? 'synthetic data' : ''].filter(Boolean).join(', ')}</p></div><Button onClick={() => setForm('edit')}>Edit</Button></header>
+      {decided ? <Lead agent="radar" when="Your decision" title={ADVICE[d.recommendation!]} why={d.reason} actions={<Button className="lg" onClick={() => setForm('reopen')}>Open again</Button>} side={<dl className="rd-after"><div><dt>You are wrong if</dt><dd>{d.wrong_if}</dd></div>{d.revisit_when ? <div><dt>Look again when</dt><dd>{d.revisit_when}</dd></div> : null}</dl>} /> : <Next decision={d} evidence={evidence.data?.items} failed={evidence.isError} open={setForm} />}
       {d.warnings.length ? <ul className="note warn-edge stack tight" aria-label="Warnings">{d.warnings.map((w) => <li key={w.text}>{w.text} {w.kind === 'change' ? <Link className="link" to={`/radar/changes?decision=${d.id}`}>See the change</Link> : null}</li>)}</ul> : null}
+      <section className="panel rd-known" aria-label="Evidence"><div className="row spread"><h2>What you know</h2><AddButton onClick={() => setForm('evidence')}>Evidence</AddButton></div>
+        <Loaded query={evidence} lines={5}>{({ items }) => <Sides items={items} />}</Loaded></section>
       <Inbox use={(i) => { setItem(i); setForm('evidence'); }} />
-      <div className="rd-sides"><Strongest title="Strongest support" e={best('for')} ready={evidence.isSuccess} /><Strongest title="Strongest objection" e={best('against')} ready={evidence.isSuccess} /></div>
-      <section className="stack tight"><h2>What you expected</h2><p className="rd-quote">{textOr(d.hypothesis, 'Write this before you collect evidence. It is locked with the first piece, so that you can compare later.')}</p>{d.hypothesis.trim() ? null : <div><Button onClick={() => setForm('edit')}>Write what you expect</Button></div>}{d.hypothesis_locked_at ? <p className="muted">Locked on {date(d.hypothesis_locked_at)}, with the first evidence</p> : null}</section>
-      <section className="stack"><h2>Situation</h2>{gaps.length ? <div className="row wrap rd-gaps"><p className="muted">{gaps.length === situation.length ? 'Who has the problem, when, and what do they do today? The comparison starts from that.' : `Still open: ${gaps.map(([name]) => name.toLowerCase()).join(', ')}.`}</p>{decided ? null : <Button small onClick={() => setForm('edit')}>{gaps.length === situation.length ? 'Describe the situation' : 'Fill in'}</Button>}</div> : null}
-        <dl className="kv">{situation.filter(([, text]) => text.trim()).map(([name, text]) => <Fragment key={name}><dt>{name}</dt><dd>{text}</dd></Fragment>)}
-        <dt>For</dt><dd>{[[d.objective.personal, 'my own use'], [d.objective.learning, 'learning'], [d.objective.market, 'a market']].filter(([n]) => n).map(([n, t]) => `${n}% ${t}`).join(', ')}</dd><dt>Most hours</dt><dd>{d.hours_ceiling === null ? 'No limit yet' : d.hours_ceiling}</dd><dt>Feedback</dt><dd><Link className="link" to={`/radar/feedback?decision=${d.id}`}>{d.counts.records ? counted(d.counts) : 'None yet'}</Link></dd></dl></section>
-      <section className="stack"><div className="row spread"><h2>Time</h2><Button small why={decided && 'This is decided. Open it again to change it'} onClick={() => setForm('estimate')}>{d.estimate ? 'Change' : 'Estimate'}</Button></div>{d.estimate ? <Time estimate={d.estimate} ceiling={d.hours_ceiling} /> : <p className="muted">No estimate yet. It compares the hours to build with the hours saved each week.</p>}</section>
-      <section className="stack"><div className="row spread"><h2>Evidence</h2><AddButton onClick={() => setForm('evidence')}>Evidence</AddButton></div><Loaded query={evidence} lines={3}>{({ items }) => <EvidenceList items={items} />}</Loaded></section>
-      <Memos decision={d} evidence={evidence.data?.items} writing={form === 'memo'} write={(on) => setForm(on ? 'memo' : null)} />
-      <section><details className="rd-history"><summary>History</summary><Loaded query={history} lines={3}>{({ items }) => <ol>{items.map((h) => <Event key={h.id} item={h} />)}</ol>}</Loaded></details></section>
+      <div className="rd-lower">
+        <div className="stack loose">
+          <section className="stack tight"><h2>What you expected</h2><p className="rd-quote">{textOr(d.hypothesis, 'Write this before you collect evidence. It is locked with the first piece, so that you can compare later.')}</p>{d.hypothesis.trim() ? null : <div><Button onClick={() => setForm('edit')}>Write what you expect</Button></div>}{d.hypothesis_locked_at ? <p className="muted">Locked on {date(d.hypothesis_locked_at)}, with the first evidence</p> : null}</section>
+          <Memos decision={d} evidence={evidence.data?.items} writing={form === 'memo'} write={(on) => setForm(on ? 'memo' : null)} />
+          <section><details className="rd-history"><summary>History</summary><Loaded query={history} lines={3}>{({ items }) => <ol>{items.map((h) => <Event key={h.id} item={h} />)}</ol>}</Loaded></details></section>
+        </div>
+        <aside className="rd-about" aria-label="About this decision">
+          <section className="stack"><h2>Situation</h2>{gaps.length ? <div className="stack tight"><p className="muted">{gaps.length === situation.length ? 'Who has the problem, when, and what do they do today? The comparison starts from that.' : `Still open: ${gaps.map(([name]) => name.toLowerCase()).join(', ')}.`}</p>{decided ? null : <div><Button small onClick={() => setForm('edit')}>{gaps.length === situation.length ? 'Describe the situation' : 'Fill in'}</Button></div>}</div> : null}
+            <dl>{situation.filter(([, text]) => text.trim()).map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
+              <div><dt>For</dt><dd>{[[d.objective.personal, 'my own use'], [d.objective.learning, 'learning'], [d.objective.market, 'a market']].filter(([n]) => n).map(([n, t]) => `${n}% ${t}`).join(', ')}</dd></div><div><dt>Feedback</dt><dd><Link className="link" to={`/radar/feedback?decision=${d.id}`}>{d.counts.records ? counted(d.counts) : 'None yet'}</Link></dd></div></dl></section>
+          <section className="stack"><div className="row spread"><h2>Time</h2><Button small why={decided && 'This is decided. Open it again to change it'} onClick={() => setForm('estimate')}>{d.estimate ? 'Change' : 'Estimate'}</Button></div>{d.estimate ? <Time estimate={d.estimate} ceiling={d.hours_ceiling} /> : <p className="muted">No estimate yet. It compares the hours to build with the hours saved each week. {d.hours_ceiling === null ? 'You have set no limit.' : `Your limit is ${d.hours_ceiling} hours.`}</p>}</section>
+        </aside>
+      </div>
       <Overlay open={form === 'edit'} onClose={close} title="Edit the decision"><DecisionForm decision={d} close={close} /></Overlay>
       <Overlay open={form === 'estimate' && !decided} onClose={close} title="Estimate the time"><EstimateForm decision={d} close={close} /></Overlay>
       <Overlay open={form === 'evidence'} onClose={close} title="Add evidence"><EvidenceForm key={item?.handoff_id} decision={d} item={item} close={close} /></Overlay>
@@ -75,8 +81,45 @@ function Detail({ decision: d, form, setForm }: { decision: Decision; form: stri
     </article>
   );
 }
-function Strongest({ title, e, ready }: { title: string; e: Evidence | undefined; ready: boolean }) {
-  return <section className="stack tight"><h2>{title}</h2>{e ? <><p className="rd-claim">{e.title}</p>{e.excerpt ? <p>{e.excerpt}</p> : null}<p className="muted">{STRENGTH[e.strength]}, {date(e.observed_on)}</p></> : <p className="muted">{ready ? 'Nothing recorded yet' : 'Loading'}</p>}</section>;
+const byStrength = (a: Evidence, b: Evidence) => RANK.indexOf(a.strength) - RANK.indexOf(b.strength) || b.observed_on.localeCompare(a.observed_on);
+const TRADED = ['manual', 'nothing'];
+const goTo = (to: string, label: string) => <Link className="btn primary lg" to={to}>{label}</Link>;
+/** What is there, and the one thing that is missing before this can be decided. */
+function Next({ decision: d, evidence, failed, open }: { decision: Decision; evidence: Evidence[] | undefined; failed: boolean; open: (form: string) => void }) {
+  const matrix = useQuery(intelQ.matrix(d.id, false));
+  const trials = useQuery(intelQ.trials(d.id));
+  const changes = useQuery(intelQ.changes(d.id));
+  const memos = useQuery(intelQ.memos(d.id));
+  if (failed || [matrix, trials, changes, memos].some((q) => q.isError)) return <div className="ld panel"><div className="ld-text"><p className="ld-when">Radar could not read everything, so it does not say what is missing.</p><div className="ld-do"><Button onClick={() => open('decide')}>Decide</Button></div></div></div>;
+  if (!evidence || !matrix.data || !trials.data || !changes.data || !memos.data) return <div className="ld panel"><Loading lines={4} /></div>;
+  const pro = evidence.filter((e) => e.side === 'for').length, con = evidence.filter((e) => e.side === 'against').length;
+  const others = new Set(matrix.data.columns.filter((c) => !TRADED.includes(c.alternative.kind)).map((c) => c.alternative.id)).size;
+  const running = trials.data.items.find((t) => t.status === 'running'), closed = trials.data.items.filter((t) => t.status === 'closed').length;
+  const unseen = changes.data.items.filter((c) => (c.consequential || c.kind === 'text') && c.changes_decision === null).length;
+  const memo = memos.data.items[0];
+  const guesses = evidence.filter((e) => e.strength === 'guess').length;
+  const credible = evidence.some((e) => e.strength === 'observed' || e.strength === 'independent');
+  const at = (view: string, more = '') => `/radar/${view}?decision=${d.id}${more}`;
+  const press = (form: string, label: string) => <Button variant="primary" className="lg" onClick={() => open(form)}>{label}</Button>;
+  const [title, why, action] = !d.hypothesis.trim() ? ['Write what you expect', 'Before the first evidence, so that you can see later if you were right.', press('edit', 'Write it')] as const
+    : !evidence.length ? ['Record the first thing you know', 'A timed test of what you do today is a good start. It is worth more than any product page.', press('evidence', 'Add evidence')] as const
+    : unseen ? [`${plural(unseen, 'change')} since you last looked`, 'A page says something new. Say if it changes your decision.', goTo(at('changes'), 'See what changed')] as const
+    : running ? ['Finish the trial that is running', running.claim, goTo(at('trials'), 'Open the trial')] as const
+    : !pro || !con ? [pro ? 'Look for what speaks against it' : con ? 'Look for what speaks for it' : 'Find what speaks for it, and what against', 'So far you have heard one side only.', press('evidence', 'Add evidence')] as const
+    : !credible ? ['See it for yourself', 'Everything here is a guess or comes from a vendor. One small trial tells you more.', goTo(at('trials', '&form=new'), 'Plan a trial')] as const
+    : !others ? ['See what exists already', 'So far you only compare with what you do today and with doing nothing.', goTo(at('alternatives'), 'Compare alternatives')] as const
+    : !memo ? ['Put both sides on one page', 'A memo names the best support, the best objection and what decides it.', press('memo', 'Write the memo')] as const
+    : memo.stale ? ['Write the memo again', `Memo ${memo.number} is older than what you know now.`, press('memo', 'Write a new memo')] as const
+    : ['You can decide', `Memo ${memo.number} says: ${ADVICE[memo.recommendation].toLowerCase()}. ${memo.decisive_reason}`, press('decide', 'Decide')] as const;
+  const have: [name: string, text: string, done: boolean, to?: string][] = [
+    ['Expectation', d.hypothesis.trim() ? 'Written' : 'Not written', Boolean(d.hypothesis.trim())],
+    ['Evidence', evidence.length ? `${plural(evidence.length, 'piece')}${[guesses ? `, ${guesses === evidence.length ? 'only guesses' : `${guesses} of them a guess`}` : '', pro ? '' : ', none for it', con ? '' : ', none against it'].join('')}` : 'None', evidence.length > 0],
+    ['Comparison', others ? `${plural(others, 'alternative')}, ${plural(matrix.data.rows.length, 'task')}` : 'Only today and doing nothing', others > 0 && matrix.data.rows.length > 0, at('alternatives')],
+    ['Trials', running ? 'One is running' : closed ? `${closed} closed` : 'None, if you need one', closed > 0 && !running, at('trials')],
+    ['Memo', memo ? `Memo ${memo.number}${memo.stale ? ', out of date' : ''}` : 'Not written', Boolean(memo && !memo.stale)],
+  ];
+  return <Lead agent="radar" when="Before you decide" title={title} why={why} actions={<>{action}{title === 'You can decide' ? null : <Button className="lg" onClick={() => open('decide')}>Decide</Button>}</>}
+    side={<dl className="rd-have">{have.map(([name, text, done, to]) => <div key={name} data-done={done}><dt>{done ? <Check aria-hidden /> : <Circle aria-hidden />}{name}<span className="sr">{done ? ', done' : ', open'}</span></dt><dd>{to ? <Link to={to}>{text}</Link> : text}</dd></div>)}</dl>} />;
 }
 /** The API sends the words of the record. What happened to them is said here. */
 function told({ kind, text, recommendation: r }: HistoryItem): [string, string?] {
@@ -106,18 +149,20 @@ function EstimateForm({ decision: d, close }: { decision: Decision; close: () =>
     <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={act.isPending ? 'Saving' : !full && 'Fill in the lowest and highest number in each line'}>Save the estimate</Button></div></form>;
 }
 
-function EvidenceList({ items }: { items: Evidence[] }) {
+/** Both sides next to each other, the strongest first, so that one of them cannot be overlooked. */
+function Sides({ items }: { items: Evidence[] }) {
   const [gone, setGone] = useState<Evidence | null>(null);
-  if (!items.length) return <p className="muted">No evidence yet. A timed test of what you do today is a good start.</p>;
-  return <><ul className="rd-evidence">{items.map((e) => <li key={e.id}><div className="stack tight grow"><p>{e.title}</p>{e.excerpt ? <p className="muted">{e.excerpt}</p> : null}<p className="muted">{SIDE[e.side]}. {STRENGTH[e.strength]}, {KIND[e.kind].toLowerCase()}, {date(e.observed_on)}{e.private ? '. Private' : ''}{e.from_agent ? `. From ${e.from_agent.toUpperCase()}` : ''} {e.url ? <Source url={e.url} /> : null}</p></div>
-    <IconButton small variant="plain" label={`Delete the evidence ${e.title}`} onClick={() => setGone(e)}><Trash2 /></IconButton></li>)}</ul>
+  const one = (e: Evidence) => <li key={e.id}><div className="stack tight grow"><p className="rd-shows">{e.title}</p>{e.excerpt ? <p>{e.excerpt}</p> : null}<p className="rd-source"><Trust strength={e.strength} /><span>{KIND[e.kind]}, {date(e.observed_on)}{e.private ? ', private' : ''}{e.from_agent ? `, from ${agentName(e.from_agent)}` : ''}</span>{e.url ? <Source url={e.url} /> : null}</p></div>
+    <IconButton small variant="plain" label={`Delete the evidence ${e.title}`} onClick={() => setGone(e)}><Trash2 /></IconButton></li>;
+  const side = (key: Side, none: string) => { const own = items.filter((e) => e.side === key).toSorted(byStrength); return <section aria-label={SIDE[key]} data-side={key}><h3>{SIDE[key]}{own.length ? <span className="muted">{own.length}</span> : null}</h3>{own.length ? <ul className="rd-evidence">{own.map(one)}</ul> : <p className="rd-empty-side">{none}</p>}</section>; };
+  return <><div className="rd-sides">{side('for', 'Nothing speaks for it yet')}{side('against', 'Nothing speaks against it yet')}</div>{items.some((e) => e.side === 'neutral') ? side('neutral', '') : null}
     {gone ? <Confirm title="Delete this evidence?" label="Delete the evidence" run={() => intel.deleteEvidence(gone.id)} close={() => setGone(null)}><p>"{gone.title}" is removed from this decision. {gone.private ? 'Memos that used it then only say that a private item was deleted.' : 'Memos that used it keep its title.'}</p></Confirm> : null}</>;
 }
 function Inbox({ use }: { use: (item: InboxItem) => void }) {
   const inbox = useQuery(intelQ.inbox());
   if (inbox.isError) return <div><InlineError error={inbox.error} /></div>;
   if (!inbox.data?.items.length) return null;
-  return <section className="stack rd-inbox" aria-label="Shared with Radar"><h2>Shared with Radar</h2><ul className="stack">{inbox.data.items.map((i) => <li key={i.handoff_id} className="row spread"><p className="wrap-any">{i.artifacts.map((a) => <Link key={a.id} className="link" to={`/artifacts/${a.id}`}>{a.title}</Link>)} <span className="muted">from {i.from.toUpperCase()}{i.note ? `: ${i.note}` : ''}</span></p><Button small aria-label={`Use as evidence: ${i.artifacts[0]?.title ?? 'shared work'}`} onClick={() => use(i)}>Use as evidence</Button></li>)}</ul></section>;
+  return <section className="stack rd-inbox" aria-label="Shared with Radar"><h2>Shared with Radar</h2><ul className="stack">{inbox.data.items.map((i) => <li key={i.handoff_id} className="row spread"><p className="wrap-any">{i.artifacts.map((a) => <Link key={a.id} className="link" to={`/artifacts/${a.id}`}>{a.title}</Link>)} <span className="muted">from {agentName(i.from)}{i.note ? `: ${i.note}` : ''}</span></p><Button small aria-label={`Use as evidence: ${i.artifacts[0]?.title ?? 'shared work'}`} onClick={() => use(i)}>Use as evidence</Button></li>)}</ul></section>;
 }
 const pick = <K extends string>(label: string, value: K, options: Record<K, string>, set: (v: K) => void) => <Field label={label}><select className="input" value={value} onChange={(e) => set(e.target.value as K)}>{(Object.entries(options) as [K, string][]).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>;
 function EvidenceForm({ decision: d, item, close }: { decision: Decision; item: InboxItem | null; close: () => void }) {
@@ -128,7 +173,7 @@ function EvidenceForm({ decision: d, item, close }: { decision: Decision; item: 
   const why = act.isPending ? 'Saving' : !d.hypothesis.trim() ? 'Write what you expect first, under Edit' : !f.title.trim() ? 'Write what it shows' : long > 600 ? 'The excerpt is too long' : !f.observed_on ? 'Choose the date' : badUrl(f.url);
   return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}>
     {d.hypothesis.trim() ? null : <p className="note warn-edge">Write what you expect before the first evidence. Use Edit on the decision.</p>}
-    {item ? <p className="muted">From {item.from.toUpperCase()}. Say what it means for this question, and how far you trust it.</p> : null}
+    {item ? <p className="muted">From {agentName(item.from)}. Say what it means for this question, and how far you trust it.</p> : null}
     {item && item.artifacts.length > 1 ? <Field label="Which one"><select className="input" value={f.artifact_id} onChange={(e) => setF({ ...f, artifact_id: e.target.value, title: item.artifacts.find((a) => a.id === e.target.value)!.title })}>{item.artifacts.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></Field> : null}
     <Line label="What it shows" value={f.title} onChange={(title) => setF({ ...f, title })} />
     <Area label="Excerpt" hint={`${long} of 600 characters`} rows={3} value={f.excerpt} onChange={(excerpt) => setF({ ...f, excerpt })} />

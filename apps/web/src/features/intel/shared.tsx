@@ -7,7 +7,7 @@ import { type Counts, type Decision, type FeatureState, type FeedbackKind, intel
 import { useSubject } from '@/app/hooks';
 import { plural } from '@/ui/format';
 import { Button, Field, InlineError, Loaded, Loading, Overlay, toast, toastError } from '@/ui/kit';
-import { DecisionForm } from './decision-form';
+import { First } from './first';
 import './intel.css';
 
 export const ADVICE: Record<Recommendation, string> = { build: 'Build it', reuse: 'Use what exists', investigate: 'Find out more', defer: 'Wait', stop: 'Stop' };
@@ -74,16 +74,12 @@ function Inside({ decision: d, all, choose, children }: { decision: Decision; al
   useSubject('product_decision', d.id, `the decision "${d.question}"`);
   return (
     <div className="rd">
-      <header className="rd-head">{all.length === 1 ? <strong className="clip">{d.question}</strong> : <select className="input" aria-label="Decision" value={d.id} onChange={(e) => choose(e.target.value)}>{all.map((x) => <option key={x.id} value={x.id}>{x.question}</option>)}</select>}
+      <header className="rd-head">{all.length === 1 ? <strong className="wrap-any">{d.question}</strong> : <select className="input" aria-label="Decision" value={d.id} onChange={(e) => choose(e.target.value)}>{all.map((x) => <option key={x.id} value={x.id}>{x.question}</option>)}</select>}
         <p className="muted clip">{d.status === 'decided' ? `Decided: ${ADVICE[d.recommendation!].toLowerCase()}` : 'Not decided'}{d.is_demo ? ', synthetic data' : ''}</p></header>
       <div className="rd-body" data-scroll>{children}</div>
     </div>
   );
 }
-export function First({ done }: { done: (id: string) => void }) {
-  return <div className="page rd-narrow"><div className="page-head"><div><h1>Which product question is open?</h1><p>Write the question and what you expect. Then compare it with what you do today and with doing nothing.</p></div></div><DecisionForm decision={null} close={(made) => { if (made) done(made.id); }} /></div>;
-}
-
 export function Confirm({ title, children, label, run, close }: { title: string; children: ReactNode; label: string; run: () => Promise<unknown>; close: () => void }) {
   const act = useAct(run, { quiet: true, after: close });
   return <Overlay open onClose={close} title={title}><div className="stack">{children}<InlineError error={act.error} /><div className="row"><Button variant="danger" why={act.isPending && 'Deleting'} onClick={() => act.mutate(undefined)}>{label}</Button><Button variant="plain" onClick={close}>Keep it</Button></div></div></Overlay>;
@@ -126,10 +122,9 @@ export function Suggest({ decision, part, label, render, accepting, why }: { dec
     </div>
   );
 }
-/** The way through a view that has nothing yet. The step that comes next has the button. */
-export function Steps({ title, main, next = 0, steps }: { title: string; main?: boolean; next?: number; steps: readonly (readonly [title: string, text: string, button?: ReactNode])[] }) {
-  const Title = main ? 'h1' : 'h2', Step = main ? 'h2' : 'h3';
-  return <section className="rd-start" aria-label={title}><Title>{title}</Title><ol>{steps.map(([name, text, button], i) => <li key={name} data-state={i < next ? 'done' : i === next ? 'next' : undefined}><Step>{name}{i < next ? <span className="muted"> Done</span> : null}</Step><p className="muted">{text}</p>{i === next ? button : null}</li>)}</ol></section>;
+/** How far a source can be trusted, as one to four bars. The words always stand beside it. */
+export function Trust({ strength }: { strength: Strength }) {
+  return <span className="rd-trust" data-level={strength}><i aria-hidden /><i aria-hidden /><i aria-hidden /><i aria-hidden />{STRENGTH[strength]}</span>;
 }
 export const AddButton = ({ children, onClick, why, primary }: { children: ReactNode; onClick: () => void; why?: string | false; primary?: boolean }) => <Button small={!primary} variant={primary ? 'primary' : 'default'} why={why} onClick={onClick}><Plus />{children}</Button>;
 export const Area = ({ label, hint, value, onChange, rows = 2 }: { label: string; hint?: string; value: string; onChange: (text: string) => void; rows?: number }) => <Field label={label} hint={hint}><textarea className="input" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} /></Field>;

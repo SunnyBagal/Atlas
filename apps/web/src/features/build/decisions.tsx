@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type Adr, type AdrOption, build, buildQ, type Product } from '@/api/build';
 import { useSubject } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, IconButton, InlineError, Loaded, SaveError } from '@/ui/kit';
 import { Frame, LinesInput, useAct } from './shared';
 
@@ -22,14 +23,22 @@ function List({ product }: { product: Product }) {
     const sorted = items.toSorted((a, b) => b.number - a.number);
     const current = id === 'new' ? undefined : id ? sorted.find((a) => a.id === id) : (sorted.find((a) => a.status === 'proposed') ?? sorted[0]);
     const old = sorted.find((a) => a.id === params.get('replaces')) ?? null;
+    if (!items.length && id !== 'new') return <FirstDecision add={() => void navigate(NEW)} />;
     return (
       <div className="split fd-split">
         <div><div className="pick-head"><h2>Decisions</h2><Button small onClick={() => void navigate(NEW)}><Plus />New</Button></div>{sorted.map((a) => <Link key={a.id} className="pick" aria-current={a.id === current?.id} to={`/foundry/decisions/${a.id}`}><span>{a.number}. {a.title}</span><span className="muted">{STATE[a.status]}{a.choice ? `: ${a.choice}` : ''}</span></Link>)}</div>
         {id === 'new' ? <AdrForm key={`new ${old?.id}`} product={product.id} adr={null} replaces={old} close={(made) => void navigate(made ? `/foundry/decisions/${made.id}` : '/foundry/decisions')} /> : current ? <Detail key={current.id} adr={current} all={sorted} />
-          : <Empty title={id ? 'This decision is not part of this product' : 'No decision yet'} action={<Button variant="primary" onClick={() => void navigate(NEW)}>Compare two options</Button>}>Write one down when it is hard to undo, or when you will ask yourself later why.</Empty>}
+          : <Empty title="This decision is not part of this product" action={<Link className="btn" to="/foundry/decisions">Show the open one</Link>} />}
       </div>
     );
   }}</Loaded>;
+}
+function FirstDecision({ add }: { add: () => void }) {
+  return <FirstVisit title="Write down why, before you forget" action={<Button variant="primary" className="lg" onClick={add}>Compare two options</Button>}
+    example={<div className="stack"><div><strong className="fd-big">Where the recipes are kept</strong><p className="muted">They must open in the kitchen without a connection.</p></div>
+      <div className="fd-versus"><div data-chosen><p><strong>On the phone</strong><span className="fd-chosen">Chosen</span></p><ul className="fd-list"><li>Works offline</li><li>One device only</li></ul><p className="muted">Easy to undo</p></div><div><p><strong>On a server</strong></p><ul className="fd-list"><li>Several devices</li><li>Needs an account</li></ul><p className="muted">Hard to undo</p></div></div>
+      <p><span className="muted">Look again when </span>I want the list on two devices</p></div>}
+    steps={[{ title: 'Accept it', text: 'With a choice and a reason. Accepted decisions go into every coding prompt.' }, { title: 'Look again', text: 'You wrote down what would change your mind.' }, { title: 'Replace it', text: 'The old decision stays readable, with its reasons.' }]}>Write a technical decision down when it is hard to undo, or when you will ask yourself later why you did it.</FirstVisit>;
 }
 function Detail({ adr: a, all }: { adr: Adr; all: Adr[] }) {
   const navigate = useNavigate();

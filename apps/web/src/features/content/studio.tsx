@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Download, Plus, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, CircleHelp, Copy, Download, Plus, Trash2, Undo2 } from 'lucide-react';
 import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { content, type Draft, type DraftSummary, type EditAction, type Format, type Proposal, sq } from '@/api/content';
@@ -7,34 +7,51 @@ import { useHotkeys, useMedia, useParam, useSubject } from '@/app/hooks';
 import { saveFile } from '@/app/overlays';
 import { ApiError } from '@/api/client';
 import { fromNow, plural } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
+import { Lead } from '@/ui/lead';
 import { Button, Changed, Empty, errorText, Field, IconButton, InlineError, Loaded, Loading, Overlay, Partial, toast, toastError } from '@/ui/kit';
 import { BlockEditor } from './block';
 import { Inspector } from './inspector';
 import { RecordPost } from './record';
-import { DraftState, FORMATS, NO_POSTING } from './shared';
+import { checked, DraftState, FORMATS, left, NO_POSTING, Outside, useFull } from './shared';
 import { count, fromPoints, toPoints } from './text';
 import { newBlock, useText } from './use-text';
+
+const shape = (d: DraftSummary) => `${FORMATS[d.format]}${d.blocks > 1 ? ` of ${d.blocks}` : ''}, changed ${fromNow(d.updated_at)}${d.is_demo ? ', synthetic' : ''}`;
 
 export default function Studio() {
   const { id } = useParams();
   return id ? <Open key={id} id={id} /> : <Drafts />;
 }
-const needs = (d: DraftSummary) => [d.open_claims ? `${plural(d.open_claims, 'claim')} to confirm` : '', d.blocking_flags ? `${plural(d.blocking_flags, 'problem')} to fix` : ''].filter(Boolean).join(', ');
 function Drafts() {
   const navigate = useNavigate();
   const [starting, setStarting] = useParam('new');
   const drafts = useQuery(sq.drafts());
   useHotkeys({ n: () => setStarting('1') });
+  const full = useFull((drafts.data?.items ?? []).filter((d) => d.status === 'editing' || d.status === 'ready').map((d) => d.id));
+  const go = (d: DraftSummary) => void navigate(`/signal/studio/${d.id}`);
+  const fresh = <NewDraft open={starting !== null} onClose={() => setStarting(null)} />;
   return (
-    <div className="page sg-list">
-      <header className="page-head"><div><h1>Studio</h1><p>{NO_POSTING}</p></div><Button variant="primary" onClick={() => setStarting('1')}><Plus />Write something</Button></header>
-      <Loaded query={drafts} lines={5}>{({ items, next_cursor }) => {
-        const open = items.filter((d) => d.status !== 'published');
-        return open.length ? <><ul className="list sg-drafts">{open.map((d) => <li key={d.id}><button type="button" onClick={() => void navigate(`/signal/studio/${d.id}`)}><strong>{d.title}</strong><span className="muted">{FORMATS[d.format]}{d.blocks > 1 ? ` of ${d.blocks}` : ''}, changed {fromNow(d.updated_at)}{d.is_demo ? ', synthetic' : ''}</span><DraftState value={d.status} /><span className="muted">{d.status === 'editing' ? needs(d) : ''}</span></button></li>)}</ul><Partial more={next_cursor} /></>
-          : <Empty title="Nothing in progress" action={<div className="row wrap"><Button onClick={() => void navigate('/signal/ideas')}>Go to ideas</Button></div>}>Start from an idea, so that the draft keeps its sources. Or write something on your own.</Empty>;
-      }}</Loaded>
-      <NewDraft open={starting !== null} onClose={() => setStarting(null)} />
-    </div>
+    <Loaded query={drafts} lines={6}>{({ items, next_cursor }) => {
+      // A finished text only waits to be copied, so it comes first. After that the draft that was changed last.
+      const open = items.filter((d) => d.status !== 'published').toSorted((a, b) => Number(b.status === 'ready') - Number(a.status === 'ready') || b.updated_at.localeCompare(a.updated_at));
+      const [first, ...rest] = open;
+      if (!first) {
+        return <><FirstVisit title={items.length ? 'Nothing in progress' : 'A text you can stand behind'} action={<div className="row wrap"><Button variant="primary" className="lg" onClick={() => void navigate('/signal/ideas')}>Start from an idea</Button><Button className="lg" onClick={() => setStarting('1')}>Write something</Button></div>}
+          example={<div className="sg-ex-check"><p className="sg-ex-text">We ran <span className="m-open">48 saved cases</span> before the release. <span className="m-open">Two got worse.</span></p><ul><li><span className="good icon-line"><Check aria-hidden />Confirmed</span><span className="muted">48 saved cases, from a report</span></li><li><span className="warn icon-line"><CircleHelp aria-hidden />Is this true?</span><span className="muted">Two got worse</span></li></ul></div>}>
+          The Studio marks the claims it finds in your text and asks how you know them. When they are confirmed, you copy the text and post it yourself. {items.length ? 'Everything you wrote so far is posted.' : ''}
+        </FirstVisit>{fresh}</>;
+      }
+      return (
+        <div className="page sg-list">
+          <header className="page-head"><div><h1>Studio</h1><p>{NO_POSTING}</p></div><Button onClick={() => setStarting('1')}><Plus />Write something</Button></header>
+          <Lead agent="signal" when={first.status === 'ready' ? 'Ready to copy' : first.status === 'editing' ? 'Continue here' : <DraftState value={first.status} />} title={first.title}
+            why={!full(first.id) ? undefined : first.status === 'ready' ? checked(full(first.id)!) : left(full(first.id)) ? `${left(full(first.id))}.` : first.status === 'editing' ? `${checked(full(first.id)!)} Then mark it as ready.` : undefined}
+            actions={<Button variant="primary" className="lg" onClick={() => go(first)}>{first.status === 'ready' ? 'Open and copy' : first.status === 'editing' ? 'Continue writing' : 'Open it'}</Button>}><p className="muted sg-shape">{shape(first)}</p></Lead>
+          {rest.length ? <section className="stack"><h2>Also in progress</h2><ul className="list panel sg-drafts">{rest.map((d) => <li key={d.id}><button type="button" onClick={() => go(d)}><strong>{d.title}</strong><span className="muted">{shape(d)}</span><DraftState value={d.status} /><span className="muted">{left(full(d.id))}</span></button></li>)}</ul></section> : null}
+          <Partial more={next_cursor} />{fresh}
+        </div>);
+    }}</Loaded>
   );
 }
 function NewDraft({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -64,6 +81,19 @@ function Open({ id }: { id: string }) {
   );
 }
 
+/** What the text comes from, under the text, so that it can be read while writing. */
+function Origin({ id }: { id: string }) {
+  const [, openArtifact] = useParam('artifact');
+  const idea = useQuery(sq.idea(id));
+  const i = idea.data;
+  if (!i || (!i.note && !i.sources.length)) return null;
+  return (
+    <section className="sg-origin" aria-label="Where it comes from">
+      {i.note ? <div><h2>Your note</h2><p className="sg-note">{i.note}</p></div> : null}
+      {i.sources.length ? <div><h2>Sources</h2><ul>{i.sources.map((s) => <li key={s.id}>{s.artifact_id ? <button type="button" className="link" onClick={() => openArtifact(s.artifact_id)}>{s.title}</button> : s.url ? <Outside url={s.url}>{s.title}</Outside> : s.title}{s.private ? <span className="warn">, private</span> : null}</li>)}</ul></div> : null}
+    </section>
+  );
+}
 const field = (key: string) => `[data-text="${CSS.escape(key)}"]`;
 type Asking = { key: string; action: EditAction; id: string | null; error: unknown };
 function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode }) {
@@ -143,7 +173,7 @@ function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode
     mutationFn: async (number: number) => { await text.save(); const before = Math.max(...text.current().basis.versions.map((v) => v.number)); return { before, next: await text.act((version) => content.restore(d.id, { version, number })) }; },
     onSuccess: ({ before, next }, number) => { setUndoTo(undoTo?.number === number ? null : { number: before, version: next.version, text: `Version ${number} is back.` }); }, onError: toastError,
   });
-  const check = useMutation({ mutationFn: async () => { await text.save(); return text.act((version) => content.ready(d.id, version)); }, onSuccess: () => toast('Ready. You can copy it now.'), onError: () => void client.invalidateQueries({ queryKey: ['content', 'draft', d.id] }) });
+  const check = useMutation({ mutationFn: async () => { await text.save(); return text.act((version) => content.ready(d.id, version)); }, onSuccess: (next) => toast(next.unlisted.length ? `Marked as ready. ${plural(next.unlisted.length, 'sentence')} not checked by Atlas.` : 'Ready. You can copy it now.'), onError: () => void client.invalidateQueries({ queryKey: ['content', 'draft', d.id] }) });
   const goBack = () => { if (undo && !restore.isPending) { focusOn.current = { selector: 'textarea' }; restore.mutate(undo.number); } };
   useHotkeys({ u: goBack });
   // ⌘S belongs to the text, also while you type in it.
@@ -182,7 +212,7 @@ function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode
           {conflict ? <Changed reload={() => void text.reload().catch(toastError)} /> : text.error ? <div className="note bad-edge row wrap spread" role="alert"><span className="grow">Not saved. {errorText(text.error)} Your text is still here.</span><Button small onClick={saveNow}>Save again</Button></div> : null}
           {check.error ? <InlineError error={check.error} /> : null}
           {published ? <div className="note row wrap spread"><span className="grow">You recorded this as posted, so the text can no longer change here. If that is wrong, delete the record in the Archive.</span><Button small onClick={() => void navigate('/signal/archive')}>Open the Archive</Button></div> : null}
-          <ol className="sg-blocks" data-many={blocks.length > 1 || undefined}>{blocks.map((b, i) => {
+          <ol className="sg-blocks" data-many={blocks.length > 1 || undefined} data-single={blocks.length === 1 || undefined}>{blocks.map((b, i) => {
             const stored = d.blocks.find((x) => x.id === b.id); const clean = stored?.text === b.text; const mine = asking?.key === b.key ? asking : null;
             return <li key={b.key} data-dragged={dragged === b.key || undefined} data-over={over === i && dragged !== b.key ? (blocks.findIndex((x) => x.key === dragged) < i ? 'after' : 'before') : undefined} {...drop(i)}>
               <BlockEditor draft={d} block={b} index={i} total={blocks.length} count={clean && stored ? stored.count : count(b.text, d.format, limit)} locked={published || restore.isPending} clean={clean} current={current} copyable={why === null}
@@ -192,7 +222,9 @@ function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode
                 drag={{ onDragStart: (e) => { e.dataTransfer.setData('text/plain', b.key); e.dataTransfer.effectAllowed = 'move'; setDragged(b.key); }, onDragEnd: () => { setDragged(null); setOver(null); } }} /></li>;
           })}</ol>
           {d.format === 'thread' && !published ? <div className="sg-more"><Button small variant="plain" onClick={() => { const b = newBlock(); text.set([...blocks, b]); focusOn.current = { selector: field(b.key) }; }}><Plus />Add a post</Button><span className="muted sg-keys"><kbd>⌘ ↵</kbd> splits a post at the cursor</span></div> : null}
+          {d.claims.length || d.unlisted.length ? <p className="sg-legend muted">{d.claims.some((c) => c.status === 'open' || c.status === 'stale') ? <span><i className="m-open">Dotted</i> waits for your answer</span> : null}{d.claims.some((c) => c.status === 'confirmed' || c.status === 'reworded') ? <span><i className="m-sure">Line</i> you said it is true</span> : null}<span>No mark: not checked by Atlas</span></p> : null}
         </div>
+        {d.idea_id ? <Origin id={d.idea_id} /> : null}
       </div>
       <Inspector text={text} current={current} onChoose={choose} onRestore={(n) => restore.mutate(n)} busy={restore.isPending} />
       <div className="sg-status" role="status">{undo ? <><span>{undo.text}</span><Button small why={restore.isPending && 'Saving'} onClick={goBack}><Undo2 />Undo</Button></> : <span className="muted">{NO_POSTING}</span>}<span className="muted sg-saved">{text.saving ? 'Saving' : text.error ? 'Not saved' : dirty ? 'Unsaved changes' : 'Saved'}</span></div>

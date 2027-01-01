@@ -54,8 +54,21 @@ function EditForm({ job, onClose }: { job: Job; onClose: () => void }) {
 }
 
 const EMPTY: JobInput = { title: '', employer: '', location: null, work_mode: null, seniority: null, source_url: null, source_name: 'Typed in', external_id: null, posted_on: null, closes_on: null, compensation: null, description: '', requirements: [], eligibility_note: null };
-export function AddJobs({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <Overlay kind="center wide" title="Add jobs" open={open} onClose={onClose}>{open ? <Add onClose={onClose} /> : null}</Overlay>;
+export function AddJobs({ open, onClose, read }: { open: boolean; onClose: () => void; /** A listing that was already read on the page. */ read?: Parsed | null }) {
+  return <Overlay kind="center wide" title={read ? 'Check what was read' : 'Add jobs'} open={open} onClose={onClose}>{open ? read ? <Proposals found={read} back={onClose} onClose={onClose} /> : <Add onClose={onClose} /> : null}</Overlay>;
+}
+/** The first listing, pasted straight into the page. */
+export function PasteListing({ onRead }: { onRead: (found: Parsed) => void }) {
+  const [text, setText] = useState('');
+  const read = useMutation({ mutationFn: () => career.parse({ text }), onSuccess: onRead });
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !read.isPending) read.mutate(); }}>
+      <Field label="Listing text"><textarea className="input big" rows={6} placeholder="Paste the whole listing here" value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      <InlineError error={read.error} />
+      <div className="row wrap"><Button type="submit" variant="primary" className="lg" why={text.trim() ? read.isPending && 'Reading' : 'Paste a listing first'}>Read it</Button><Button variant="plain" onClick={() => onRead({ jobs: [EMPTY], warnings: [], duplicates: [] })}>Type it in instead</Button></div>
+      <p className="muted">It is read on this computer. Nothing is saved until you have checked it.</p>
+    </form>
+  );
 }
 function Add({ onClose }: { onClose: () => void }) {
   const [from, setFrom] = useState<'text' | 'csv'>('text');

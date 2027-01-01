@@ -74,7 +74,7 @@ function Merge({ paper: p, close }: { paper: Paper; close: () => void }) {
 }
 
 /** The server counts 30 MB as 30,000,000 bytes. */
-const MAX = 30_000_000;
+export const MAX = 30_000_000;
 export function Upload({ open, paper, close }: { open: boolean; paper: Paper; close: (version?: string) => void }) {
   return <Overlay open={open} onClose={() => close()} title="Add PDF"><UploadForm paper={paper} close={close} /></Overlay>;
 }

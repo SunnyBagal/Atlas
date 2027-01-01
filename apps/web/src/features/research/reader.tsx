@@ -84,7 +84,7 @@ function TextColumn({ paper: p, version: v, spot, light }: { paper: Paper; versi
       {q ? <p className="muted" role="status">{plural(shown.length, 'passage')} found</p> : null}
       {pages.length ? <ol>{pages.map((n) => <li key={n}><button type="button" aria-label={`Page ${n}${empty.has(n) ? ', no text' : ''}`} disabled={empty.has(n)} onClick={() => toPage(n)}>{n}{empty.has(n) ? <span> no text</span> : null}</button></li>)}</ol> : null}
     </nav>
-    <div className="rs-text" data-agent="prism" data-theme={light ? 'light' : undefined} data-scroll><div className="rs-sheet">
+    <div className="rs-text" data-scroll><div className="rs-sheet" data-agent="prism" data-theme={light ? 'light' : undefined}>
       {state === 'running' ? <div className="stack"><p role="status">Reading the PDF. This can take a minute.</p><Loading lines={5} /></div> : null}
       {state === 'failed' ? <p className="note bad-edge" role="alert">The PDF could not be read. {v.extraction!.reason}</p> : null}
       {other?.status === 'running' ? <p className="note" role="status">Reading the new PDF. This can take a minute.</p> : other ? <p className="note bad-edge" role="alert">The newest PDF could not be read. {other.reason} You see {v.label} instead.</p> : null}

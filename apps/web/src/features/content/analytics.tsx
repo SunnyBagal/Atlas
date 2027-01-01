@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { type Analytics, content, type Experiment, MEASURES, type Publication, type Saved, type Snapshot, type Span, sq } from '@/api/content';
 import { useParam } from '@/app/hooks';
 import { integer, percent, plural, words } from '@/ui/format';
+import { FirstVisit, NextStrip } from '@/ui/first-visit';
 import { Button, Empty, Field, InlineError, Loaded, Overlay, toast } from '@/ui/kit';
 import { notThePost } from './record';
 import { addDays, day, FORMATS, Outside, SaveError, shortDay, today } from './shared';
@@ -19,14 +20,24 @@ export default function AnalyticsPage() {
   const [adding, setAdding] = useState<Publication | null>(null);
   const [seen, setSeen] = useState<{ post: Publication; numbers: Saved } | null>(null);
   const recorded = useQuery(sq.publications());
+  const trials = useQuery(sq.experiments());
   const [days, setDays] = useState('90');
   const [format, setFormat] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const span: Span = { from: days ? addDays(today(), -Number(days)) : undefined, to: undefined, format: format || undefined };
   const analytics = useQuery({ ...sq.analytics(span), placeholderData: (old) => old });
+  if (recorded.data && !recorded.data.items.length && analytics.data && !analytics.data.posts.length) {
+    return <><FirstVisit title="See what people answered to" action={<Button variant="primary" className="lg" onClick={() => void navigate('/signal/archive?record=1')}>Record a post</Button>}
+      steps={[{ title: 'Record a post', text: 'Its address, after you posted it.' }, { title: 'Add its numbers', text: 'Type them in, or import a CSV file.' }, { title: 'Compare', text: 'Only when there are enough posts to say something.' }]}
+      example={<div className="stack"><ul className="sg-ex-bars">{([['A test that cannot fail', 4.1], ['Small batches, large noise', 2.6], ['How I read a matrix', 1.9]] as const).map(([t, v]) => <li key={t}><span>{t}</span><span className="sg-ex-bar" aria-hidden><i style={{ width: `${v * 20}%` }} /></span><span>{v}%</span></li>)}</ul><p className="muted">Three posts are too few to compare, and Signal says so.</p></div>}>
+      Engagement is likes, replies, reposts and clicks, divided by impressions. Only numbers that you enter are used.
+    </FirstVisit>{trials.data?.items.length ? <div className="page sg-analytics"><Experiments /></div> : null}</>;
+  }
+  const open = analytics.data?.posts.filter((p) => !p.latest).map((p) => p.publication) ?? [];
   return (
     <div className="page sg-analytics">
-      <header className="page-head"><div><h1>Analytics</h1><p>Engagement is likes, replies, reposts and clicks, divided by impressions. Only numbers that you entered are used.</p></div><Button variant="primary" onClick={() => setImporting('1')}>Import numbers</Button></header>
+      <header className="page-head"><div><h1>Analytics</h1><p>Engagement is likes, replies, reposts and clicks, divided by impressions. Only numbers that you entered are used.</p></div><Button variant={open.length ? 'default' : 'primary'} onClick={() => setImporting('1')}>Import numbers</Button></header>
+      {open[0] ? <NextStrip title={open.length === 1 ? 'One post has no numbers yet' : `${open.length} posts have no numbers yet`} action={<Button variant="primary" onClick={() => setAdding(open[0]!)}>Add its numbers</Button>}>{open.length === 1 ? '' : 'Start with '}{open[0].title}, posted {shortDay(open[0].published_on)}.</NextStrip> : null}
       <div className="row wrap sg-tools"><select className="input" aria-label="Period" value={days} onChange={(e) => setDays(e.target.value)}><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="">All time</option></select>
         <select className="input" aria-label="Format" value={format} onChange={(e) => setFormat(e.target.value)}><option value="">All formats</option>{Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
       <Loaded query={analytics} lines={8}>{(a) => {
@@ -34,7 +45,7 @@ export default function AnalyticsPage() {
         if (!a.posts.length) return <Empty title={elsewhere ? 'No posts in this view' : 'No posts yet'} action={<Button onClick={() => void navigate('/signal/archive?record=1')}>Record a post</Button>}>{elsewhere ? 'Choose a longer period or all formats.' : 'Record a post first. Then you can add its numbers.'}</Empty>;
         const known = a.posts.filter((p) => p.engagement.value !== null);
         return (
-          <><section className="stack"><div className="page-head"><h2>Engagement by date</h2><span className="muted">{known.length} of {plural(a.posts.length, 'post')} measured</span></div>
+          <><section className="stack panel sg-figure"><div className="page-head"><h2>Engagement by date</h2><span className="muted">{known.length} of {plural(a.posts.length, 'post')} measured</span></div>
             {known.length ? <Plot rows={known} picked={picked} onPick={setPicked} /> : <p className="muted">No post has all the numbers that a rate needs.</p>}
             {a.notes.length ? <ul className="sg-notes muted">{a.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}</section>
             <div className="table-wrap panel"><table className="table sg-numbers"><thead><tr><th>Post</th><th>Posted</th><th>Measured</th>{MEASURES.map((m) => <th key={m} className="num">{words(m)}</th>)}<th className="num">Engagement</th></tr></thead>

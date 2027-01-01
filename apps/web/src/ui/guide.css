@@ -1,0 +1,34 @@
+/* First visits and first steps, for every agent. A page before its first record is in first-visit.css. gd: the guided setup. ld: the one next step. */
+.gd { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: clamp(20px, 5vh, 56px); width: 100%; max-width: 1440px; min-height: 100%; margin-inline: auto; padding: 20px var(--s6) 40px; }
+.gd-steps { display: flex; gap: 6px; } .gd-steps li { flex: 1; min-width: 0; }
+.gd-steps button { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 2px 6px; color: var(--muted); font-weight: 550; white-space: nowrap; } .gd-steps button:disabled { cursor: default; }
+.gd-steps button::before, .gd-steps button::after { content: ''; position: absolute; inset: 0 0 auto; height: 3px; border-radius: 2px; background: var(--raised); } .gd-steps button::after { background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--t-slow) var(--ease); }
+.gd-steps :is([data-state='past'], [data-state='now']) button::after { transform: none; } .gd-steps [data-state='now'] button { color: var(--text); } .gd-steps [data-state='past'] svg { display: block; color: var(--accent); }
+.gd-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 72px; align-items: start; align-content: start; }
+.gd-side { display: grid; gap: 34px; min-width: 0; align-content: start; padding-top: clamp(0px, 5vh, 56px); } .gd-picture { min-width: 0; }
+.gd-question { display: grid; gap: 26px; min-width: 0; animation: gd-in 280ms var(--ease); } .gd-question[data-from='after'] { animation-name: gd-back; } .gd-question > * { min-width: 0; }
+@keyframes gd-in { from { opacity: 0; transform: translateX(20px); } } @keyframes gd-back { from { opacity: 0; transform: translateX(-20px); } }
+.gd-intro { display: flex; align-items: center; gap: 14px; font-size: var(--f-md); line-height: 1.45; max-width: 50ch; text-wrap: pretty; } .gd-intro .mark { width: 36px; height: 36px; color: var(--accent); }
+.gd-question h1 { font-size: clamp(34px, 2.9vw, 46px); line-height: 1.12; letter-spacing: -0.028em; outline: none; } .gd-note { margin-top: 12px; color: var(--muted); font-size: var(--f-md); max-width: 52ch; text-wrap: pretty; overflow-wrap: anywhere; }
+.gd-examples { display: grid; gap: 10px; } .gd-examples ul { display: grid; gap: 8px; justify-items: start; } .gd-question textarea.input.big { min-height: 88px; line-height: 1.4; }
+.gd-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .gd-nav p { margin-left: 6px; }
+.gd-answers { display: grid; } .gd-answers > div { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .gd-answers dt { color: var(--muted); } .gd-answers dd:nth-of-type(1):not(.muted) { font-weight: 550; }
+/* What the answers build. An open part looks open; the part that is asked about now is marked. */
+.gd-sheet { display: grid; gap: 22px; padding: 28px 30px 30px; border-radius: var(--r-xl); } .gd-sheet > * { min-width: 0; overflow-wrap: anywhere; } .gd-sheet h2 { font-size: 18px; }
+.gd-part { display: grid; gap: 4px; align-content: start; min-width: 0; } .gd-part > :first-child { color: var(--muted); font-size: 13.5px; } .gd-part[data-open='true'] > :not(:first-child) { color: var(--muted); }
+.gd-slot { min-height: 54px; padding: 12px 15px; border-radius: 12px; background: var(--bg); box-shadow: var(--well); overflow-wrap: anywhere; transition: box-shadow var(--t) ease; } .gd-slot[data-open='true'] { background: none; box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--line-strong) 75%, transparent); outline-offset: -1.5px; color: var(--muted); } .gd-slot[data-now='true'] { outline: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -1.5px; }
+
+
+.ld { display: flex; align-items: stretch; justify-content: space-between; gap: 24px 48px; padding: 26px 30px 28px; border-radius: var(--r-xl); background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 10%, var(--panel)), var(--panel) 72%); }
+.ld-text { display: flex; flex: 1 1 0; flex-direction: column; align-items: flex-start; min-width: 0; } .ld-side { flex: 1 1 0; min-width: 0; align-self: center; }
+.ld-when { display: flex; align-items: center; gap: 10px; color: var(--muted); font-weight: 500; min-width: 0; } .ld-text > :is(h1, h2) { margin-top: 14px; font-size: 28px; line-height: 1.18; font-weight: 620; letter-spacing: -0.024em; text-wrap: balance; overflow-wrap: anywhere; } .ld-why { margin-top: 10px; color: var(--muted); font-size: var(--f-md); max-width: 58ch; text-wrap: pretty; overflow-wrap: anywhere; }
+.ld-do { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; padding-top: 22px; }
+
+@media (max-width: 1180px) { .gd-body { gap: 36px; } .gd-question h1 { font-size: 30px; } .gd { padding-inline: var(--s5); } .gd-sheet { padding: 22px; } .ld { padding: 22px 24px 24px; } .ld-text > :is(h1, h2) { font-size: 25px; } }
+@media (max-height: 820px) and (min-width: 721px) { .gd { gap: 22px; } .gd-question { gap: 20px; } .gd-question h1 { font-size: 30px; } .gd-side { gap: 24px; padding-top: 8px; } }
+@media (max-width: 860px) { .gd-body { grid-template-columns: minmax(0, 1fr); gap: 24px; } .gd-side { display: contents; } .gd-picture { order: 1; } .gd-nav { order: 2; position: sticky; bottom: 0; z-index: 2; margin: 0 -4px; padding: 12px 4px; background: var(--ground); } .gd-nav .btn { flex: 1; } .gd-nav p { order: -1; flex-basis: 100%; margin: 0; text-align: center; } .ld { flex-direction: column; } .ld-text, .ld-side { flex: none; width: 100%; align-self: stretch; } }
+@media (max-width: 720px) {
+  .gd { padding: 8px var(--s4) 32px; gap: 20px; } .gd-steps button { padding: 9px 0 0; } .gd-steps button > span { display: none; } .gd-steps li:not([data-state='now']) button { font-size: 0; min-height: 30px; } .gd-steps li[data-state='now'] { flex: 2.2; } .gd-question h1 { font-size: 27px; } .gd-question { gap: 20px; } .gd-sheet { padding: 18px 16px; gap: 18px; }
+  .gd-answers > div { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; } .gd-answers dt { grid-column: 1 / -1; }
+  .ld { padding: 20px 18px; } .ld-text > :is(h1, h2) { font-size: 23px; } .ld-do { width: 100%; } .ld-do .btn { flex: 1 1 auto; }
+}

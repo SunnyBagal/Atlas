@@ -314,6 +314,27 @@ const flows = {
     await page.getByText('The gap is real for these cases.').waitFor();
     assert.equal(await button('Share').count(), 0);
   },
+  async 'Foundry and Prism first visits: a brief by guided questions, then a first paper with its PDF'(page) {
+    await page.addInitScript(() => localStorage.setItem('atlas.scenario', 'fresh'));
+    await page.goto(`${base}/foundry/brief`);
+    await page.getByRole('heading', { level: 1, name: 'What should somebody be able to do?' }).waitFor();
+    await off(page.getByRole('button', { name: /^Next/ }));
+    await page.getByRole('button', { name: 'I find any recipe I saved in ten seconds' }).click();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await page.getByRole('heading', { level: 1, name: 'What goes wrong today?' }).waitFor();
+    await page.reload(); // an answer is kept until it is saved
+    await page.getByText('I find any recipe I saved in ten seconds').first().waitFor();
+    for (let i = 0; i < 4; i += 1) await page.getByRole('button', { name: 'Skip this' }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Recipe box');
+    await page.getByRole('button', { name: 'Save and open the brief' }).click();
+    await page.getByRole('heading', { level: 1, name: 'I find any recipe I saved in ten seconds' }).waitFor();
+    await page.getByRole('link', { name: 'Prism' }).first().click();
+    await page.getByRole('heading', { level: 1, name: 'Read a paper, and keep what it really says' }).waitFor();
+    await page.getByLabel('PDF', { exact: true }).setInputFiles({ name: 'walks_at-work.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nPeople who walked found more mistakes.') });
+    await page.getByRole('button', { name: 'Add and read it' }).click();
+    await page.getByRole('heading', { level: 1, name: 'walks at work' }).waitFor();
+    await page.getByText('People who walked found more mistakes.').waitFor();
+  },
   async 'shared research becomes a decision, a trial and a request to Foundry'(page) {
     const button = (name) => page.getByRole('button', { name, exact: true });
     const fill = async (pairs, box = dialog(page)) => { for (const [name, text] of pairs) await box.getByRole('textbox', { name, exact: true }).fill(text); };
@@ -326,7 +347,7 @@ const flows = {
     await button('Open the decision').click();
     await page.getByRole('heading', { level: 1, name: question }).waitFor();
     await button(/^Use as evidence: Paper review/).click();
-    await button('Add evidence').click();
+    await dialog(page).getByRole('button', { name: 'Add evidence', exact: true }).click();
     await saved();
     await page.getByText(/^Locked on/).waitFor();
     // Two alternatives, one saved page, and its words marked with the keyboard.
@@ -369,7 +390,7 @@ const flows = {
     await button('Save the memo').click(); await saved();
     await page.getByRole('article', { name: 'Memo 1' }).getByText('4 records from 2 origins').waitFor();
     await page.getByRole('link', { name: 'Trials' }).click();
-    await button('Trial').click();
+    await button('Write the first trial').click();
     const claim = 'Clearline marks every changed number';
     await fill([['What you want to know', claim]]); await button('Save the trial').click(); await saved();
     await off(button(`Start: ${claim}`));
@@ -384,10 +405,24 @@ const flows = {
     // Decided, then shared. Nothing leaves without an approval.
     await page.getByRole('link', { name: 'Decisions' }).click();
     await button('Decide').click(); await page.getByRole('radio', { name: 'Build it' }).check(); await dialog(page).getByRole('button', { name: 'Decide' }).click(); await saved();
-    await page.getByText('Build it.', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Build it', exact: true }).waitFor();
     await button('Share memo 1').click(); await button('Ask for approval').click();
     await page.getByRole('link', { name: 'Review the request' }).click();
     await page.getByText('Share "Decision memo 1" with FOUNDRY').first().waitFor();
+  },
+  async 'assistant: closed after each answer and opened again, no question is lost'(page) {
+    const button = (name) => page.getByRole('button', { name });
+    await page.goto(`${base}/signal`);
+    for (let i = 0; i < 8; i += 1) {
+      await button('Assistant').click();
+      const box = page.getByRole('textbox', { name: /^Message to/ });
+      await box.fill(`Question ${i}`);
+      await page.keyboard.press('Enter');
+      await button('Stop').waitFor();
+      await button('Send').waitFor();
+      assert.equal(await box.inputValue(), '', `question ${i} was not sent`);
+      await button('Assistant').click();
+    }
   },
   async 'loom: a failed run becomes a proposal, a version in use, and goes back'(page) {
     const button = (name) => page.getByRole('button', { name });

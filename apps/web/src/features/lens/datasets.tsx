@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useParam } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
 import type { Dataset, DatasetVersion, Validation } from '@/api/types';
 import { date, plural, words } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, InlineError, Loaded, Overlay, Partial, toast } from '@/ui/kit';
 import './shared';
 
@@ -20,11 +21,14 @@ export default function Datasets() {
     const target = items.find((d) => d.id === importing) ?? null;
     return (
       <>
-        <div className="split">
+        {current ? <div className="split">
           <div><div className="pick-head"><h2>Datasets</h2><Button small onClick={() => setImporting('new')}><Upload />Import</Button></div>
             {items.map((d) => <button type="button" key={d.id} className="pick" aria-current={d.id === current?.id} onClick={() => void navigate(`/lens/datasets/${d.id}`)}><span>{d.name}</span><span className="muted">{plural(d.versions.at(-1)?.row_count ?? 0, 'case')}, {d.origin}</span></button>)}</div>
-          {current ? <Detail key={current.id} dataset={current} onAdd={() => setImporting(current.id)} /> : <Empty title="No dataset yet" action={<Button variant="primary" onClick={() => setImporting('tutorial')}>Use the tutorial</Button>}>Import saved answers from two versions as JSONL or CSV. The tutorial is five synthetic cases, one for each kind of result.</Empty>}
-        </div>
+          <Detail key={current.id} dataset={current} onAdd={() => setImporting(current.id)} />
+        </div> : <FirstVisit title="The same cases for both versions" action={<div className="row wrap"><Button variant="primary" className="lg" onClick={() => setImporting('tutorial')}>Use the tutorial</Button><Button className="lg" onClick={() => setImporting('new')}>Import my own</Button></div>}
+          example={<div className="stack"><table className="slices"><thead><tr><th>Case</th><th>Expected</th><th>A</th><th>B</th></tr></thead><tbody>{[['c1', 1, 1, 0], ['c2', 0, 1, 0], ['c3', 1, 1, 1]].map((r) => <tr key={r[0]}>{r.map((x, i) => <td key={i}>{x}</td>)}</tr>)}</tbody></table><p className="muted">One row per case: what was right, and what each version answered.</p></div>}>
+          A dataset holds the saved answers of two versions as JSONL or CSV. The tutorial is five synthetic cases, one for each kind of result.
+        </FirstVisit>}
         <Overlay kind="center wide" title={target ? `New version of ${target.name}` : 'Import a dataset'} open={Boolean(importing)} onClose={() => setImporting(null)}>{importing ? <Import key={importing} dataset={target} example={importing === 'tutorial'} done={(d) => { setImporting(null); if (d) void navigate(`/lens/datasets/${d}`); }} /> : null}</Overlay>
       </>
     );
@@ -37,7 +41,7 @@ function Detail({ dataset: d, onAdd }: { dataset: Dataset; onAdd: () => void }) 
   const v = d.versions.find((x) => x.id === versionId) ?? d.versions.toSorted((a, b) => b.number - a.number)[0];
   return (
     <div className="page">
-      <div className="page-head"><div><h1>{d.name}</h1><p>{words(d.origin)} data{d.is_demo ? ', supplied with Atlas as an example' : ''}.</p></div><div className="row"><select className="input" aria-label="Version" value={v?.id} onChange={(e) => setVersionId(e.target.value)}>{d.versions.map((x) => <option key={x.id} value={x.id}>Version {x.number}, {date(x.created_at)}</option>)}</select><Button onClick={onAdd}>Add a version</Button></div></div>
+      <div className="page-head"><div><h1>{d.name}</h1><p>{words(d.origin)} data{d.is_demo ? ', supplied with Atlas as an example' : ''}.</p></div><div className="row"><select className="input" aria-label="Version" value={v?.id} onChange={(e) => setVersionId(e.target.value)}>{d.versions.map((x) => <option key={x.id} value={x.id}>Version {x.number}, {date(x.created_at)}</option>)}</select><Button onClick={onAdd}>Add a version</Button>{v ? <Link className="btn primary" to={`/lens/runs?version=${v.id}`}>Score it</Link> : null}</div></div>
       {v ? <VersionDetail key={v.id} version={v} /> : <Empty title="This dataset has no versions" />}
     </div>
   );

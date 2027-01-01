@@ -1,6 +1,6 @@
 // Synthetic learning data. Skill names follow curriculum/skills.yaml; every result here is invented.
 import type * as T from '@/api/types';
-import { ago, ahead, DAY, fakeHash } from './util';
+import { ago, ahead, DAY, fakeHash, scenario } from './util';
 
 type Row = [slug: string, title: string, needs: string[], state?: T.SkillState, confidence?: number, attempts?: number, last?: number];
 const torch: Row[] = [
@@ -193,3 +193,10 @@ export const reviews: (T.Review & { reference_md: string })[] = [
   { id: 'rev-2', skill_id: 'task-spec-denominators', prompt_md: 'A system answers 45 of 50 cases and gets 36 right. Give both pass rates, and say which one you would report first.', due_at: ago(90), interval_days: 4, history: [{ at: ago(6 * DAY), rating: 3 }, { at: ago(10 * DAY), rating: 2 }], reference_md: 'End to end: $36/50 = 72\\%$. Conditional on an answer: $36/45 = 80\\%$. Report the first: a user who gets no answer has not been served.' },
   { id: 'rev-3', skill_id: 'dtype-device', prompt_md: 'What dtype do you get from `torch.tensor([1, 2]) / 2`?', due_at: ahead(2 * DAY), interval_days: 6, history: [{ at: ago(4 * DAY), rating: 3 }], reference_md: '`float32`: true division promotes integers to the default float type.' },
 ];
+
+// On the first day nothing is read, tried or helped with.
+if (scenario() === 'fresh') {
+  attempts.length = 0;
+  for (const l of lessons) l.progress = { completed_sections: [] };
+  for (const e of exercises) { e.hints_revealed = []; e.cycle = { ...e.cycle!, assisted: false }; }
+}

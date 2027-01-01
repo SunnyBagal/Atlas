@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { type Experiment, type LabRun, moving, type Observation, type Outcome, type Plan, type RecordedRun, research, researchQ } from '@/api/research';
 import { useParam, useSubject } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { dateTime, plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Loading, Overlay, SaveError } from '@/ui/kit';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Field, InlineError, Loaded, Loading, Overlay, SaveError } from '@/ui/kit';
 import { Code } from '@/ui/markdown';
 import { again, Options, readNumber, Share, useAct, useSettled } from './shared';
 
@@ -18,15 +19,23 @@ const TONE: Record<Outcome, string> = { success: 'good', failure: 'bad', inconcl
 export default function Lab() {
   const { id } = useParams();
   const list = useQuery(researchQ.experiments());
-  const item = useQuery({ ...researchQ.experiment(id ?? ''), enabled: Boolean(id) });
+  
   const [form, setForm] = useParam('form');
   const navigate = useNavigate();
+  const sheet = <Overlay open={form === 'new'} onClose={() => setForm(null)} title="Plan an experiment"><NewPlan done={(e) => void navigate(`/prism/lab/${e.id}`)} /></Overlay>;
+  if (!id && list.data && !list.data.items.length) return <><FirstVisit title="Test a claim before you trust it" action={<Button variant="primary" className="lg" onClick={() => setForm('new')}>Plan an experiment</Button>}
+    example={<div className="stack"><strong className="rs-lead">A walk of ten minutes helps me find more mistakes</strong><div className="rs-against"><div><p className="muted">You decided before</p><p>It holds if I find two more mistakes on four of five days.</p></div><div><p className="muted">What happened</p><p><strong className="bad">Failure rule met.</strong> More mistakes on two of five days.</p></div></div></div>}
+    steps={[{ title: 'Write the plan', text: 'What you expect, what you measure, and what would prove you wrong.' }, { title: 'Lock it', text: 'From then on the rules stay, and a change is recorded with its reason.' }, { title: 'Run it', text: 'In the sandbox with code that you approve, or by yourself. Then write the finding.' }]}>Write down what would prove you wrong, before you run anything. Then the result can surprise you.</FirstVisit>{sheet}</>;
+  const shown = id ?? list.data?.items.find((e) => e.status === 'locked')?.id ?? list.data?.items[0]?.id;
   return (
-    <div className="split rs-lab"><div>{id ? null : <h1 className="sr">Lab</h1>}<div className="pick-head"><h2>Experiments</h2><Button small onClick={() => setForm('new')}><Plus />Plan</Button></div>
-      <Loaded query={list} lines={5}>{({ items }) => <>{items.map((e) => <Link key={e.id} className="pick" aria-current={e.id === id} to={`/prism/lab/${e.id}`}><span>{e.title}</span><span className="muted">{STATUS[e.status]}, {ran(e) ? plural(ran(e), 'run') : 'not run'}</span></Link>)}</>}</Loaded></div>
-      {id ? <Loaded query={item} lines={9}>{(e) => <Notebook key={e.id} experiment={e} />}</Loaded> : list.data ? <Empty title={list.data.items.length ? 'Choose an experiment' : 'No experiment yet'} action={list.data.items.length ? null : <Button variant="primary" onClick={() => setForm('new')}>Plan an experiment</Button>}>{list.data.items.length ? 'Its plan, runs and finding open here.' : 'Write what you expect and what would prove you wrong, before you run anything.'}</Empty> : <span />}
-      <Overlay open={form === 'new'} onClose={() => setForm(null)} title="Plan an experiment"><NewPlan done={(e) => void navigate(`/prism/lab/${e.id}`)} /></Overlay></div>
+    <div className="split rs-lab"><div><div className="pick-head"><h2>Experiments</h2><Button small onClick={() => setForm('new')}><Plus />Plan</Button></div>
+      <Loaded query={list} lines={5}>{({ items }) => <>{items.map((e) => <Link key={e.id} className="pick" aria-current={e.id === shown} to={`/prism/lab/${e.id}`}><span>{e.title}</span><span className="muted">{STATUS[e.status]}, {ran(e) ? plural(ran(e), 'run') : 'not run'}</span></Link>)}</>}</Loaded></div>
+      {shown ? <Open key={shown} id={shown} /> : list.isError ? <h1 className="sr">Lab</h1> : <Loading lines={9} />}
+      {sheet}</div>
   );
+}
+function Open({ id }: { id: string }) {
+  return <Loaded query={useQuery(researchQ.experiment(id))} lines={9}>{(e) => <Notebook experiment={e} />}</Loaded>;
 }
 /** A run that is planned only, or that did not take place, does not count. */
 const ran = (e: Experiment) => e.runs.filter((r) => r.outcome !== 'not_run').length;
@@ -54,17 +63,19 @@ function Notebook({ experiment: e }: { experiment: Experiment }) {
   return (
     <article className="page rs-notebook">
       <div className="page-head"><div><h1>{e.title}</h1><p>{STATUS[e.status]}{e.estimate_minutes === null ? '' : `, about ${e.estimate_minutes} min`}</p></div><div className="row wrap">{e.status === 'design' ? <><Button onClick={() => setOpen('plan')}>Edit plan</Button><Button variant="primary" why={e.blockers[0] && toWrite(e.blockers[0])} onClick={() => setOpen('lock')}>Lock plan</Button></> : null}{locked ? <Button onClick={() => setOpen('share')}>Share</Button> : null}</div></div>
-      <ol className="rs-steps">
-        <li><h2>Hypothesis</h2>{e.hypothesis ? <p className="rs-lead">{e.hypothesis}</p> : <p className="muted">Not written</p>}{e.paper_ids.length ? <p className="muted">From {e.paper_ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<Link className="link" to={`/prism/library/${id}`}>{papers.data?.items.find((p) => p.id === id)?.title ?? 'a paper'}</Link></span>)}</p> : null}</li>
-        <li><h2>Design</h2><dl className="rs-plan">{PLAN.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{String(e[k]) || <span className="muted">Not written</span>}</dd></div>)}<div><dt>Seeds</dt><dd>{e.seeds.join(', ') || <span className="muted">None</span>}</dd></div></dl>
+      <ol className="rs-stages" aria-label="Where this experiment is">{STAGES.map(([name, at]) => { const now = stage(e); return <li key={name} data-state={at < now ? 'past' : at === now ? 'now' : undefined} aria-current={at === now ? 'step' : undefined}>{at < now ? <Check aria-hidden /> : null}{name}</li>; })}</ol>
+      {/* The plan stands beside what happened, so that one is judged by the other. */}
+      <div className="rs-book">
+        <div className="panel rs-planned"><section className="stack tight"><h2>Hypothesis</h2>{e.hypothesis ? <p className="rs-lead">{e.hypothesis}</p> : <p className="muted">Not written</p>}{e.paper_ids.length ? <p className="muted">From {e.paper_ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<Link className="link" to={`/prism/library/${id}`}>{papers.data?.items.find((p) => p.id === id)?.title ?? 'a paper'}</Link></span>)}</p> : null}</section>
+          <section className="stack"><h2>Design</h2><dl className="rs-plan">{PLAN.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{String(e[k]) || <span className="muted">Not written</span>}</dd></div>)}<div><dt>Seeds</dt><dd>{e.seeds.join(', ') || <span className="muted">None</span>}</dd></div></dl>
           {e.status === 'design' && e.blockers.length ? <div className="note"><p>Before you can lock the plan:</p><ul className="rs-dots">{e.blockers.map((b) => <li key={b}>{toWrite(b)}</li>)}</ul></div> : null}
           {e.plan_sha256 ? <p className="muted">The plan is locked with the checksum <code title={e.plan_sha256}>{e.plan_sha256.slice(0, 12)}</code>. Changes are recorded as deviations.</p> : null}
-          {e.deviations.length ? <><h3>Deviations</h3><ul className="rs-rows">{e.deviations.map((d) => <li key={d.at + d.text}><p>{d.text}</p><p className="muted">{dateTime(d.at)}</p></li>)}</ul></> : null}{locked ? <div><Button small onClick={() => setOpen('deviation')}>Record a deviation</Button></div> : null}</li>
-        <li><h2>Runs</h2>{e.runs.length ? <ul className="rs-rows">{e.runs.map((r) => <Run key={r.id} run={r} open={locked} />)}</ul> : <p className="rs-notrun">Not run. {e.status === 'design' ? 'Lock the plan first, so that the result cannot change it.' : e.status === 'abandoned' ? 'This experiment stopped before its first run.' : 'There is no result yet.'}</p>}
-          {locked ? <div className="row wrap"><Button onClick={() => setOpen('code')}>Run code in the sandbox</Button><Button onClick={() => setOpen('record')}>Record a run</Button></div> : null}</li>
-        <li><h2>{e.status === 'abandoned' ? 'Why it stopped' : 'Finding'}</h2>{e.finding ? <p className="rs-lead">{e.finding}</p> : <p className="muted">{ended ? 'Not written' : 'Open'}</p>}
-          {ended ? null : <div className="row wrap">{locked ? <Button why={!decided && 'Give at least one run an outcome first'} onClick={() => setOpen('finish')}>Write the finding</Button> : null}<Button variant="plain" onClick={() => setOpen('abandon')}>Stop this experiment</Button></div>}</li>
-      </ol>
+          {e.deviations.length ? <><h3>Deviations</h3><ul className="rs-rows">{e.deviations.map((d) => <li key={d.at + d.text}><p>{d.text}</p><p className="muted">{dateTime(d.at)}</p></li>)}</ul></> : null}{locked ? <div><Button small onClick={() => setOpen('deviation')}>Record a deviation</Button></div> : null}</section></div>
+        <div className="rs-happened"><section className="stack"><h2>Runs</h2>{e.runs.length && e.seeds.length ? <p className="rs-tally"><strong>{clear(e).length} of {plural(e.seeds.length, 'planned seed')} {clear(e).length === 1 ? 'has' : 'have'} a clear result.</strong> <span className="muted">{clear(e).length < e.seeds.length ? 'Judge your rules when the others have one too.' : 'You can judge your rules now.'}</span></p> : null}{e.runs.length ? <ul className="rs-runs">{e.runs.map((r) => <Run key={r.id} run={r} open={locked} />)}</ul> : <p className="rs-notrun">Not run. {e.status === 'design' ? 'Lock the plan first, so that the result cannot change it.' : e.status === 'abandoned' ? 'This experiment stopped before its first run.' : 'There is no result yet.'}</p>}
+          {locked ? <div className="row wrap"><Button onClick={() => setOpen('code')}>Run code in the sandbox</Button><Button onClick={() => setOpen('record')}>Record a run</Button></div> : null}</section>
+          <section className="stack"><h2>{e.status === 'abandoned' ? 'Why it stopped' : 'Finding'}</h2>{e.finding ? <p className="rs-lead">{e.finding}</p> : <p className="muted">{ended ? 'Not written' : 'Open'}</p>}
+          {ended ? null : <div className="row wrap">{locked ? <Button why={!decided && 'Give at least one run an outcome first'} onClick={() => setOpen('finish')}>Write the finding</Button> : null}<Button variant="plain" onClick={() => setOpen('abandon')}>Stop this experiment</Button></div>}</section></div>
+      </div>
       <Overlay open={open === 'plan'} onClose={close} title="Edit plan" kind="sheet"><PlanForm experiment={e} close={close} /></Overlay>
       <Overlay open={open === 'record'} onClose={close} title="Record a run" kind="sheet"><RecordForm experiment={e} close={close} /></Overlay>
       <Overlay open={open === 'code'} onClose={close} title="Run code in the sandbox" kind="center wide"><Sandbox experiment={e} close={close} /></Overlay>
@@ -76,6 +87,11 @@ function Notebook({ experiment: e }: { experiment: Experiment }) {
     </article>
   );
 }
+const STAGES = [['Plan', 0], ['Lock the rules', 1], ['Run', 2], ['Finding', 3]] as const;
+/** The planned seeds with a run that met one of the rules. Inconclusive and not run are no result. */
+const clear = (e: Experiment) => e.seeds.filter((s) => e.runs.some((r) => r.seed === s && (r.outcome === 'success' || r.outcome === 'failure')));
+/** The stage that is open now. 4 means that all are behind. */
+const stage = (e: Experiment) => (e.status === 'finished' ? 4 : e.status === 'design' ? (e.blockers.length ? 0 : 1) : (e.seeds.length ? clear(e).length === e.seeds.length : e.runs.some((r) => r.outcome === 'success' || r.outcome === 'failure')) ? 3 : 2);
 /** One question, one answer: a text that is kept, or only a confirmation. */
 function Say({ label, field, act: save, close, children }: { label: string; field?: string; act: (text: string) => Promise<unknown>; close: () => void; children?: React.ReactNode }) {
   const [text, setText] = useState('');
@@ -106,7 +122,7 @@ function Run({ run: r, open }: { run: LabRun; open: boolean }) {
   const going = moving(r.status);
   const state = going ? (r.status === 'queued' ? 'Waiting for the sandbox' : 'Running') : r.outcome ? OUTCOME[r.outcome] : 'Outcome not decided';
   return (
-    <li className="stack tight"><div className="row spread wrap"><strong className={r.outcome && !going ? TONE[r.outcome] : undefined} role={going ? 'status' : undefined}>{state}</strong><span className="muted">{r.origin === 'sandbox' ? 'Run by Atlas in the sandbox' : r.outcome === 'not_run' ? 'Planned, did not take place' : 'Recorded by you'}{r.seed === null ? '' : `, seed ${r.seed}`}</span></div>
+    <li className="panel stack tight"><div className="row spread wrap"><strong className={r.outcome && !going ? TONE[r.outcome] : undefined} role={going ? 'status' : undefined}>{state}</strong><span className="muted">{r.origin === 'sandbox' ? 'Run by Atlas in the sandbox' : r.outcome === 'not_run' ? 'Planned, did not take place' : 'Recorded by you'}{r.seed === null ? '' : `, seed ${r.seed}`}</span></div>
       {r.observations.length ? <p>{r.observations.map(observed).join(', ')}</p> : null}{r.problem ? <p className="bad">{r.problem}</p> : r.status === 'failed' ? <p className="bad">The run ended with an error.</p> : r.status === 'cancelled' ? <p className="warn">The run was cancelled.</p> : null}{r.note ? <p>{r.note}</p> : null}
       <p className="muted">{[r.outcome === 'not_run' ? null : r.environment, r.started_at ? dateTime(r.started_at) : null].filter(Boolean).join(', ')}</p>
       {r.code !== null ? <details><summary className="link">Code and output</summary><div className="stack"><Code code={r.code} label="Code that ran" />{r.stdout ? <Code code={r.stdout} label="Output" plain /> : <p className="muted">No output</p>}<p className="muted">Checksum of the code: <code className="wrap-any">{r.code_sha256}</code></p></div></details> : null}

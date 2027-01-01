@@ -1,6 +1,9 @@
 /** Screens for scripts/shots.mjs: [name, address, action?, fixture situation?]. */
 const press = (name) => async (p) => { await p.getByRole('button', { name }).first().click(); await p.getByRole('dialog').waitFor(); };
+/** Answers the first questions of the guided first visit with its own examples. */
+const answer = (n) => async (p) => { for (let i = 0; i < n; i++) { const own = p.locator('.gd-examples .chip'); if (await own.count()) await own.first().click(); await p.locator('.gd-nav button[type=submit]').click(); } };
 export const screens = [
+  ['intel-guide', '/radar/decisions', null, 'fresh'], ['intel-guide-limits', '/radar/decisions', answer(3), 'fresh'], ['intel-trials-first', '/radar/trials', null, 'fresh'],
   ['intel-decision', '/radar/decisions/dec-1'], ['intel-decided', '/radar/decisions/dec-2'], ['intel-memos', '/radar/decisions/dec-2', async (p) => { await p.getByText(/^Memo 1: /).click(); await p.getByRole('article', { name: 'Memo 1' }).scrollIntoViewIfNeeded(); }], ['intel-first', '/radar/decisions', null, 'fresh'], ['intel-edit', '/radar/decisions/dec-1?form=edit'], ['intel-evidence', '/radar/decisions/dec-1?form=evidence'], ['intel-decide', '/radar/decisions/dec-1?form=decide'], ['intel-estimate', '/radar/decisions/dec-1?form=estimate'], ['intel-memo', '/radar/decisions/dec-1?form=memo'],
   ['intel-alternatives', '/radar/alternatives?decision=dec-1'], ['intel-differences', '/radar/alternatives?decision=dec-1&differences=1'], ['intel-matrix-empty', '/radar/alternatives?decision=dec-2'],
   ['intel-source', '/radar/alternatives?decision=dec-1', async (p) => { const other = p.getByRole('combobox', { name: 'Compare what you do today with' }); if (await other.count()) await other.selectOption({ label: 'Redraft Studio, Personal' }); await press(/Redraft Studio, Work without a connection/)(p); }],

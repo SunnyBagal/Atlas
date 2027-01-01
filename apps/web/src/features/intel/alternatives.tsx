@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
+import { CircleAlert, CircleCheck, CircleDashed, CircleX } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router';
 import { type Alternative, type AlternativeKind, type Cell, type CellSource, type Column, type Decision, type FeatureState, intel, intelQ, type Matrix, type MatrixRow, type Price, type Snapshot, type SnapshotInput } from '@/api/intel';
 import { useHotkeys, useMedia, useParam } from '@/app/hooks';
 import { date, plural } from '@/ui/format';
+import { FirstVisit, NextStrip } from '@/ui/first-visit';
 import { Button, Field, InlineError, Loaded, Overlay, SaveError } from '@/ui/kit';
-import { AddButton, badUrl, Confirm, Frame, Line, readNumber, scope, Source, STATE, today, useAct, useForm, Steps } from './shared';
+import { AddButton, badUrl, Confirm, Frame, Line, readNumber, scope, Source, STATE, today, useAct, useForm } from './shared';
 
 const KIND: Record<AlternativeKind, string> = { manual: 'What you do today', nothing: 'Do nothing', direct: 'Same purpose', substitute: 'Another way', built_in: 'Built into a tool you have' };
 const OPTION: Record<FeatureState, string> = { observed: 'Does it, and I saw it', vendor_claimed: 'The vendor says it does', unavailable: 'Does not do it', contradicted: 'This page contradicts itself', unknown: 'Unknown, clear the cell' };
@@ -26,14 +29,14 @@ function Desk({ decision: d }: { decision: Decision }) {
   useHotkeys({ d: () => setOnly(only ? null : '1'), n: () => setForm('page') });
   const close = () => { setOpen(null); setForm(null); };
   return (
-    <div className="rd-desk"><h1 className="sr">Alternatives</h1>
-      <div className="rd-tools"><label className="check"><input type="checkbox" checked={only === '1'} onChange={(e) => setOnly(e.target.checked ? '1' : null)} />Only differences</label>
+    <div className="rd-desk">
+      {matrix.data?.rows.length ? <div className="rd-tools"><h1>What exists, beside what you do today</h1><label className="check"><input type="checkbox" checked={only === '1'} onChange={(e) => setOnly(e.target.checked ? '1' : null)} />Only differences</label>
         <p className="muted" role="status">{matrix.data && only ? matrix.data.hidden ? `${plural(matrix.data.hidden, 'row')} hidden, the same everywhere` : 'No row is the same everywhere' : ''}</p>
-        <div className="row"><Button small onClick={() => setForm('alternative')}>Add an alternative</Button><AddButton onClick={() => setForm('page')}>Save a page</AddButton></div></div>
+        <div className="row"><Button small onClick={() => setForm('alternative')}>Add an alternative</Button><AddButton onClick={() => setForm('page')}>Save a page</AddButton></div></div> : null}
       <Loaded query={matrix} lines={9}>{(m) => { const at = (key: string) => m.columns.find((c) => c.key === key); const fresh = made ? m.columns.find((c) => c.snapshot?.id === made) : undefined; const row = open && 'task' in open ? m.rows.find((r) => r.task === open.task) : undefined; const column = open && 'column' in open ? at(open.column) : undefined; const cell = row && column ? row.cells[m.columns.indexOf(column)] : undefined;
         return <>
-          {m.rows.length ? null : <Start matrix={m} open={setOpen} form={setForm} />}
-          {phone ? <Pair matrix={m} open={setOpen} /> : <Wide matrix={m} open={setOpen} />}
+          {m.rows.length ? only ? null : <Gap matrix={m} decision={d.id} open={setOpen} /> : <Start matrix={m} open={setOpen} form={setForm} />}
+          {m.rows.length || m.columns.some((c) => !['manual', 'nothing'].includes(c.alternative.kind)) ? phone ? <Pair matrix={m} open={setOpen} /> : <Wide matrix={m} open={setOpen} /> : null}
           {column && cell && open?.kind === 'cell' ? <SourceCard column={column} cell={cell} task={open.task} change={() => setOpen({ ...open, kind: 'record' })} close={close} /> : null}
           {column?.snapshot && open?.kind === 'record' ? <Overlay open onClose={close} kind="center wide" title={open.task ? `${column.alternative.name}: ${open.task}` : `What ${column.alternative.name} can do`}><Record column={column} task={open.task} tasks={m.rows.map((r) => r.task)} old={cell} close={close} /></Overlay> : null}
           {fresh ? <Overlay open onClose={() => setMade(null)} kind="center wide" title={`What ${fresh.alternative.name} can do`}><Record column={fresh} task="" tasks={m.rows.map((r) => r.task)} old={undefined} close={() => setMade(null)} /></Overlay> : null}
@@ -45,21 +48,38 @@ function Desk({ decision: d }: { decision: Decision }) {
     </div>
   );
 }
+/** The gap to close first: a side that nobody looked at comes before single open answers, and what you do today before all others. */
+const ORDER: AlternativeKind[] = ['manual', 'nothing', 'direct', 'substitute', 'built_in'];
+function Gap({ matrix: m, decision, open }: { matrix: Matrix; decision: string; open: (next: Open) => void }) {
+  const gaps = m.columns.map((column, i) => ({ column, tasks: m.rows.filter((r) => r.cells[i]!.state === 'unknown').map((r) => r.task) })).filter((g) => g.tasks.length)
+    .toSorted((a, b) => Number(Boolean(a.column.snapshot)) - Number(Boolean(b.column.snapshot)) || ORDER.indexOf(a.column.alternative.kind) - ORDER.indexOf(b.column.alternative.kind) || b.tasks.length - a.tasks.length);
+  const g = gaps[0];
+  if (!g) return <div className="rd-gap"><NextStrip title="Every task has an answer" action={<Link className="btn primary" to={`/radar/decisions/${decision}`}>Back to the decision</Link>}>Nothing is open in this comparison.</NextStrip></div>;
+  const { column: c, tasks } = g;
+  const name = c.alternative.name;
+  const title = c.snapshot ? `${name} has open answers` : c.last_check?.check === 'failed' ? `${name} could not be checked` : `${name} is not checked yet`;
+  const many = tasks.length === 1 ? `It has no answer for "${tasks[0]!}".` : `It has no answer for ${tasks.length} of ${m.rows.length} tasks.`;
+  return <div className="rd-gap"><NextStrip title={title} action={c.snapshot ? <Button variant="primary" onClick={() => open({ kind: 'record', column: c.key, task: tasks[0]! })}>Mark the words</Button> : <Button variant="primary" onClick={() => open({ kind: 'page', alternative: c.alternative.id })}>Save a page about it</Button>}>{many}{c.alternative.kind === 'manual' ? ' You compare everything else with it.' : ''}</NextStrip></div>;
+}
+const exampleCell = (state: FeatureState, text = '') => <td><span className="rd-cell" data-state={state}><strong><State state={state} />{state === 'unknown' ? 'Not checked' : STATE[state]}</strong>{text ? <span>{text}</span> : null}</span></td>;
 /** The way to the first row. The step that comes next has the button. */
 function Start({ matrix: m, open, form }: { matrix: Matrix; open: (next: Open) => void; form: (next: string) => void }) {
   const others = m.columns.filter((c) => !['manual', 'nothing'].includes(c.alternative.kind));
   const read = m.columns.find((c) => c.snapshot);
   const next = read ? 2 : others.length ? 1 : 0;
-  const steps = [
-    ['Add an alternative', 'A tool with the same purpose, or a feature in a tool that you have.', <Button key="a" variant="primary" onClick={() => form('alternative')}>Add the first one</Button>],
-    ['Save a page about it', 'Paste what the page says. It is kept with its date, so that later changes show.', <Button key="p" variant="primary" onClick={() => form('page')}>Save its page</Button>],
-    ['Mark what it can do', 'Name a task and mark the words that prove it. That makes the first row.', <Button key="m" variant="primary" onClick={() => read && open({ kind: 'record', column: read.key, task: '' })}>Mark the words</Button>],
-  ] as const;
-  return <Steps title="Compare what exists with what you do today" next={next} steps={steps} />;
+  const action = next === 0 ? <Button variant="primary" className="lg" onClick={() => form('alternative')}>Add an alternative</Button> : next === 1 ? <><Button variant="primary" className="lg" onClick={() => form('page')}>Save a page</Button><Button className="lg" onClick={() => form('alternative')}>Add an alternative</Button></> : <Button variant="primary" className="lg" onClick={() => read && open({ kind: 'record', column: read.key, task: '' })}>Mark the words</Button>;
+  return <FirstVisit title="See what exists before you build" action={action}
+    example={<div className="rd-matrix"><table><thead><tr><th scope="col">Task</th><th scope="col"><span className="rd-name">Paper list</span>What you do today</th><th scope="col"><span className="rd-name">Listable</span>Same purpose</th></tr></thead><tbody><tr><th scope="row">Share it at home</th>{exampleCell('unavailable', 'One copy')}{exampleCell('vendor_claimed', 'Up to five people')}</tr><tr><th scope="row">Use it in the shop</th>{exampleCell('observed', 'Always works')}{exampleCell('unknown')}</tr></tbody></table></div>}
+    steps={[{ title: 'Add an alternative', text: 'A tool with the same purpose, or a feature in a tool that you have.', done: next > 0 }, { title: 'Save a page about it', text: 'Paste what the page says. It is kept with its date, so that later changes show.', done: next > 1 }, { title: 'Mark what it can do', text: 'Name a task and mark the words that prove it. That makes the first row.' }]}>Each answer stands on words that you marked on a page. What nobody checked stays unknown.</FirstVisit>;
 }
 const unique = (m: Matrix) => [...new Map(m.columns.map((c) => [c.alternative.id, c.alternative])).values()];
 
 // ---- The matrix
+const SIGN = { observed: CircleCheck, vendor_claimed: CircleDashed, contradicted: CircleAlert, unavailable: CircleX, unknown: null } as const;
+function State({ state }: { state: FeatureState }) {
+  const Icon = SIGN[state];
+  return Icon ? <Icon aria-hidden /> : null;
+}
 function Head({ column: c, open }: { column: Column; open: (next: Open) => void }) {
   return <><button type="button" className="rd-name" onClick={() => open({ kind: 'alternative', id: c.alternative.id })}>{c.alternative.name}</button>
     {c.snapshot || KIND[c.alternative.kind] !== c.alternative.name ? <span>{c.snapshot ? scope(c.snapshot) : KIND[c.alternative.kind]}</span> : null}
@@ -69,7 +89,7 @@ function Head({ column: c, open }: { column: Column; open: (next: Open) => void 
 function CellButton({ row, column: c, cell, open }: { row: MatrixRow; column: Column; cell: Cell; open: (next: Open) => void }) {
   const empty = cell.state === 'unknown';
   const press = () => open(!empty ? { kind: 'cell', column: c.key, task: row.task } : c.snapshot ? { kind: 'record', column: c.key, task: row.task } : { kind: 'page', alternative: c.alternative.id });
-  return <button type="button" className="rd-cell" data-state={cell.state} onClick={press}><span className="sr">{`${c.alternative.name}, ${row.task}:`}</span>{' '}<strong>{empty ? gap(c) : STATE[cell.state]}</strong>{' '}{empty ? null : <span>{cell.conflict ? plural(cell.sources.length, 'source') : cell.text}</span>}</button>;
+  return <button type="button" className="rd-cell" data-state={cell.state} onClick={press}><span className="sr">{`${c.alternative.name}, ${row.task}:`}</span>{' '}<strong><State state={cell.state} />{empty ? gap(c) : STATE[cell.state]}</strong>{' '}{empty ? null : <span>{cell.conflict ? plural(cell.sources.length, 'source') : cell.text}</span>}</button>;
 }
 const priceOf = (m: Matrix, c: Column) => m.prices.find((p) => p.column_key === c.key);
 /** With one known answer there is nothing to compare yet, and the empty cells already say so. */
@@ -80,9 +100,9 @@ function Wide({ matrix: m, open }: { matrix: Matrix; open: (next: Open) => void 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="rd-matrix" tabIndex={0} role="region" aria-label="Comparison"><table style={{ minWidth: 210 + 172 * m.columns.length }}>
-      <thead><tr><th scope="col">Task</th>{m.columns.map((c) => <th key={c.key} scope="col"><Head column={c} open={open} /></th>)}</tr></thead>
-      <tbody>{m.prices.length ? <tr><th scope="row"><span>Price</span>{fair(m.prices[0]!.why_not) ? <small>{fair([...new Set(m.prices.flatMap((p) => p.why_not))])}</small> : null}</th>{m.columns.map((c) => <td key={c.key} className="rd-price">{priceOf(m, c)?.shown ?? <span className="muted">{c.snapshot ? 'No price recorded' : gap(c)}</span>}</td>)}</tr> : null}
-        {m.rows.map((r) => <tr key={r.task}><th scope="row"><button type="button" className="rd-name" onClick={() => open({ kind: 'task', task: r.task })}>{r.task}</button>{several(m, r) && fair(r.why_not) ? <small>{fair(r.why_not)}</small> : null}</th>{r.cells.map((cell, i) => <td key={m.columns[i]!.key}><CellButton row={r} column={m.columns[i]!} cell={cell} open={open} /></td>)}</tr>)}</tbody>
+      <thead><tr><th scope="col">Task</th>{m.columns.map((c) => <th key={c.key} scope="col" data-today={c.alternative.kind === 'manual' || undefined}><Head column={c} open={open} /></th>)}</tr></thead>
+      <tbody>{m.prices.length ? <tr><th scope="row"><span>Price</span>{fair(m.prices[0]!.why_not) ? <small>{fair([...new Set(m.prices.flatMap((p) => p.why_not))])}</small> : null}</th>{m.columns.map((c) => <td key={c.key} className="rd-price" data-today={c.alternative.kind === 'manual' || undefined}>{priceOf(m, c)?.shown ?? <span className="muted">{c.snapshot ? 'No price recorded' : gap(c)}</span>}</td>)}</tr> : null}
+        {m.rows.map((r) => <tr key={r.task}><th scope="row"><button type="button" className="rd-name" onClick={() => open({ kind: 'task', task: r.task })}>{r.task}</button>{several(m, r) && fair(r.why_not) ? <small>{fair(r.why_not)}</small> : null}</th>{r.cells.map((cell, i) => <td key={m.columns[i]!.key} data-today={m.columns[i]!.alternative.kind === 'manual' || undefined}><CellButton row={r} column={m.columns[i]!} cell={cell} open={open} /></td>)}</tr>)}</tbody>
     </table></div>
   );
 }

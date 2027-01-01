@@ -6,24 +6,15 @@ import { type Applied, build, buildQ, type Milestone, type MilestoneKind, type M
 import { useParam, useStored } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { date, plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Loading, Overlay, SaveError } from '@/ui/kit';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Field, InlineError, Loaded, Loading, Overlay, SaveError } from '@/ui/kit';
 import { Status } from '@/ui/status';
 import { Frame, hours, HoursInput, isOpen, PRIORITY, readHours, useAct, waitsFor, WORK } from './shared';
+import { Fit, inOrder, SliceBar } from './slice';
 import { Suggest } from './suggest';
 
 const KIND: Record<MilestoneKind, string> = { slice: 'Slice', prototype: 'Prototype', mvp: 'First version', later: 'Later' };
 const STATE: Record<MilestoneStatus, string> = { planned: 'Planned', active: 'Active', done: 'Done', dropped: 'Dropped' };
-/** Tasks after the ones they wait for, so a column reads from top to bottom. */
-export function inOrder(items: WorkItem[]): WorkItem[] {
-  const out: WorkItem[] = []; const seen = new Set<string>();
-  const visit = (w: WorkItem) => { if (seen.has(w.id)) return; seen.add(w.id); for (const o of items) if (w.depends_on.includes(o.id)) visit(o); out.push(w); };
-  for (const w of items.toSorted((a, b) => a.priority - b.priority)) visit(w);
-  return out;
-}
-export const openHours = (items: WorkItem[]) => {
-  const known = items.filter((w) => isOpen(w) && w.estimate);
-  return { high: known.reduce((n, w) => n + w.estimate!.high_hours, 0), missing: items.filter((w) => isOpen(w) && !w.estimate).length };
-};
 export default function Roadmap() {
   return <Frame>{(p) => <Board product={p} />}</Frame>;
 }
@@ -39,11 +30,12 @@ function Board({ product }: { product: Product }) {
     const reduced = list.find((m) => m.id === (cutting === 'choose' ? product.active_milestone_id : cutting));
     return (
       <div className="page fd-roadmap">
-        <div className="page-head"><div><h1>Roadmap</h1><p>Each column is one step. A task stands below the ones it waits for.</p></div>
-          <div className="row wrap"><fieldset className="row"><legend className="sr">View</legend>{(['board', 'table'] as const).map((v) => <Button key={v} small variant="plain" aria-pressed={view === v} onClick={() => setView(v)}>{v === 'board' ? 'Board' : 'Table'}</Button>)}</fieldset><Button small onClick={() => setForm('new')}><Plus />Milestone</Button></div></div>
+        {list.length ? <div className="page-head"><div><h1>Roadmap</h1><p>What you work on now, then what comes after it.</p></div>
+          <div className="row wrap"><fieldset className="row"><legend className="sr">View</legend>{(['board', 'table'] as const).map((v) => <Button key={v} small variant="plain" aria-pressed={view === v} onClick={() => setView(v)}>{v === 'board' ? 'Board' : 'Table'}</Button>)}</fieldset><Button small onClick={() => setForm('new')}><Plus />Milestone</Button></div></div> : null}
         {applied ? <p className="note row wrap spread" role="status"><span className="grow">{plural(applied.items.length, 'task')} cut.</span><Button small why={undo.isPending && 'Putting them back'} onClick={() => undo.mutate(applied)}>Undo the cut</Button></p> : null}
         {cutting && !reduced ? <p className="note" role="status">No milestone is active, so there is nothing to reduce.</p> : null}
-        {!list.length ? <Empty title="No milestone yet" action={<Button variant="primary" onClick={() => setForm('new')}>Plan the first slice</Button>}>A slice is the smallest thing that works from start to end.</Empty>
+        {!list.length ? <FirstVisit title="Plan the first slice" action={<Button variant="primary" className="lg" onClick={() => setForm('new')}>Plan the first slice</Button>} example={<ExampleSlice />}
+          steps={[{ title: 'Cut it into tasks', text: 'Each is small enough to finish and test in one go.' }, { title: 'See if it fits', text: 'Your estimates stand against the hours you have.' }, { title: 'Reduce what does not fit', text: 'Foundry proposes what to leave out. You decide.' }]}>A slice is the smallest thing that works from start to end. It shows you early whether the idea holds.</FirstVisit>
           : view === 'board' ? <Columns milestones={list} work={items} edit={setForm} reduce={setCutting} /> : <Table milestones={list} work={items} />}
         <Suggest product={product.id} part="slices" label="Suggest a slice" renderItem={(a) => <><strong>{String(a.title)}</strong><p>{String(a.outcome)}</p><p className="muted">{String(a.stop_condition)}</p></>} />
         <Overlay open={Boolean(form)} onClose={() => setForm(null)} title={form === 'new' ? 'New milestone' : 'Edit milestone'}>{form ? <MilestoneForm key={form} product={product.id} milestone={list.find((m) => m.id === form) ?? null} close={() => setForm(null)} /> : null}</Overlay>
@@ -52,13 +44,7 @@ function Board({ product }: { product: Product }) {
     );
   }}</Loaded>}</Loaded>;
 }
-function Fit({ milestone: m, work }: { milestone: Milestone; work: WorkItem[] }) {
-  const { high, missing } = openHours(work);
-  if (m.status === 'done' || m.status === 'dropped') return null;
-  const have = m.hours_available === null ? 'your hours are not set' : `you have ${m.hours_available} h`;
-  const need = missing ? (high ? `at least ${high} h` : 'an unknown time') : `up to ${high} h`;
-  return <p className={m.fits === 'no' ? 'bad' : 'muted'}>{work.some(isOpen) ? <>Open tasks need {need}, {have}.{m.fits === 'no' ? ` That is ${m.gap_hours} h too much.` : ''}{missing ? ` ${plural(missing, 'task has', 'tasks have')} no estimate.` : ''}</> : 'No open tasks.'}</p>;
-}
+const facts = (m: Milestone) => `${KIND[m.kind]}, ${STATE[m.status].toLowerCase()}${m.due_on ? `, due ${date(m.due_on)}` : ''}`;
 function Columns({ milestones, work, edit, reduce }: { milestones: Milestone[]; work: WorkItem[]; edit: (id: string) => void; reduce: (id: string) => void }) {
   const [near, setNear] = useState<WorkItem | null>(null);
   const loose = work.filter((w) => !milestones.some((m) => m.id === w.milestone_id));
@@ -71,18 +57,37 @@ function Columns({ milestones, work, edit, reduce }: { milestones: Milestone[]; 
         {isOpen(w) && waits.length ? <span className="fd-waits">Waits for {waits.map((o) => o.title).join(', ')}</span> : null}</Link></li>
     );
   };
+  const head = (m: Milestone, own: WorkItem[]) => <div className="row fd-do"><Button small variant="plain" aria-label={`Edit ${m.title}`} onClick={() => edit(m.id)}>Edit</Button>{own.some(isOpen) ? <Button small variant={m.fits === 'no' ? 'default' : 'plain'} aria-label={`Reduce scope of ${m.title}`} onClick={() => reduce(m.id)}>Reduce scope</Button> : null}<Link className="btn plain sm" aria-label={`Add a task to ${m.title}`} to={`/foundry/work?form=task&in=${m.id}`}><Plus />Task</Link></div>;
+  const active = milestones.find((m) => m.status === 'active');
+  const others = milestones.filter((m) => m !== active);
+  const now = active ? work.filter((w) => w.milestone_id === active.id) : [];
+  const gone = now.filter((w) => !isOpen(w));
+  const next = inOrder(now).find((w) => w.status === 'doing') ?? inOrder(now).find((w) => isOpen(w) && !waitsFor(w, work).length);
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="fd-columns" tabIndex={0} role="region" aria-label="Milestones">
-      {milestones.map((m) => { const own = work.filter((w) => w.milestone_id === m.id); return (
-        <section key={m.id} className="fd-column" data-active={m.status === 'active'} aria-label={m.title}>
-          <header className="stack tight"><p className="muted">{KIND[m.kind]}, {STATE[m.status].toLowerCase()}{m.due_on ? `, due ${date(m.due_on)}` : ''}</p><h2>{m.title}</h2>{m.outcome ? <p>{m.outcome}</p> : null}<Fit milestone={m} work={own} />
-            <div className="row"><Button small variant="plain" aria-label={`Edit ${m.title}`} onClick={() => edit(m.id)}>Edit</Button>{own.some(isOpen) ? <Button small variant={m.fits === 'no' ? 'default' : 'plain'} aria-label={`Reduce scope of ${m.title}`} onClick={() => reduce(m.id)}>Reduce scope</Button> : null}</div></header>
-          <ul className="fd-cards">{inOrder(own).map(card)}</ul><Link className="btn plain sm" to={`/foundry/work?form=task&in=${m.id}`}><Plus />Task</Link>
-        </section>); })}
-      {loose.length ? <section className="fd-column" aria-label="Without a milestone"><header className="stack tight"><h2>Without a milestone</h2></header><ul className="fd-cards">{inOrder(loose).map(card)}</ul></section> : null}
+    <div className="fd-map">
+      {active ? (
+        <section className="panel fd-active" aria-label={active.title}>
+          <div className="fd-active-head"><div className="stack tight"><p className="muted">{facts(active)}</p><h2>{active.title}</h2>{active.outcome ? <p className="fd-lead">{active.outcome}</p> : null}{active.stop_condition ? <p className="muted">{active.stop_condition}</p> : null}</div>{head(active, now)}</div>
+          {now.some(isOpen) ? <SliceBar milestone={active} work={now} now={next?.id} /> : null}<Fit milestone={active} work={now} />
+          <ul className="fd-cards wide">{inOrder(now).filter(isOpen).map(card)}</ul>
+          {gone.length ? <p className="muted wrap-any">{(['done', 'cut'] as const).map((s) => { const list = gone.filter((w) => w.status === s); return list.length ? <span key={s} className="fd-gone">{WORK[s]}: {list.map((w, i) => <span key={w.id}>{i ? ', ' : ''}<Link className="link" to={`/foundry/work/${w.id}`}>{w.title}</Link></span>)}. </span> : null; })}</p> : null}
+        </section>) : null}
+      {others.length || loose.length ? (
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        <div className="fd-columns" tabIndex={0} role="region" aria-label={active ? 'Other milestones' : 'Milestones'}>
+          {others.map((m) => { const own = work.filter((w) => w.milestone_id === m.id); return (
+            <section key={m.id} className="fd-column" aria-label={m.title}>
+              <header className="stack tight"><p className="muted">{facts(m)}</p><h2>{m.title}</h2>{m.outcome ? <p>{m.outcome}</p> : null}<Fit milestone={m} work={own} />{head(m, own)}</header>
+              <ul className="fd-cards">{inOrder(own).map(card)}</ul>
+            </section>); })}
+          {loose.length ? <section className="fd-column" aria-label="Without a milestone"><header className="stack tight"><p className="muted">Not planned</p><h2>Without a milestone</h2></header><ul className="fd-cards">{inOrder(loose).map(card)}</ul></section> : null}
+        </div>) : null}
     </div>
   );
+}
+const exampleBlock = (name: string, h: number, now?: boolean) => <li data-now={now} style={{ width: `${(h / 10) * 100}%` }}><span className="sb-block"><span className="sb-name">{name}</span><span className="sb-hours">{h} h</span></span></li>;
+function ExampleSlice() {
+  return <div className="stack"><div><p className="muted">Slice, active</p><strong className="fd-big">Save a recipe and find it again</strong></div><div className="sb"><div className="sb-scale"><span style={{ left: '100%' }} data-end>10 h you have</span></div><div className="sb-track"><div className="sb-known"><ol>{exampleBlock('Store one recipe', 3, true)}{exampleBlock('Search by ingredient', 4)}{exampleBlock('Try it in the kitchen', 1.5)}</ol></div></div></div><p className="muted">Open tasks need up to 8.5 h, you have 10 h.</p></div>;
 }
 function Table({ milestones, work }: { milestones: Milestone[]; work: WorkItem[] }) {
   const title = (id: string | null) => milestones.find((m) => m.id === id)?.title ?? 'None';

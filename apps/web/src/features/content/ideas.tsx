@@ -7,8 +7,9 @@ import { ApiError } from '@/api/client';
 import { agentName } from '@/app/agents';
 import { useHotkeys, useParam, useSubject } from '@/app/hooks';
 import { fromNow } from '@/ui/format';
-import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, Partial, toast, toastError } from '@/ui/kit';
-import { DraftState, FORMATS, IDEA_STATUS, NO_POSTING, Outside, PRIVACY, PrivacyLine, safeUrl, SaveError } from './shared';
+import { FirstVisit } from '@/ui/first-visit';
+import { Button, Field, IconButton, InlineError, Loaded, Overlay, Partial, toast, toastError } from '@/ui/kit';
+import { DraftState, FORMATS, IDEA_STATUS, left, NO_POSTING, Outside, PRIVACY, PrivacyLine, safeUrl, SaveError, useFull } from './shared';
 
 export default function Ideas() {
   const { id } = useParams();
@@ -27,6 +28,9 @@ export default function Ideas() {
   useHotkeys({ j: () => step(1), k: () => step(-1), n: () => setAdding('1') });
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs when the selection moves
   useEffect(() => { list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }); }, [current]);
+  if (ideas.data && !items.length && !filter.q && !filter.status && !id) {
+    return <>{waiting.length ? <div className="sg-first-inbox"><section className="sg-inbox" aria-label="Shared with Signal"><h2>Shared with you</h2><ul>{waiting.map((w) => <Shared key={w.handoff_id} item={w} />)}</ul></section></div> : null}<First /><AddIdea open={adding !== null} onClose={() => setAdding(null)} /></>;
+  }
   return (
     <div className="split sg-split">
       <section aria-label="Ideas"><h1 className="sr">Ideas</h1>
@@ -36,15 +40,25 @@ export default function Ideas() {
         {inbox.error ? <InlineError error={inbox.error} /> : null}
         <Loaded query={ideas} lines={5}>{({ items: all, next_cursor }) => (all.length ? <><ul ref={list}>{all.map((i) => <li key={i.id}><button type="button" className="pick" aria-current={i.id === current} onClick={() => void navigate(`/signal/ideas/${i.id}`)}><strong>{i.title}</strong><span className="muted">{IDEA_STATUS[i.status]}, {PRIVACY[i.privacy].toLowerCase()}</span></button></li>)}</ul><Partial more={next_cursor} /></>
           : <p className="muted sg-none">{filter.q || filter.status ? 'No idea matches.' : 'No ideas yet.'}</p>)}</Loaded></section>
-      <section aria-label="Idea" data-scroll>{current ? <Detail key={current} id={current} /> : ideas.data && !filter.q && !filter.status ? <First onAdd={() => setAdding('1')} /> : null}</section>
+      <section aria-label="Idea" data-scroll>{current ? <Detail key={current} id={current} /> : null}</section>
       <AddIdea open={adding !== null} onClose={() => setAdding(null)} />
     </div>
   );
 }
-function First({ onAdd }: { onAdd: () => void }) {
-  const navigate = useNavigate();
+function First() {
   const voice = useQuery(sq.voice());
-  return <Empty title="Start with one thing you learned" action={<div className="row wrap"><Button variant="primary" onClick={onAdd}>Add an idea</Button>{voice.data?.completeness.missing.length ? <Button onClick={() => void navigate('/signal/voice')}>Describe your voice</Button> : null}</div>}>A note from a project is enough. A few lines about your voice and one sample of your writing help a draft sound like you.</Empty>;
+  return (
+    <FirstVisit title="Start with one thing you learned" action={<AddForm first />}
+      steps={[
+        { title: 'Describe your voice', text: 'Who you write for, and one text of yours.', to: '/signal/voice', done: voice.data ? !voice.data.completeness.missing.length : false },
+        { title: 'Get a draft, or write it', text: 'It keeps its sources.' },
+        { title: 'Confirm each claim', text: 'A number needs a source before the text is ready.' },
+        { title: 'Post it yourself', text: 'You copy the text. Atlas never posts.' },
+      ]}
+      example={<div className="stack loose"><div><p className="muted">Your note</p><p>Our test passed for weeks. Then I saw that it never ran the new code.</p></div><div className="sg-ex-post"><p className="muted">A post from it</p><p className="sg-ex-text">A test that cannot fail is not a test.<br /><br />Ours <span className="m-open">passed for weeks</span>. It never ran the new code.</p><p className="warn">Is this true? &ldquo;passed for weeks&rdquo;</p></div></div>}>
+      A note from a project is enough. Signal helps you turn it into a post that sounds like you, and asks about the claims it finds before you copy it.
+    </FirstVisit>
+  );
 }
 function Shared({ item }: { item: InboxItem }) {
   const client = useQueryClient();
@@ -60,7 +74,7 @@ function Shared({ item }: { item: InboxItem }) {
 function AddIdea({ open, onClose }: { open: boolean; onClose: () => void }) {
   return <Overlay title="Add an idea" open={open} onClose={onClose}>{open ? <AddForm onClose={onClose} /> : null}</Overlay>;
 }
-function AddForm({ onClose }: { onClose: () => void }) {
+function AddForm({ onClose, first }: { onClose?: () => void; /** On the first page: the field itself is the first step. */ first?: boolean }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
@@ -74,11 +88,11 @@ function AddForm({ onClose }: { onClose: () => void }) {
   const why = !title.trim() ? 'Write a title first' : url && !safeUrl(url) ? 'The address must start with https://' : add.isPending && 'Saving';
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) add.mutate(false); }}>
-      <Field label="Idea"><input className="input" required placeholder="What surprised you?" value={title} onChange={(e) => { setTitle(e.target.value); add.reset(); }} /></Field>
-      <Field label="Note" hint="What you tried, what happened, what you think now."><textarea className="input" rows={5} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      <Field label="Link" hint="Optional. Atlas keeps the address and does not open it."><input className="input" type="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value.trim())} /></Field>
+      <Field label={first ? 'What did you learn?' : 'Idea'}><input className={`input ${first ? 'big' : ''}`} required placeholder={first ? 'One sentence' : 'What surprised you?'} value={title} onChange={(e) => { setTitle(e.target.value); add.reset(); }} /></Field>
+      <Field label="Note" hint="What you tried, what happened, what you think now."><textarea className="input" rows={first ? 3 : 5} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      {first ? null : <Field label="Link" hint="Optional. Atlas keeps the address and does not open it."><input className="input" type="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value.trim())} /></Field>}
       {like ? <div className="note warn-edge stack" role="alert"><p>You have an idea with almost the same title.</p><div className="row wrap"><Button small onClick={() => void navigate(`/signal/ideas/${like}`)}>Open that one</Button><Button small why={add.isPending && 'Saving'} onClick={() => add.mutate(true)}>Add this one too</Button></div></div> : <InlineError error={add.error} />}
-      <div className="row"><Button type="submit" variant="primary" why={why}>Add idea</Button><Button variant="plain" onClick={onClose}>Cancel</Button></div>
+      <div className="row"><Button type="submit" variant="primary" className={first ? 'lg' : ''} why={why}>{first ? 'Save this idea' : 'Add idea'}</Button>{onClose ? <Button variant="plain" onClick={onClose}>Cancel</Button> : null}</div>
     </form>
   );
 }
@@ -93,24 +107,34 @@ function Page({ idea: i }: { idea: Idea }) {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const drafts = useQuery(sq.drafts());
-  const mine = drafts.data?.items.filter((d) => d.idea_id === i.id) ?? [];
+  const mine = (drafts.data?.items.filter((d) => d.idea_id === i.id) ?? []).toSorted((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const latest = mine[0];
+  const full = useFull(latest && latest.status === 'editing' ? [latest.id] : []);
   const put = (next: Idea) => { client.setQueryData(sq.idea(i.id).queryKey, next); void client.invalidateQueries({ queryKey: ['content'] }); };
   const save = useMutation({ mutationFn: (body: Omit<Parameters<typeof content.saveIdea>[1], 'version'>) => content.saveIdea(i.id, { version: i.version, ...body }), onSuccess: put });
   const remove = useMutation({ mutationFn: () => content.deleteIdea(i.id), onSuccess: async () => { await navigate('/signal/ideas'); void client.invalidateQueries({ queryKey: ['content'] }); toast('Idea deleted'); }, onError: toastError });
   return (
     <div className="page sg-idea">
-      {editing ? <EditIdea idea={i} onDone={() => setEditing(false)} /> : <header className="stack">
-        <div className="page-head"><h2 className="sg-big">{i.title}</h2><Button small onClick={() => setEditing(true)}>Edit</Button></div>
-        {i.note ? <p className="sg-note">{i.note}</p> : <p className="muted">No note yet. Without one, a draft has little to start from.</p>}
-        <dl className="kv"><dt>For</dt><dd>{i.audience ?? <span className="muted">not set</span>}</dd><dt>Angle</dt><dd>{i.angle ?? <span className="muted">not set</span>}</dd><dt>Topic</dt><dd>{i.topic ?? <span className="muted">not set</span>}</dd><dt>Added</dt><dd>{fromNow(i.created_at)}{i.is_demo ? ', synthetic' : ''}</dd></dl>
-        {i.duplicate_of ? <p className="muted">Close to <button type="button" className="link" onClick={() => void navigate(`/signal/ideas/${i.duplicate_of}`)}>another idea</button>.</p> : null}</header>}
-      <section className="stack"><h2>May it be public?</h2><p className="muted">A draft cannot be marked as ready until you say yes.</p>
-        <div className="row wrap" role="group" aria-label="May it be public?">{(['ok_to_publish', 'unsure', 'private'] as Privacy[]).map((p) => <Button key={p} aria-pressed={i.privacy === p} className="sg-choice" why={save.isPending && 'Saving'} onClick={() => save.mutate({ privacy: p })}>{i.privacy === p ? <PrivacyLine value={p} /> : PRIVACY[p]}</Button>)}</div></section>
-      <Sources idea={i} busy={save.isPending} onSave={(sources) => save.mutate({ sources })} />
-      <SaveError error={save.error} reload={() => { save.reset(); void client.invalidateQueries({ queryKey: ['content', 'idea', i.id] }); }} />
-      <WriteDraft idea={i} first={!mine.length} />
-      {mine.length ? <section className="stack"><h2>Drafts</h2><ul className="list sg-drafts">{mine.map((d) => <li key={d.id}><button type="button" onClick={() => void navigate(`/signal/studio/${d.id}`)}><strong>{FORMATS[d.format]}</strong><span className="muted">Changed {fromNow(d.updated_at)}</span><DraftState value={d.status} /></button></li>)}</ul></section> : null}
-      <div className="row wrap"><Button small variant="plain" why={save.isPending && 'Saving'} onClick={() => save.mutate({ status: i.status === 'dropped' ? 'inbox' : 'dropped' })}>{i.status === 'dropped' ? 'Take it up again' : 'Drop this idea'}</Button><Button small variant="plain" why={mine.length ? 'It has a draft. Delete the draft first' : remove.isPending && 'Deleting'} onClick={() => remove.mutate()}>Delete</Button></div>
+      <div className="sg-idea-main">
+        <section className="sg-hero">
+          {editing ? <EditIdea idea={i} onDone={() => setEditing(false)} /> : <header className="stack">
+            <div className="page-head"><h2 className="sg-big">{i.title}</h2><Button small onClick={() => setEditing(true)}>Edit</Button></div>
+            {i.note ? <p className="sg-note">{i.note}</p> : <p className="muted">No note yet. Without one, a draft has little to start from.</p>}
+            {i.duplicate_of ? <p className="muted">Close to <button type="button" className="link" onClick={() => void navigate(`/signal/ideas/${i.duplicate_of}`)}>another idea</button>.</p> : null}</header>}
+          {drafts.isPending ? null : latest ? <div className="sg-now"><div><DraftState value={latest.status} /><p>{FORMATS[latest.format]}{latest.blocks > 1 ? ` of ${latest.blocks}` : ''}<span className="muted">, changed {fromNow(latest.updated_at)}{left(full(latest.id)) ? `. ${left(full(latest.id))}.` : ''}</span></p></div><Button variant="primary" onClick={() => void navigate(`/signal/studio/${latest.id}`)}>{latest.status === 'ready' ? 'Open and copy' : latest.status === 'editing' ? 'Continue the draft' : 'Open the draft'}</Button></div>
+            : <WriteDraft idea={i} first />}
+        </section>
+        {mine.length > 1 ? <section className="stack"><h2>Other versions</h2><ul className="list panel sg-drafts">{mine.slice(1).map((d) => <li key={d.id}><button type="button" onClick={() => void navigate(`/signal/studio/${d.id}`)}><strong>{FORMATS[d.format]}</strong><span className="muted">Changed {fromNow(d.updated_at)}</span><DraftState value={d.status} /></button></li>)}</ul></section> : null}
+        {latest ? <WriteDraft idea={i} first={false} /> : null}
+      </div>
+      <div className="sg-idea-side">
+        <section className="stack"><h2>May it be public?</h2><p className="muted">A draft cannot be marked as ready until you say yes.</p>
+          <div className="sg-choices" role="group" aria-label="May it be public?">{(['ok_to_publish', 'unsure', 'private'] as Privacy[]).map((p) => <Button key={p} aria-pressed={i.privacy === p} className="sg-choice" why={save.isPending && 'Saving'} onClick={() => save.mutate({ privacy: p })}>{i.privacy === p ? <PrivacyLine value={p} /> : PRIVACY[p]}</Button>)}</div></section>
+        <Sources idea={i} busy={save.isPending} onSave={(sources) => save.mutate({ sources })} />
+        <section className="stack"><h2>About it</h2><dl className="kv"><dt>For</dt><dd>{i.audience ?? <span className="muted">not set</span>}</dd><dt>Angle</dt><dd>{i.angle ?? <span className="muted">not set</span>}</dd><dt>Topic</dt><dd>{i.topic ?? <span className="muted">not set</span>}</dd><dt>Added</dt><dd>{fromNow(i.created_at)}{i.is_demo ? ', synthetic' : ''}</dd></dl></section>
+        <SaveError error={save.error} reload={() => { save.reset(); void client.invalidateQueries({ queryKey: ['content', 'idea', i.id] }); }} />
+        <div className="row wrap"><Button small variant="plain" why={save.isPending && 'Saving'} onClick={() => save.mutate({ status: i.status === 'dropped' ? 'inbox' : 'dropped' })}>{i.status === 'dropped' ? 'Take it up again' : 'Drop this idea'}</Button><Button small variant="plain" why={mine.length ? 'It has a draft. Delete the draft first' : remove.isPending && 'Deleting'} onClick={() => remove.mutate()}>Delete</Button></div>
+      </div>
     </div>
   );
 }
@@ -120,7 +144,7 @@ function Sources({ idea: i, busy, onSave }: { idea: Idea; busy: boolean; onSave:
   return (
     <section className="stack"><h2>Sources</h2>
       {i.sources.length ? <ul className="list">{i.sources.map((s) => <li key={s.id} className="sg-source"><span className="grow">{s.artifact_id ? <button type="button" className="link" onClick={() => openArtifact(s.artifact_id)}>{s.title}</button> : s.url ? <Outside url={s.url}>{s.title}</Outside> : s.title}<span className="muted">{s.from_agent ? `, from ${agentName(s.from_agent)}` : s.kind === 'note' ? ', your note' : ''}</span></span>
-        <label className="check"><input type="checkbox" checked={s.private} disabled={busy} onChange={(e) => onSave(i.sources.map((x) => ({ ...inputOf(x), private: x.id === s.id ? e.target.checked : x.private })))} />Private</label>
+        <label className="check"><input type="checkbox" aria-label={`Keep ${s.title} private`} checked={s.private} disabled={busy} onChange={(e) => onSave(i.sources.map((x) => ({ ...inputOf(x), private: x.id === s.id ? e.target.checked : x.private })))} />Private</label>
         <IconButton small label={`Remove ${s.title}`} why={busy && 'Saving'} onClick={() => onSave(i.sources.filter((x) => x.id !== s.id).map(inputOf))}><X /></IconButton></li>)}</ul> : <p className="muted">None. A measured number in a draft needs one.</p>}
       {i.sources.some((s) => s.private) ? <p className="muted">While a source is private, a draft from this idea cannot be marked as ready.</p> : null}</section>
   );
@@ -135,7 +159,7 @@ function WriteDraft({ idea: i, first }: { idea: Idea; first: boolean }) {
   const start = useMutation({ mutationFn: () => content.startDraft({ format, idea_id: i.id, blocks: [{ text: '', alt_text: null }] }), onSuccess: (d) => { client.setQueryData(sq.draft(d.id).queryKey, d); go(d.id); } });
   const busy = write.isPending || start.isPending;
   return (
-    <form className="stack sg-write-form" onSubmit={(e) => { e.preventDefault(); if (!busy) write.mutate(); }}><h2>{first ? 'Write it' : 'Write another version'}</h2>
+    <form className={`stack sg-write-form ${first ? '' : 'panel'}`} onSubmit={(e) => { e.preventDefault(); if (!busy) write.mutate(); }}><h2>{first ? 'Write it' : 'Write another version'}</h2>
       <div className="sg-two"><Field label="Format"><select className="input" value={format} onChange={(e) => setFormat(e.target.value as Format)}>{Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field><Field label="Anything to keep in mind"><input className="input" placeholder="Optional" value={instructions} onChange={(e) => setInstructions(e.target.value)} /></Field></div>
       <InlineError error={write.error ?? start.error} /><div className="row wrap"><Button type="submit" variant={first ? 'primary' : 'default'} why={busy && 'Starting'}>Suggest a draft</Button><Button why={busy && 'Starting'} onClick={() => start.mutate()}>Write it myself</Button></div><p className="muted">A suggestion uses your note, its sources and your approved samples. {NO_POSTING}</p></form>
   );

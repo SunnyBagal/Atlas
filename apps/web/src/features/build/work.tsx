@@ -6,11 +6,13 @@ import { build, buildQ, type Criterion, type EvidenceInput, type EvidenceKind, t
 import { useParam, useSubject } from '@/app/hooks';
 import { useEdit } from '@/features/chief/shared';
 import { fromNow, plural } from '@/ui/format';
+import { FirstVisit } from '@/ui/first-visit';
 import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, SaveError, toast } from '@/ui/kit';
 import { Code } from '@/ui/markdown';
 import { Frame, hours, HoursInput, isOpen, KINDS, LinesInput, PRIORITY, useAct, waitsFor, WORK } from './shared';
 import { CriterionState } from './roadmap';
 import { Share } from './share';
+import { Strip } from './slice';
 
 const FILE: Record<FileState, [string, string]> = { indexed: ['In the last scan', 'muted'], changed: ['Changed after the last scan', 'warn'], missing: ['Not found', 'bad'], not_checked: ['Not checked', 'muted'] };
 const PROOF: Record<EvidenceKind, string> = { test_output: 'Test output', commit: 'Commit', link: 'Link', owner: 'I checked it myself' };
@@ -27,21 +29,25 @@ export default function WorkPage() {
   if (!id) return <Frame>{(p) => <Bench product={p} item={null} />}</Frame>;
   return <Loaded query={item} lines={9}>{(w) => <Frame owner={w.product_id}>{(p) => <Bench product={p} item={w} />}</Frame>}</Loaded>;
 }
-function Bench({ product, item }: { product: Product; item: WorkItem | null }) {
+function Bench({ product, item: asked }: { product: Product; item: WorkItem | null }) {
   const work = useQuery(buildQ.work(product.id));
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [show, setShow] = useState<'open' | 'all'>('open');
   const [form, setForm] = useParam('form');
   return <Loaded query={work} lines={8}>{({ items }) => {
+    // Without a task in the address the next one is open, so that the page is never half empty.
+    const item = asked ?? items.find((w) => w.id === product.next_items[0]?.id) ?? null;
+    const sheet = <Overlay open={form === 'task' || (form === 'edit' && Boolean(item))} onClose={() => setForm(null)} title={form === 'edit' ? 'Edit task' : 'New task'} kind="sheet">
+      <ItemForm product={product.id} item={form === 'edit' ? item : null} all={items} first={{ milestone_id: params.get('in') ?? product.active_milestone_id, component_ids: params.get('part') ? [params.get('part')!] : [] }} done={(w) => { if (form === 'edit') setForm(null); else void navigate(`/foundry/work/${w.id}`); }} /></Overlay>;
+    if (!items.length) return <><FirstTask add={() => setForm('task')} />{sheet}</>;
     const listed = items.filter((w) => show === 'all' || isOpen(w) || w.id === item?.id);
     return (
       <div className="split fd-split">
         <div><div className="pick-head"><select className="input fd-filter" aria-label="Show" value={show} onChange={(e) => setShow(e.target.value as 'open')}><option value="open">Open tasks</option><option value="all">All tasks</option></select><Button small onClick={() => setForm('task')}><Plus />Task</Button></div>
           {(Object.keys(WORK) as WorkStatus[]).map((s) => { const own = listed.filter((w) => w.status === s).toSorted((a, b) => a.priority - b.priority); return own.length ? <section key={s} aria-label={WORK[s]}><h2 className="fd-group">{WORK[s]}</h2>{own.map((w) => <Link key={w.id} className="pick" aria-current={w.id === item?.id} to={`/foundry/work/${w.id}`}><span>{w.title}</span><span className="muted">{[w.kind === 'task' ? null : KINDS[w.kind], waitsFor(w, items).length && isOpen(w) ? 'waits for another task' : null, w.criteria.length ? `${w.criteria.filter((c) => c.state === 'passed').length} of ${w.criteria.length} passed` : 'no criteria'].filter(Boolean).join(', ')}</span></Link>)}</section> : null; })}</div>
-        {item ? <Detail key={item.id} item={item} all={items} edit={() => setForm('edit')} /> : <Empty title={items.length ? 'Choose a task' : 'No task yet'} action={items.length ? null : <Button variant="primary" onClick={() => setForm('task')}>Add the first task</Button>}>{items.length ? 'Its criteria, results and coding prompt open here.' : 'A task is small enough to finish and test in one go.'}</Empty>}
-        <Overlay open={form === 'task' || (form === 'edit' && Boolean(item))} onClose={() => setForm(null)} title={form === 'edit' ? 'Edit task' : 'New task'} kind="sheet">
-          <ItemForm product={product.id} item={form === 'edit' ? item : null} all={items} first={{ milestone_id: params.get('in') ?? product.active_milestone_id, component_ids: params.get('part') ? [params.get('part')!] : [] }} done={(w) => { if (form === 'edit') setForm(null); else void navigate(`/foundry/work/${w.id}`); }} /></Overlay>
+        {item ? <Detail key={item.id} item={item} all={items} edit={() => setForm('edit')} /> : <Empty title="No task can start now">Choose one on the left to see its criteria, results and coding prompt.</Empty>}
+        {sheet}
       </div>
     );
   }}</Loaded>;
@@ -61,18 +67,22 @@ function Detail({ item: w, all, edit }: { item: WorkItem; all: WorkItem[]; edit:
     <article className="page fd-item">
       <div className="page-head"><div><h1>{w.title}</h1><p>{[KINDS[w.kind], PRIORITY[w.priority].toLowerCase(), hours(w.estimate), milestone?.title, w.is_demo ? 'synthetic data' : null].filter(Boolean).join(', ')}</p></div>
         <div className="row wrap"><Button variant="primary" onClick={() => setOpen('prompt')}>Coding prompt</Button><Button onClick={edit}>Edit</Button></div></div>
-      <div className="stack tight"><div className="row fd-status"><Field label="Status"><select className="input" value={w.status} onChange={(e) => { const next = e.target.value as WorkStatus; const why = blocked(w, next); setRefused(why); if (!why) save.mutate(next); }}>{(Object.keys(WORK) as WorkStatus[]).map((s) => <option key={s} value={s}>{WORK[s]}</option>)}</select></Field></div>
-        {refused ? <p className="note warn-edge" role="alert">{refused}</p> : null}<SaveError error={save.error} reload={() => save.reset()} /></div>
-      {w.detail ? <p className="fd-text">{w.detail}</p> : null}
-      <section className="stack"><div className="row spread"><h2>Done when</h2>{w.criteria.length ? <Button small onClick={() => setOpen('attach')}>Attach a result</Button> : null}</div>
-        {w.criteria.length ? <ul className="panel list">{w.criteria.map((c) => <CriterionRow key={c.id} criterion={c} proof={proofs.find((e) => e.id === c.evidence_id)} />)}</ul> : <p className="muted">No criteria yet, so nobody can tell when this is done. <button type="button" className="link" onClick={edit}>Add one</button></p>}</section>
-      <div className="fd-both">
-        {list('Files', w.files.length ? <ul className="fd-plain">{w.files.map((f) => <li key={f.path}>{f.state === 'missing' || f.state === 'not_checked' ? <code>{f.path}</code> : <Link className="link" to={`/foundry/repo?file=${encodeURIComponent(f.path)}`}><code>{f.path}</code></Link>}<span className={FILE[f.state][1]}>{FILE[f.state][0]}</span></li>)}</ul> : <p className="muted">None named</p>)}
-        {list('Waits for', w.depends_on.length ? <ul className="fd-plain">{w.depends_on.map((id) => { const o = all.find((x) => x.id === id); return <li key={id}>{o ? <><Link className="link" to={`/foundry/work/${id}`}>{o.title}</Link><span className="muted">{WORK[o.status]}</span></> : 'A task that is gone'}</li>; })}</ul> : <p className="muted">Nothing</p>)}
-        {list('Parts', w.component_ids.length ? <ul className="fd-plain">{w.component_ids.map((id) => <li key={id}><Link className="link" to={`/foundry/architecture?part=${id}`}>{parts.data?.nodes.find((n) => n.id === id)?.name ?? 'Part'}</Link></li>)}</ul> : <p className="muted">None linked</p>)}
-        {w.notes ? list('Notes', <p className="fd-text">{w.notes}</p>) : null}
+      <div className="fd-task">
+        <div className="stack loose">
+          {w.detail ? <p className="fd-lead">{w.detail}</p> : null}
+          <section className="stack"><div className="row spread"><h2>Done when</h2>{w.criteria.length ? <p className="muted">{w.criteria.filter((c) => c.state === 'passed').length} of {w.criteria.length} passed</p> : null}</div>
+            {w.criteria.length ? <><Strip states={w.criteria.map((c) => c.state)} /><ul className="panel list fd-criteria">{w.criteria.map((c) => <CriterionRow key={c.id} criterion={c} proof={proofs.find((e) => e.id === c.evidence_id)} />)}</ul><div><Button onClick={() => setOpen('attach')}>Attach a result</Button></div></> : <div className="panel pad stack"><p>No criteria yet, so nobody can tell when this is done.</p><div><Button onClick={edit}>Add a criterion</Button></div></div>}</section>
+          {evidence.error ? <InlineError error={evidence.error} /> : proofs.length ? <section className="stack"><h2>Results</h2><ul className="panel list">{proofs.map((e) => <Proof key={e.id} proof={e} criteria={w.criteria} />)}</ul></section> : null}
+        </div>
+        <aside className="fd-about" aria-label="About this task">
+          <div className="stack tight"><Field label="Status"><select className="input" value={w.status} onChange={(e) => { const next = e.target.value as WorkStatus; const why = blocked(w, next); setRefused(why); if (!why) save.mutate(next); }}>{(Object.keys(WORK) as WorkStatus[]).map((s) => <option key={s} value={s}>{WORK[s]}</option>)}</select></Field>
+            {refused ? <p className="note warn-edge" role="alert">{refused}</p> : null}<SaveError error={save.error} reload={() => save.reset()} /></div>
+          {list('Waits for', w.depends_on.length ? <ul className="fd-plain">{w.depends_on.map((id) => { const o = all.find((x) => x.id === id); return <li key={id}>{o ? <><Link className="link" to={`/foundry/work/${id}`}>{o.title}</Link><span className="muted">{WORK[o.status]}</span></> : 'A task that is gone'}</li>; })}</ul> : <p className="muted">Nothing</p>)}
+          {list('Files', w.files.length ? <ul className="fd-plain">{w.files.map((f) => <li key={f.path}>{f.state === 'missing' || f.state === 'not_checked' ? <code>{f.path}</code> : <Link className="link" to={`/foundry/repo?file=${encodeURIComponent(f.path)}`}><code>{f.path}</code></Link>}<span className={FILE[f.state][1]}>{FILE[f.state][0]}</span></li>)}</ul> : <p className="muted">None named</p>)}
+          {list('Parts', w.component_ids.length ? <ul className="fd-plain">{w.component_ids.map((id) => <li key={id}><Link className="link" to={`/foundry/architecture?part=${id}`}>{parts.data?.nodes.find((n) => n.id === id)?.name ?? 'Part'}</Link></li>)}</ul> : <p className="muted">None linked</p>)}
+          {w.notes ? list('Notes', <p className="fd-text">{w.notes}</p>) : null}
+        </aside>
       </div>
-      {evidence.error ? <InlineError error={evidence.error} /> : proofs.length ? list('Results', <ul className="panel list">{proofs.map((e) => <Proof key={e.id} proof={e} criteria={w.criteria} />)}</ul>) : null}
       <InlineError error={remove.error} />
       <div className="row"><Button small onClick={() => setOpen('share')}>Share</Button><Button small variant="danger" why={proofs.length > 0 && 'A task with results is kept. Set it to Cut instead'} onClick={() => { remove.reset(); setOpen('delete'); }}>Delete</Button></div>
       <Overlay open={open === 'attach'} onClose={() => setOpen(null)} title="Attach a result"><Attach item={w} close={() => setOpen(null)} /></Overlay>
@@ -83,6 +93,12 @@ function Detail({ item: w, all, edit }: { item: WorkItem; all: WorkItem[]; edit:
   );
 }
 const list = (title: string, body: ReactNode) => <section><h2>{title}</h2>{body}</section>;
+const exampleRow = (text: string, how: string, state: Criterion['state']) => <li className="fd-criterion"><div className="grow">{text}<span className="muted fd-below">{how}</span></div><CriterionState state={state} /></li>;
+function FirstTask({ add }: { add: () => void }) {
+  return <FirstVisit title="Write a task you can prove" action={<Button variant="primary" className="lg" onClick={add}>Add the first task</Button>}
+    example={<div className="stack"><div><strong className="fd-big">Save one recipe</strong><p className="muted">Must have, 2 to 3 h</p></div><p>Done when</p><Strip states={['passed', 'open', 'open']} /><ul className="panel list">{exampleRow('An empty title is refused with a message', 'A test shows it', 'passed')}{exampleRow('The recipe is still there after a reload', 'A test shows it', 'open')}{exampleRow('It works with one hand on the phone', 'You check it by hand', 'open')}</ul></div>}
+    steps={[{ title: 'Take the coding prompt', text: 'It is put together from the brief, your decisions and the task. You give it to a coding agent.' }, { title: 'Attach what you saw', text: 'A test output, a commit or your own check. Foundry never claims that it ran a test.' }, { title: 'Set it to done', text: 'That works when each criterion has a passed result.' }]}>A task is small enough to finish and test in one go. Its criteria say when it is done, so that "done" is never a feeling.</FirstVisit>;
+}
 function CriterionRow({ criterion: c, proof }: { criterion: Criterion; proof: TestEvidence | undefined }) {
   return <li className="fd-criterion"><div className="grow">{c.text}<span className="muted fd-below">{proof ? `You attached "${proof.title}" ${fromNow(proof.attached_at)}` : c.kind === 'test' ? 'A test shows it' : 'You check it by hand'}</span></div><CriterionState state={c.state} /></li>;
 }

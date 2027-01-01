@@ -6,10 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ArchNode, WorkItem } from '@/api/build';
 import { setTransport, type WireRequest } from '@/api/client';
 import { clampX, drop, line, NODE, place, step, useGraph, zone } from '@/features/build/graph';
-import { inOrder, openHours } from '@/features/build/roadmap';
+import { inOrder, openHours } from '@/features/build/slice';
 import { readHours } from '@/features/build/shared';
 import { blocked } from '@/features/build/work';
-import { adrs, architectures, briefs, evidence, products, releases, repos, suggestions, work } from '@/fixtures/build';
+import { adrs, architectures, briefs, evidence, milestones, products, releases, repos, suggestions, work } from '@/fixtures/build';
 import * as core from '@/fixtures/core';
 import { fixtureTransport } from '@/fixtures/server';
 import { renderApp } from './render';
@@ -149,8 +149,8 @@ describe('brief', () => {
   it('asks at most three questions and saves an answer', async () => {
     const user = userEvent.setup();
     renderApp('/foundry/brief?product=prod-2');
-    expect(await screen.findByText('3 questions before you go on')).toBeVisible();
-    await user.click(screen.getAllByRole('button', { name: 'Answer' })[0]!);
+    expect(await screen.findByText('3 open questions')).toBeVisible();
+    await user.click(screen.getAllByRole('button', { name: /^Answer: / })[0]!);
     await user.type(await screen.findByRole('textbox', { name: 'Problem' }), 'Games take too long to start.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(briefs['prod-2']!.problem).toBe('Games take too long to start.'));
@@ -262,7 +262,7 @@ describe('work', () => {
     renderApp('/foundry/repo');
     await user.click(await screen.findByRole('button', { name: 'Remove' }));
     await user.click(await screen.findByRole('button', { name: 'Remove the list' }));
-    expect(await screen.findByRole('heading', { name: 'Choose the folder with the code' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Connect the folder with the code' })).toBeVisible();
     const removed = sent.findIndex((r) => r.method === 'DELETE');
     expect(sent.slice(removed).filter((r) => /repos\/repo-1\/files/.test(r.path))).toEqual([]);
     repos.push(...kept);
@@ -340,8 +340,10 @@ describe('repo, decisions and releases', () => {
   it('records a release as shipped only when nothing is open, and only then offers Signal', async () => {
     const user = userEvent.setup();
     renderApp('/foundry/releases?release=rel-1');
-    expect(await screen.findByText('"Search while offline" is still open.')).toBeVisible();
-    expect((await screen.findAllByRole('link', { name: 'Search while offline' }))[0]).toHaveAttribute('href', '/foundry/work/work-3');
+    // What is missing stands once for each task, with the way to it.
+    const gap = (await screen.findAllByRole('link', { name: 'Search while offline' }))[0]!;
+    expect(gap).toHaveAttribute('href', '/foundry/work/work-3');
+    expect(gap.closest('li')).toHaveTextContent('is still open');
     await user.click(screen.getByRole('button', { name: 'Record as shipped' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Share' }));
@@ -385,8 +387,24 @@ it('starts with a product and one outcome when there is nothing yet', async () =
   const kept = products.splice(0);
   const user = userEvent.setup();
   const { container } = renderApp('/foundry/brief');
-  await user.type(await screen.findByLabelText('Name'), 'Plant diary{Enter}');
-  expect(await screen.findByText('3 questions before you go on')).toBeVisible();
+  // One question at a time. Only the outcome and the name are needed, and nothing is saved before the end.
+  await user.click(await screen.findByRole('button', { name: 'I find any recipe I saved in ten seconds' }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.type(screen.getByLabelText('The problem'), 'My plants die{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Skip this' }));
+  await user.type(screen.getByLabelText('The one thing it must do'), 'Show what needs water today');
+  await user.click(screen.getByRole('button', { name: '8 h' }));
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  await user.click(screen.getByRole('button', { name: 'Skip this' }));
+  expect(screen.getByLabelText('The one thing it must do')).toHaveValue('Show what needs water today');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Skip this' }));
+  expect(products).toHaveLength(0);
+  await user.type(screen.getByLabelText('Name'), 'Plant diary{Enter}');
+  expect(await screen.findByRole('heading', { name: 'Cut the slice into small tasks' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Show what needs water today' })).toBeVisible();
+  expect(milestones.find((m) => m.product_id === products[0]!.id)).toMatchObject({ status: 'active', hours_available: 8 });
+  expect(await screen.findByText('3 open questions')).toBeVisible();
   const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
   expect(result.violations.map((v) => v.id)).toEqual([]);
   products.push(...kept);
