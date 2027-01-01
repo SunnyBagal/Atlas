@@ -4,3 +4,6 @@ Attacked `repository.py` with a hostile project (fsmonitor, hooks, filters, text
 2. **P2 Ordinary source files are hidden as secrets.** `src/tokenizer.py`, `design-tokens.css`, `password_reset.py`, `keys.py` and `certificates/list.md` are excluded by name. For source, style and Markdown files the name alone must not exclude: the content scan decides. Names keep excluding data, key and config files (`token.json`, `credentials.json`, `secrets.yaml`, `*.pem`, `*.key`, `.env*`) and files without an extension. When in doubt about a data file, exclude.
 3. **P3** `release_state` blockers should name the task, for example `"Import the list" is still open.` Keep titles out of anything shared to another agent.
 Also check: scans run outside the event loop, so a slow repository cannot block the API or the worker; a repository on a folder that disappears mid-scan; two scans of one repository at the same time.
+
+## Second look
+All three fixes confirmed with my own cases. One more, **P2**: `prod.env` and `config/local.env` are not excluded by name (only names that start with `.env`). Exclude every name with the extension `.env` or `.envrc`, and names with `.env.` inside such as `app.env.production`, in any case. Add a test.
