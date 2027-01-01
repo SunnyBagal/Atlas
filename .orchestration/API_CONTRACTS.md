@@ -307,3 +307,11 @@ All earlier conventions apply. Nothing here contacts people, publishes, or uploa
 ## Chain that phase 5 must prove
 PRISM: add a paper -> PDF -> passages -> review with quoted claims -> final -> share to `radar` (approval) -> RADAR: decision with a locked hypothesis, two alternatives, imported feedback (4 records, 2 origins) -> matrix -> memo -> trial -> closed -> share to `foundry` (approval).
 FOUNDRY and RADAR gain an inbox for accepted handoffs: `GET /build/inbox`, `GET /intel/inbox` -> `{handoff_id, from, note, artifacts[]}`.
+
+# v4.1 amendments: PRISM (from T-403; these win over v4)
+`.orchestration/out/T-403-contract.md`, points A to M, is part of this contract as proposed, including notes (G). Clarifications:
+- **A.** The route for adding stays `POST /research/papers/from-search`. A search result is untrusted text and is kept 30 days at most.
+- **E, F.** Everything after creation lives under `/research/reviews/{id}`. A final review answers 409 `final` to every write, also through claims, results and suggestions.
+- **D.** Evidence from another paper names that paper wherever it is shown, exported or shared. Changing or removing that paper follows J: a cited passage cannot disappear.
+- **H.** `abandon` works without any run. `finish` does not change the plan, and the finding is the owner's text.
+- **I.** The server computes the hash again from the code it received and runs exactly those bytes. `stdout` is masked before it is stored.
