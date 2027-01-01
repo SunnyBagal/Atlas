@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { Link } from 'react-router';
-import { helmQ, type Task, type TaskSummary } from '@/api/chief';
+import { DAYS, helmQ, type Task, type TaskSummary, type Weekday } from '@/api/chief';
 import { q } from '@/api/endpoints';
 import { Button, InlineError, toast, toastError } from '@/ui/kit';
 import './chief.css';
@@ -43,6 +43,20 @@ export function useZone(): string {
   return useQuery(q.preferences()).data?.time_zone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 /** The owner's day and minute. Moves on while the page stays open, also past midnight. */
+const weekdayName = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
+/** The next day that is not set to no work, and what to call it. Without one it is tomorrow, where the time can be changed. */
+export type NextDay = { date: string; name: string };
+export function nextWorkday(week: Partial<Record<Weekday, number | null | undefined>>, from: string): NextDay {
+  for (let n = 1; n <= 7; n += 1) {
+    const date = addDays(from, n);
+    if (week[DAYS[weekdayIndex(date)]!] !== 0) return { date, name: n === 1 ? 'tomorrow' : weekdayName.format(new Date(date)) };
+  }
+  return { date: addDays(from, 1), name: 'tomorrow' };
+}
+/** The planner's length for a task without one. */
+export const ASSUMED_MINUTES = 60;
+/** The longest task that a plan can hold on the best of these days, after the buffer is kept free. */
+export const mostFor = (days: (number | null | undefined)[], buffer: number) => Math.max(0, ...days.map((m) => (m ?? 0) - Math.floor(((m ?? 0) * buffer) / 100)));
 export function useNow(): { date: string; minutes: number } {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);

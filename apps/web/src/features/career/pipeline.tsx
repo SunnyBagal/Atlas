@@ -98,7 +98,7 @@ function NextUp({ items, onOpen }: { items: Application[]; onOpen: (a: Applicati
   const sent = a.applied_on ? `You applied on ${day(a.applied_on)}. ` : '';
   const [title, why] = overdue(a) ? [`Follow up with ${a.job.employer}`, `${sent}The follow-up was due ${day(a.follow_up_on)}${late.length > 1 ? `, and ${plural(late.length - 1, 'other')} ${late.length === 2 ? 'is' : 'are'} late too` : ''}.`]
     : a.status === 'preparing' ? [`Finish the application to ${a.job.employer}`, a.drafts.length ? `${plural(a.drafts.length, 'draft')} started, not sent yet.` : 'No draft yet, and not sent.']
-      : a.follow_up_on ? [`Next: ${a.job.employer}`, `${sent}Follow up on ${day(a.follow_up_on)}.`] : [`Start the application to ${a.job.employer}`, 'You saved it and did nothing with it yet.'];
+      : a.follow_up_on ? [`Next: ${a.job.employer}`, `${sent}Follow up on ${day(a.follow_up_on)}.`] : [`Start the application to ${a.job.employer}`, a.drafts.length ? `${plural(a.drafts.length, 'draft')} written, not sent yet.` : 'You saved it and did nothing with it yet.'];
   return <div className="vc-next"><NextStrip title={title} action={<Button variant="primary" onClick={() => onOpen(a)}>Open application</Button>}>{a.job.title}. {why}</NextStrip></div>;
 }
 type ViewProps = { items: Application[]; onMove: (m: Move) => void; onOpen: (a: Application) => void };

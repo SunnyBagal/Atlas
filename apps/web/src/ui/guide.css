@@ -1,4 +1,6 @@
 /* First visits and first steps, for every agent. A page before its first record is in first-visit.css. gd: the guided setup. ld: the one next step. */
+/* What was shared waits above the first question, on the same lines. */
+.shared-first { width: 100%; max-width: 1440px; margin-inline: auto; padding: 20px var(--s6) 0; } .shared-first:empty { display: none; }
 .gd { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: clamp(20px, 5vh, 56px); width: 100%; max-width: 1440px; min-height: 100%; margin-inline: auto; padding: 20px var(--s6) 40px; }
 .gd-steps { display: flex; gap: 6px; } .gd-steps li { flex: 1; min-width: 0; }
 .gd-steps button { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 2px 6px; color: var(--muted); font-weight: 550; white-space: nowrap; } .gd-steps button:disabled { cursor: default; }
@@ -28,7 +30,7 @@
 @media (max-height: 820px) and (min-width: 721px) { .gd { gap: 22px; } .gd-question { gap: 20px; } .gd-question h1 { font-size: 30px; } .gd-side { gap: 24px; padding-top: 8px; } }
 @media (max-width: 860px) { .gd-body { grid-template-columns: minmax(0, 1fr); gap: 24px; } .gd-side { display: contents; } .gd-picture { order: 1; } .gd-nav { order: 2; position: sticky; bottom: 0; z-index: 2; margin: 0 -4px; padding: 12px 4px; background: var(--ground); } .gd-nav .btn { flex: 1; } .gd-nav p { order: -1; flex-basis: 100%; margin: 0; text-align: center; } .ld { flex-direction: column; } .ld-text, .ld-side { flex: none; width: 100%; align-self: stretch; } }
 @media (max-width: 720px) {
-  .gd { padding: 8px var(--s4) 32px; gap: 20px; } .gd-steps button { padding: 9px 0 0; } .gd-steps button > span { display: none; } .gd-steps li:not([data-state='now']) button { font-size: 0; min-height: 30px; } .gd-steps li[data-state='now'] { flex: 2.2; } .gd-question h1 { font-size: 27px; } .gd-question { gap: 20px; } .gd-sheet { padding: 18px 16px; gap: 18px; }
+  .shared-first { padding: 8px var(--s4) 0; } .gd { padding: 8px var(--s4) 32px; gap: 20px; } .gd-steps button { padding: 9px 0 0; } .gd-steps button > span { display: none; } .gd-steps li:not([data-state='now']) button { font-size: 0; min-height: 30px; } .gd-steps li[data-state='now'] { flex: 2.2; } .gd-question h1 { font-size: 27px; } .gd-question { gap: 20px; } .gd-sheet { padding: 18px 16px; gap: 18px; }
   .gd-answers > div { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; } .gd-answers dt { grid-column: 1 / -1; }
   .ld { padding: 20px 18px; } .ld-text > :is(h1, h2) { font-size: 23px; } .ld-do { width: 100%; } .ld-do .btn { flex: 1 1 auto; }
 }

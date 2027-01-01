@@ -45,7 +45,7 @@ function Limits({ preferences: p, save }: { preferences: Preferences; save: (pat
   const number = (key: 'retention_days' | 'daily_token_budget' | 'max_calls_per_run', label: string) => <input className="input" type="number" min={1} required aria-label={label} value={Number.isNaN(form[key]) ? '' : form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.valueAsNumber })} />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (changed) save(form); }}>
-      <Row title="Keep conversations for" text="Days. Older messages are deleted.">{number('retention_days', 'Days to keep conversations')}</Row>
+      <Row title="Keep conversations for" text="Days. Older messages are no longer shown or used. They are not deleted.">{number('retention_days', 'Days to keep conversations')}</Row>
       <Row title="Daily token budget" text="New runs stop when it is used up.">{number('daily_token_budget', 'Daily token budget')}</Row>
       <Row title="Model calls per run" text="The most a single run may make.">{number('max_calls_per_run', 'Model calls per run')}</Row>
       <Row title="Time zone"><input className="input" aria-label="Time zone" value={form.time_zone} onChange={(e) => setForm({ ...form, time_zone: e.target.value })} /></Row>

@@ -33,11 +33,23 @@ async function getTransport(): Promise<Transport> {
   return (transport ??= httpTransport);
 }
 
+const FAULT: Record<string, string> = { string_too_long: 'is too long', too_long: 'has too many entries', string_too_short: 'is empty', missing: 'is missing', less_than_equal: 'is too high', less_than: 'is too high', greater_than: 'is too low', greater_than_equal: 'is too low' };
+/** For refused input the API says only "Invalid request" and names the fields beside it. The owner gets the names. */
+function refused(message: string, details: unknown): string {
+  if (message !== 'Invalid request' || !Array.isArray(details)) return message;
+  const parts = (details as { loc?: (string | number)[]; type?: string }[]).flatMap(({ loc, type }) => {
+    const field = loc?.slice(1).findLast((l) => typeof l === 'string');
+    return field ? [`"${String(field).replaceAll('_', ' ')}" ${FAULT[type ?? ''] ?? 'is not valid'}`] : [];
+  });
+  return parts.length ? `Not saved: ${[...new Set(parts)].join(', ')}.` : message;
+}
 async function toError(res: Response): Promise<ApiError> {
   try {
     const { error } = (await res.json()) as { error: { code: string; message: string; details?: unknown } };
-    return new ApiError(res.status, error.code, error.message, error.details);
+    return new ApiError(res.status, error.code, refused(error.message, error.details), error.details);
   } catch {
+    // A server in front of the API answers like this while the API is down.
+    if ([502, 503, 504].includes(res.status)) return new ApiError(res.status, 'unavailable', 'The ATLAS API did not answer.');
     return new ApiError(res.status, `http_${res.status}`, `The API answered ${res.status} without an explanation.`);
   }
 }
@@ -64,10 +76,20 @@ export async function send(method: string, path: string, options: { body?: unkno
   return res;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await send(method, path, { body, signal });
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+const underWay = new Map<string, Promise<unknown>>();
+/** A second click before the first answer is the same intent. It gets the same answer, so nothing is made twice. */
+export function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const run = async () => {
+    const res = await send(method, path, { body, signal });
+    return (res.status === 204 ? undefined : await res.json()) as T;
+  };
+  if (method !== 'POST' || signal) return run();
+  const intent = `${path} ${describe(body)}`;
+  const same = underWay.get(intent) as Promise<T> | undefined;
+  if (same) return same;
+  const first = run().finally(() => underWay.delete(intent));
+  underWay.set(intent, first);
+  return first;
 }
 
 export function query(params: Record<string, string | number | boolean | null | undefined>): string {

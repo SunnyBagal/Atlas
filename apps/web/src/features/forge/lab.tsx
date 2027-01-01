@@ -7,22 +7,22 @@ import { useMedia, useStored, useSubject } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
 import type { Attempt, AttemptStatus, Exercise } from '@/api/types';
 import { date, dateTime, duration, isFuture, words } from '@/ui/format';
-import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
+import { Button, Empty, Field, IconButton, InlineError, Loaded, Loading, Overlay, toast, toastError } from '@/ui/kit';
 import { Editor } from '@/ui/editor';
 import { Code, Markdown } from '@/ui/markdown';
 import { Status } from '@/ui/status';
-import './shared';
+import { useUpNext } from './shared';
 
 const finished = (status: AttemptStatus) => status !== 'queued' && status !== 'running';
 
 export default function Lab() {
   const { id } = useParams();
   const lessons = useQuery(q.lessons());
-  const roadmap = useQuery(q.roadmap());
+  const upcoming = useUpNext();
   return <Loaded query={lessons} lines={8}>{({ items }) => {
-    const upcoming = (roadmap.data?.items ?? []).filter((i) => i.status === 'next' || i.status === 'in_progress').toSorted((a, b) => a.position - b.position);
+    if (!id && !upcoming) return <Loading lines={8} />;
     const ids = items.flatMap((l) => l.exercise_ids);
-    const current = id ?? upcoming.flatMap((i) => items.filter((l) => l.skill_id === i.skill_id).flatMap((l) => l.exercise_ids))[0] ?? ids[0];
+    const current = id ?? upcoming?.flatMap((skill) => items.filter((l) => l.skill_id === skill).flatMap((l) => l.exercise_ids))[0] ?? ids[0];
     return current ? <Bench key={current} id={current} all={ids} /> : <Empty title="No exercises yet">Run <code>scripts/dev.sh</code> to import the curriculum.</Empty>;
   }}</Loaded>;
 }

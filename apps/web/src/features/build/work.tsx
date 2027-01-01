@@ -46,7 +46,7 @@ function Bench({ product, item: asked }: { product: Product; item: WorkItem | nu
       <div className="split fd-split">
         <div><div className="pick-head"><select className="input fd-filter" aria-label="Show" value={show} onChange={(e) => setShow(e.target.value as 'open')}><option value="open">Open tasks</option><option value="all">All tasks</option></select><Button small onClick={() => setForm('task')}><Plus />Task</Button></div>
           {(Object.keys(WORK) as WorkStatus[]).map((s) => { const own = listed.filter((w) => w.status === s).toSorted((a, b) => a.priority - b.priority); return own.length ? <section key={s} aria-label={WORK[s]}><h2 className="fd-group">{WORK[s]}</h2>{own.map((w) => <Link key={w.id} className="pick" aria-current={w.id === item?.id} to={`/foundry/work/${w.id}`}><span>{w.title}</span><span className="muted">{[w.kind === 'task' ? null : KINDS[w.kind], waitsFor(w, items).length && isOpen(w) ? 'waits for another task' : null, w.criteria.length ? `${w.criteria.filter((c) => c.state === 'passed').length} of ${w.criteria.length} passed` : 'no criteria'].filter(Boolean).join(', ')}</span></Link>)}</section> : null; })}</div>
-        {item ? <Detail key={item.id} item={item} all={items} edit={() => setForm('edit')} /> : <Empty title="No task can start now">Choose one on the left to see its criteria, results and coding prompt.</Empty>}
+        {item ? <Detail key={item.id} item={item} all={items} edit={() => setForm('edit')} /> : listed.length ? <Empty title="No task can start now">Choose one on the left to see its criteria, results and coding prompt.</Empty> : <Empty title="No open tasks">Choose All tasks to see the finished ones, or add the next task.</Empty>}
         {sheet}
       </div>
     );

@@ -6,19 +6,19 @@ import { useSubject } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
 import type { Lesson, LessonSection } from '@/api/types';
 import { plural } from '@/ui/format';
-import { Button, Empty, InlineError, Loaded, toastError } from '@/ui/kit';
+import { Button, Empty, InlineError, Loaded, Loading, toastError } from '@/ui/kit';
 import { Code, Markdown } from '@/ui/markdown';
-import './shared';
+import { useUpNext } from './shared';
 
 export default function Learn() {
   const { id } = useParams();
   const navigate = useNavigate();
   const lessons = useQuery(q.lessons());
-  const roadmap = useQuery(q.roadmap());
+  const upcoming = useUpNext();
   return (
     <Loaded query={lessons} lines={7}>{({ items }) => {
-      const upcoming = (roadmap.data?.items ?? []).filter((i) => i.status === 'next' || i.status === 'in_progress').toSorted((a, b) => a.position - b.position);
-      const current = id ?? upcoming.flatMap((i) => items.filter((l) => l.skill_id === i.skill_id))[0]?.id ?? items[0]?.id;
+      if (!id && !upcoming) return <Loading lines={7} />;
+      const current = id ?? upcoming?.flatMap((skill) => items.filter((l) => l.skill_id === skill))[0]?.id ?? items[0]?.id;
       if (!current) return <Empty title="No lessons yet">Run <code>scripts/dev.sh</code> to import the curriculum.</Empty>;
       return (
         <div className="learn-room"><div className="learn">

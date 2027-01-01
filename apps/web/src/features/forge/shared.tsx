@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { q } from '@/api/endpoints';
-import type { Skill, SkillGraph, SkillState } from '@/api/types';
+import type { RoadmapItem, Skill, SkillGraph, SkillState } from '@/api/types';
 import { words } from '@/ui/format';
 import './forge.css';
 
@@ -64,6 +64,18 @@ export function directEdges(edges: SkillGraph['edges']): SkillGraph['edges'] {
   return edges.filter((e) => !(next.get(e.from) ?? []).some((other) => other.to !== e.to && reaches(other.to, e.to)));
 }
 
+/** What to practise, in order. The stored order does not move on by itself, so a skill you already showed without help is passed over. */
+export function upNext(items: RoadmapItem[], skills: Skill[]): string[] {
+  const shown = new Set(skills.filter((s) => s.state === 'independent' || s.state === 'retained').map((s) => s.id));
+  const open = items.filter((i) => i.status !== 'done' && !shown.has(i.skill_id)).toSorted((a, b) => a.position - b.position);
+  return [...open.filter((i) => i.status !== 'later'), ...open.filter((i) => i.status === 'later')].map((i) => i.skill_id);
+}
+/** The same for the pages that open the next lesson or exercise. null while it is not known yet. */
+export function useUpNext(): string[] | null {
+  const roadmap = useQuery(q.roadmap());
+  const skills = useQuery(q.skills());
+  return roadmap.isLoading || skills.isLoading ? null : upNext(roadmap.data?.items ?? [], skills.data?.skills ?? []);
+}
 /** All that a skill builds on, directly or not, and what it opens next. */
 export function skillPath(edges: SkillGraph['edges'], id: string | undefined): { before: Set<string>; after: Set<string> } {
   const before = new Set<string>();

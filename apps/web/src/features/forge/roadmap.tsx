@@ -8,7 +8,7 @@ import type { Roadmap as RoadmapData, RoadmapItem, Skill, SkillGraph } from '@/a
 import { fromNow, plural, words } from '@/ui/format';
 import { Button, Empty, IconButton, Loaded, toast, toastError } from '@/ui/kit';
 import { Diagnostic } from './diagnostic';
-import { CONFIDENCE, MOVES_ON, skillPath, SkillStateLabel, stateLabel, StateMark, STATES } from './shared';
+import { CONFIDENCE, MOVES_ON, skillPath, SkillStateLabel, stateLabel, StateMark, STATES, upNext } from './shared';
 import { SkillMap } from './skill-map';
 
 export default function Roadmap() {
@@ -27,7 +27,7 @@ function Plan() {
   return (
     <Loaded query={skills} lines={8}>{(graph) => {
       const items = (roadmap.data?.items ?? []).toSorted((a, b) => a.position - b.position);
-      const next = items.find((i) => i.status === 'next' || i.status === 'in_progress')?.skill_id;
+      const next = upNext(items, graph.skills)[0];
       const selected = chosen ?? next ?? graph.skills[0]?.id;
       const skill = graph.skills.find((s) => s.id === selected);
       if (!graph.skills.length) return <Empty title="The curriculum is empty">Run <code>scripts/dev.sh</code> to import the skills and lessons.</Empty>;
@@ -68,7 +68,7 @@ function SkillFocus({ skill, graph, item, next, onSelect }: { skill: Skill; grap
         <p className="focus-why">{item?.reason ?? skill.description}</p>
         {item ? <p className="muted focus-about">{skill.description}</p> : null}
         <div className="row wrap focus-do">
-          {mine.map((l, i) => <Link key={l.id} className={`btn lg ${i ? '' : 'primary'}`} to={`/forge/learn/${l.id}`}>{l.progress.completed_sections.length ? 'Continue lesson' : 'Start lesson'}</Link>)}
+          {mine.map((l, i) => <Link key={l.id} className={`btn lg ${i ? '' : 'primary'}`} to={`/forge/learn/${l.id}`}>{skill.state === 'independent' || skill.state === 'retained' ? 'Read the lesson again' : l.progress.completed_sections.length ? 'Continue lesson' : 'Start lesson'}</Link>)}
           {exercise ? <Link className="btn lg" to={`/forge/lab/${exercise}`}>Practise</Link> : null}
           {skill.lesson_ids.length ? null : <p className="muted">No lesson has been written for this skill yet.</p>}
           {due ? <Link className="link focus-due" to="/forge/review">{plural(due, 'review question')} due</Link> : null}

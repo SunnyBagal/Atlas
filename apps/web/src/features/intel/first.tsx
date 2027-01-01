@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router';
 import { intel } from '@/api/intel';
+import { SharedWithRadar } from '@/app/shared-work';
 import { Answers, Examples, Guide, useKept } from '@/ui/guide';
 import { date } from '@/ui/format';
 import { readNumber, today, useAct } from './shared';
@@ -25,6 +26,7 @@ export function First({ done }: { done: (id: string) => void }) {
   const label = near.length ? 'Example for this question' : 'Examples';
   const big = (key: keyof Draft, name: string) => <textarea className="input big" rows={2} maxLength={1000} aria-label={name} value={d[key]} onChange={(e) => change({ [key]: e.target.value.replaceAll('\n', ' ') })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />;
   return (
+    <><div className="shared-first"><SharedWithRadar hint="You can use it as evidence as soon as your decision is open." /></div>
     <Guide finish="Open the decision" pending={save.isPending} error={save.error} save={() => save.mutate(undefined)} intro={WAITS[view] ?? 'Radar helps you decide if something is worth building, buying or leaving, from evidence and not from a feeling.'}
       renderPicture={(step) => <Desk draft={d} step={step} />}
       steps={[
@@ -36,7 +38,7 @@ export function First({ done }: { done: (id: string) => void }) {
           body: <><div className="rd-limit"><span id="rd-by">Decide by</span><div className="chips" role="group" aria-labelledby="rd-by">{([['In one week', 7], ['In two weeks', 14], ['In a month', 30]] as const).map(([name, n]) => <button key={n} type="button" className="chip" aria-pressed={d.by === days(n)} onClick={() => change({ by: d.by === days(n) ? '' : days(n) })}>{name}</button>)}<input className="input" type="date" aria-label="Another date" min={today()} max="2100-12-31" value={d.by} onChange={(e) => change({ by: e.target.value })} /></div></div>
             <div className="rd-limit"><span id="rd-hours">Most hours to spend on it, if you build it</span><div className="chips" role="group" aria-labelledby="rd-hours">{['8', '20', '40'].map((h) => <button key={h} type="button" className="chip" aria-pressed={d.hours === h} onClick={() => change({ hours: d.hours === h ? '' : h })}>{h} h</button>)}<input className="input" inputMode="decimal" aria-label="Another number of hours" aria-invalid={hours === undefined} placeholder="hours" value={d.hours} onChange={(e) => change({ hours: e.target.value })} /></div></div>
             <Answers items={[['Question', 'question', d.question.trim()], ['Today', 'today', d.workaround.trim()], ['You expect', 'expect', d.hypothesis.trim()]]} /></> },
-      ]} />
+      ]} /></>
   );
 }
 function Desk({ draft: d, step }: { draft: Draft; step: string }) {

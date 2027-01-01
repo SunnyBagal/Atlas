@@ -11,7 +11,7 @@ import { CommitmentForm } from './commitment';
 import { FirstRun } from './first-run';
 import { fromThen, givenTime, StillTime } from './still-time';
 import { ProposedDay, Reasons, Replan } from './replan';
-import { addDays, clock, dayLong, Due, length, LENGTH_HINT, LengthInput, mondayOf, useAct, useNow, useZone } from './shared';
+import { addDays, clock, dayLong, Due, length, LENGTH_HINT, LengthInput, mondayOf, nextWorkday, useAct, useNow, useZone } from './shared';
 import { CompleteDialog, TaskPanel } from './task';
 import { blockTime, dayState, nextBlock, Timeline, roomLeft, usePlanEdits } from './timeline';
 
@@ -66,7 +66,8 @@ function Day({ date, today, availability, plan, proposed }: DayProps) {
   const { stop, minutes: left } = roomLeft(plan?.blocks ?? [], { minutes: availability.minutes, dayStart, buffer }, now.minutes, tz);
   const state = plan && tasks ? dayState(plan.blocks, closedIn(tasks), now.date === date ? now.minutes : null, tz, left) : null;
   const noRoom = now.date === date && left === 0;
-  const planTomorrow = <Button variant="primary" onClick={() => void navigate(`/helm/today?date=${addDays(date, 1)}&plan=1`)}>Plan tomorrow</Button>;
+  const following = nextWorkday(today.availability.weekly.weekly_minutes, date);
+  const planTomorrow = <Button variant="primary" onClick={() => void navigate(`/helm/today?date=${following.date}&plan=1`)}>Plan {following.name}</Button>;
   const stillTime = <StillTime date={date} now={now.minutes} />;
   const propose = useAct(() => helm.propose(date), { quiet: true });
   const go = (by: number) => { const next = addDays(date, by); setDate(next === today.date ? null : next); };
@@ -87,7 +88,7 @@ function Day({ date, today, availability, plan, proposed }: DayProps) {
         <Capacity key={`${date}-${availability.minutes}`} date={date} isToday={isToday} minutes={availability.minutes} overridden={availability.overridden} plan={plan} full={noRoom} />
         {proposed && !plan ? <ProposedDay key={proposed.id} plan={proposed} note={first && !isToday ? 'Today has no room left, so this is your first plan' : first ? 'Your first plan' : null} /> : null}
         {proposed && plan ? <div className="hm-proposed panel"><div><h2>A proposed plan is waiting</h2><p className="muted">The plan below stays in force until you accept it.</p></div><Button variant="primary" onClick={() => setComparing('1')}>Look at the proposal</Button></div> : null}
-        {state?.over && !proposed ? <div className="hm-proposed panel"><div><h2>The planned time ended at {clock(state.end!)}</h2><p className="muted">{plural(state.open.length, 'task')} {state.open.length === 1 ? 'is' : 'are'} still open. {state.late ? (!availability.minutes ? 'You set no working time for today, so a new plan for today would be empty.' : stop < 1440 ? `Your working time today ${now.minutes < stop ? 'ends' : 'ended'} at ${clock(stop)}, so a new plan for today has no room for them.` : 'Too little of today is left for any of them.') : 'A new plan puts them into the time that is left.'}</p>{state.late ? stillTime : null}</div>{state.late ? planTomorrow : <Button variant="primary" onClick={() => setComparing('1')}>Replan</Button>}</div> : null}
+        {state?.over && !proposed ? <div className="hm-proposed panel"><div><h2>The planned time ended at {clock(state.end!)}</h2><p className="muted">{plural(state.open.length, 'task')} {state.open.length === 1 ? 'is' : 'are'} still open. {state.late ? (!availability.minutes ? 'You set no working time for today, so a new plan for today would be empty.' : stop < 1440 ? `Your working time today ${now.minutes < stop ? 'ends' : 'ended'} at ${clock(stop)}, so a new plan for today has no room for ${state.open.length === 1 ? 'it' : 'them'}.` : 'Too little of today is left for any of them.') : 'A new plan puts them into the time that is left.'}</p>{state.late ? stillTime : null}</div>{state.late ? planTomorrow : <Button variant="primary" onClick={() => setComparing('1')}>Replan</Button>}</div> : null}
         {plan ? <PlanBody key={plan.id} plan={plan} selected={taskId} select={select} openTask={openTask} />
           : proposed ? null : <Empty title={isToday ? 'No plan for today yet' : 'No plan for this day yet'} action={noRoom ? <>{planTomorrow}{stillTime}</> : <><Button variant="primary" className="lg" onClick={() => propose.mutate(undefined)} why={propose.isPending && 'Working out a plan'}>Plan this day</Button><InlineError error={propose.error} /></>}>{noRoom && availability.minutes ? `Your working time today ended at ${clock(stop)}, so a plan for today would be empty.` : availability.minutes === null ? 'Available time is unknown, so a plan would be rough: an order without start times. Set the time above to get real blocks.' : availability.minutes === 0 ? `This day has no time for work. To plan something anyway, ${isToday ? 'say how long you still have' : 'change the time above'}.` : 'Planning picks up to three outcomes, puts them around your commitments and leaves a buffer.'}</Empty>}
       </div>

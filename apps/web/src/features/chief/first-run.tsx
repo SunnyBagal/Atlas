@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 import { useParam } from '@/app/hooks';
 import { type Availability, DAYS, helm, helmQ } from '@/api/chief';
 import { Button, Field, InlineError, Loaded, toast } from '@/ui/kit';
-import { addDays, dayLong, length, LENGTH_HINT, SyncedLength, weekdayIndex } from './shared';
+import { addDays, ASSUMED_MINUTES, dayLong, length, mostFor, LENGTH_HINT, SyncedLength, weekdayIndex } from './shared';
 import { DAY_NAMES, WeekBars, WeekChoices, type WeekDraft, weekTotal, weekWords } from './week-bars';
 
 /** The first visit has one job: enough facts for a first plan. One question at a time, and nothing is saved before the end. */
@@ -48,7 +48,7 @@ function Setup({ availability, today }: { availability: Availability; today: str
   const navigate = useNavigate();
   const [asked, setAsked] = useParam('step');
   const [draft, change] = useDraft(availability);
-  const made = useRef<{ goal?: boolean; task?: boolean }>({});
+  const made = useRef<{ goal?: string; task?: boolean }>({});
   const surface = useRef<HTMLFormElement>(null);
   // An address can name a step whose earlier answers are missing. Then the first open question comes first.
   const wanted = Math.max(0, STEPS.indexOf(asked as Step));
@@ -68,14 +68,18 @@ function Setup({ availability, today }: { availability: Availability; today: str
   }, [step]);
 
   const hasTask = Boolean(draft.task.trim());
+  // The planner keeps a buffer, so a task as long as the longest day never gets a place. A day without a time takes any task, as a rough list.
+  const most = mostFor(Object.values(draft.week), availability.buffer_percent);
+  const tooLong = hasTask && draft.week[day] !== null && (draft.estimate ?? ASSUMED_MINUTES) > most;
+  const fitting = Math.floor(most / 5) * 5;
   const save = useMutation({
     mutationFn: async () => {
       // Read again, so a second try after a half-finished one has the right version. What was already made is not made twice.
       const latest = await client.fetchQuery({ ...helmQ.availability(), staleTime: 0 });
       await helm.saveAvailability({ ...latest, weekly_minutes: draft.week as Availability['weekly_minutes'], day_start: draft.start || null });
-      if (!made.current.goal) { await helm.createGoal({ title: draft.goal.trim(), measure: draft.proof.trim(), why: '', impact: 3, status: 'active' }); made.current.goal = true; }
+      if (!made.current.goal) made.current.goal = (await helm.createGoal({ title: draft.goal.trim(), measure: draft.proof.trim(), why: '', impact: 3, status: 'active' })).id;
       if (!hasTask) return null;
-      if (!made.current.task) { await helm.createTask({ title: draft.task.trim(), finish_condition: draft.finish.trim(), estimate_minutes: draft.estimate ?? null, status: 'open' }); made.current.task = true; }
+      if (!made.current.task) { await helm.createTask({ title: draft.task.trim(), finish_condition: draft.finish.trim(), estimate_minutes: draft.estimate ?? null, goal_id: made.current.goal, status: 'open' }); made.current.task = true; }
       // Today may be over, or have no work time. Then the next day with room gets the first plan.
       for (let n = 0; n < 7; n += 1) {
         const date = addDays(today, n);
@@ -90,12 +94,13 @@ function Setup({ availability, today }: { availability: Availability; today: str
     },
     onSuccess: async (date) => {
       sessionStorage.removeItem(KEY);
-      toast('Your week is saved');
+      toast(date || !hasTask ? 'Your week is saved' : 'Your week is saved. No day of the next seven has room for the first task yet');
       await navigate(date ? `/helm/today?first=1${date === today ? '' : `&date=${date}`}` : '/helm/today', { replace: true });
       await Promise.all(['chief', 'home'].map((key) => client.invalidateQueries({ queryKey: [key] })));
     },
   });
   const why = missing(step, draft);
+  const tooLongNote = <p className="note" role="status">No day has room for {length(draft.estimate ?? ASSUMED_MINUTES)}, so there would be no first plan. Your longest day has {length(Math.max(...Object.values(draft.week).map((m) => m ?? 0)))}, and {availability.buffer_percent}% of it stays free for what you did not foresee. {fitting ? <button type="button" className="link" onClick={() => change({ estimate: fitting })}>Plan {length(fitting)} instead</button> : null}</p>;
   const optional = (step === 'proof' && !draft.proof.trim()) || (step === 'start' && !draft.start) || (step === 'task' && !hasTask);
   const live = index >= STEPS.indexOf('time');
   const next = () => { if (why) return; if (step === 'ready') { if (!save.isPending) save.mutate(); } else go(index + 1); };
@@ -127,6 +132,7 @@ function Setup({ availability, today }: { availability: Availability; today: str
               <Field label="The work"><input className="input big" value={draft.task} onChange={(e) => change({ task: e.target.value })} /></Field>
               <Field label="Done when" hint="A result you can check"><input className="input" value={draft.finish} onChange={(e) => change({ finish: e.target.value })} /></Field>
               <div className="su-length"><span id="su-length">How long will it take?</span><div className="chips" role="group" aria-labelledby="su-length">{[30, 45, 60, 90].map((m) => <button key={m} type="button" className="chip" aria-pressed={draft.estimate === m} onClick={() => change({ estimate: draft.estimate === m ? null : m })}>{length(m)}</button>)}<SyncedLength className="hm-time" label="Another length" min={1} value={draft.estimate} onChange={(estimate) => change({ estimate })} /></div><small className="muted">{LENGTH_HINT}. Without it, the plan assumes 1 h and says so.</small></div>
+              {tooLong ? tooLongNote : null}
             </Question> : null}
             {step === 'ready' ? <Question title="Does this look right?" note="Everything can be changed later. Nothing leaves this computer.">
               <dl className="su-summary">
@@ -137,12 +143,13 @@ function Setup({ availability, today }: { availability: Availability; today: str
                 <Answer name="First task" edit={() => go(4)}>{hasTask ? `${draft.task}${draft.estimate ? `, ${length(draft.estimate)}` : ''}` : null}</Answer>
               </dl>
               {hasTask && draft.week[day] === null ? <p className="note">{DAY_NAMES[day]} has no time set, so the plan for today will be an order without start times.</p> : null}
+              {tooLong ? tooLongNote : null}
               <InlineError error={save.error} />
             </Question> : null}
           </div>
           <div className="su-nav">
             {index ? <Button className="lg" onClick={() => go(index - 1)}><ArrowLeft />Back</Button> : null}
-            <Button type="submit" variant={optional ? 'default' : 'primary'} className="lg" why={save.isPending ? 'Saving' : why} aria-describedby={why ? 'su-why' : undefined}>{step === 'ready' ? (hasTask ? 'Save and see my first plan' : 'Save my week') : optional ? 'Skip this' : <>Next<ArrowRight /></>}</Button>
+            <Button type="submit" variant={optional ? 'default' : 'primary'} className="lg" why={save.isPending ? 'Saving' : why} aria-describedby={why ? 'su-why' : undefined}>{step === 'ready' ? (hasTask && !tooLong ? 'Save and see my first plan' : 'Save my week') : optional ? 'Skip this' : <>Next<ArrowRight /></>}</Button>
             {why ? <p id="su-why" className="su-why muted">{why}</p> : null}
           </div>
         </div>

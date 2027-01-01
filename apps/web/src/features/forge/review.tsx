@@ -21,7 +21,8 @@ export default function Review() {
       const open = items.filter((r) => !finished.includes(r.id));
       const current = open[0];
       if (current) return <Card key={current.id} review={current} left={open.length} queue={items} finished={finished} onNext={() => setFinished([...finished, current.id])} />;
-      const upcoming = (all.data?.items ?? []).toSorted((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, 6);
+      // One exercise can bring several questions of one skill. They come back together, so they are one line.
+      const upcoming = [...Map.groupBy((all.data?.items ?? []).toSorted((a, b) => a.due_at.localeCompare(b.due_at)), (r) => `${r.skill_id} ${date(r.due_at)}`).values()].map((rs) => ({ ...rs[0]!, count: rs.length })).slice(0, 6);
       if (!upcoming.length && !finished.length) {
         return <FirstVisit title="Keep what you learned" action={<FirstStep label="Practise in Code Lab" />}
           steps={[{ title: 'Pass an exercise', text: 'Its question comes back here a day or more later.' }, { title: 'Answer from memory', text: 'You write first. Only then does the reference appear.' }, { title: 'Say how it went', text: 'That sets the next date: sooner if you missed it, later if it was easy.' }]}
@@ -30,7 +31,7 @@ export default function Review() {
         </FirstVisit>;
       }
       return <div className="page review-done"><div className="page-head"><div><h1>{finished.length ? `Done. ${plural(finished.length, 'question')} answered.` : 'No review is due'}</h1><p>{upcoming.length ? 'The next questions come back on these dates.' : 'The next questions appear here when they are due.'}</p></div><Link className="btn" to="/forge/lab">Practise in Code Lab</Link></div>
-        {upcoming.length ? <ul className="list panel">{upcoming.map((r) => <li key={r.id} className="due-row"><strong><SkillName id={r.skill_id} /></strong><span className="muted">{fromNow(r.due_at)}</span><span className="muted">{date(r.due_at)}</span></li>)}</ul> : null}</div>;
+        {upcoming.length ? <ul className="list panel">{upcoming.map((r) => <li key={r.id} className="due-row"><strong><SkillName id={r.skill_id} />{r.count > 1 ? <span className="muted">, {plural(r.count, 'question')}</span> : null}</strong><span className="muted">{fromNow(r.due_at)}</span><span className="muted">{date(r.due_at)}</span></li>)}</ul> : null}</div>;
     }}</Loaded>
   );
 }

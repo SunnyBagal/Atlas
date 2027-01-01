@@ -155,7 +155,8 @@ export function Timeline({ plan, blocks, edit, done, selected, onSelect }: Props
         const minutes = Math.max(STEP, block.minutes + (mine?.size ? mine.by : 0));
         const isDone = block.task_id !== null && done.has(block.task_id);
         const movable = !block.locked && block.kind !== 'commitment';
-        const time = `${clock(at)} to ${clock(at + minutes)}`;
+        // A short block is drawn taller than it is, but its time is the real one.
+        const time = `${clock(at)} to ${clock(at + (mine?.size ? minutes : block.minutes))}`;
         return (
           <li key={block.id} className={`hm-block ${block.kind} ${isDone ? 'is-done' : ''} ${mine ? 'dragging' : ''} ${minutes < 40 ? 'slim' : ''} ${now.date === plan.date && !isDone && at <= now.minutes && now.minutes < at + minutes ? 'is-now' : ''}`} data-selected={selected !== null && selected === block.task_id}
             style={{ top: y(at) + 1, height: Math.max(20, (minutes / 60) * HOUR - 2), left: `${(lane / lanes) * 100}%`, width: `calc(${100 / lanes}% - ${lane < lanes - 1 ? 3 : 0}px)` }}>

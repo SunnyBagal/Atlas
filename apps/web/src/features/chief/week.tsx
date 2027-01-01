@@ -24,7 +24,7 @@ export default function WeekPage() {
     <div className="page">
       <div className="page-head"><div className="row wrap"><h1>{dayShort(start)} to {dayShort(addDays(start, 6))}</h1><IconButton label="Previous week" onClick={() => go(addDays(start, -7))}><ChevronLeft /></IconButton><IconButton label="Next week" onClick={() => go(addDays(start, 7))}><ChevronRight /></IconButton>{start === current ? null : <Button small variant="plain" onClick={() => setAsked(null)}>This week</Button>}</div>
         <div className="row wrap"><Button onClick={() => setUsual('1')}>Usual week</Button><Button variant="primary" onClick={() => setEditing({ commitment: null, date: start === current ? now.date : start })}><Plus />Add commitment</Button></div></div>
-      <Loaded query={week} lines={8}>{({ days }) => <><WeekTotal days={days} />
+      <Loaded query={week} lines={8}>{({ days }) => <><WeekTotal days={days} today={now.date} />
         {commitments.error ? <p className="note warn-edge" role="status">Commitments did not load, so they are missing below. <button type="button" className="link" onClick={() => void commitments.refetch()}>Try again</button></p> : null}
         <ol className="hm-week">{days.map((d) => <DayColumn key={d.date} day={d} most={Math.max(240, ...days.map((x) => Math.max(x.capacity_minutes ?? 0, x.scheduled_minutes + x.committed_minutes)))} today={now.date} commitments={commitments.data?.items ?? []} edit={(commitment) => setEditing({ commitment, date: d.date })} />)}</ol></>}</Loaded>
       <Overlay title={editing?.commitment ? 'Commitment' : 'Add commitment'} open={Boolean(editing)} onClose={() => setEditing(null)}>{editing ? <CommitmentForm commitment={editing.commitment} date={editing.date} done={() => setEditing(null)} /> : null}</Overlay>
@@ -33,15 +33,19 @@ export default function WeekPage() {
     </div>
   );
 }
-function WeekTotal({ days }: { days: WeekDay[] }) {
+function WeekTotal({ days: all, today }: { days: WeekDay[]; today: string }) {
+  // Time on a day that is over can no longer be used. A week that is over is shown as it was.
+  const ahead = all.filter((d) => d.date >= today);
+  const days = ahead.length ? ahead : all;
+  const rest = days.length < all.length;
   const known = days.filter((d) => d.capacity_minutes !== null);
-  if (!known.length) return <p className="note">Available time is unknown for every day of this week. Set your usual week to see how much fits.</p>;
+  if (!known.length) return <p className="note">Available time is unknown for {rest ? 'the rest' : 'every day'} of this week. Set your usual week to see how much fits.</p>;
   const capacity = known.reduce((n, d) => n + d.capacity_minutes!, 0);
   const used = known.reduce((n, d) => n + d.scheduled_minutes + d.committed_minutes, 0);
   const over = days.reduce((n, d) => n + d.overbooked_minutes, 0);
   const missing = days.length - known.length;
   return (
-    <section className="hm-capacity" aria-label="Week in total"><p><strong>{length(used)} of {length(capacity)} used</strong>{missing ? <span className="muted hm-week-total"> {missing === 1 ? 'One day has' : `${missing} days have`} no known time and {missing === 1 ? 'is' : 'are'} not counted.</span> : null}</p>
+    <section className="hm-capacity" aria-label="Week in total"><p><strong>{length(used)} of {length(capacity)} {ahead.length ? 'used' : 'was planned'}{rest ? ' from today on' : ''}</strong>{missing ? <span className="muted hm-week-total"> {missing === 1 ? 'One day has' : `${missing} days have`} no known time and {missing === 1 ? 'is' : 'are'} not counted.</span> : null}</p>
       <div className="hm-bar" aria-hidden><i className="work" style={{ width: `${Math.min(100, (used / Math.max(capacity, 1)) * 100)}%` }} /></div>
       {over ? <p className="icon-line bad"><TriangleAlert aria-hidden />{length(over)} overbooked</p> : null}</section>
   );
@@ -57,7 +61,7 @@ function DayColumn({ day: d, most, today, commitments, edit }: { day: WeekDay; /
     <li className={d.date === today ? 'is-today' : d.date < today ? 'is-past' : ''}>
       <Link className="hm-week-day" to={d.date === today ? '/helm/today' : `/helm/today?date=${d.date}`}><strong>{label}</strong><span className="muted">{d.date === today ? 'Today' : d.plan_id ? 'Planned' : 'No plan'}</span></Link>
       <div className="hm-day-fill" data-unknown={d.capacity_minutes === null} style={{ '--room': (d.capacity_minutes ?? most) / most, '--used': used / most } as CSSProperties} aria-hidden><i className={d.overbooked_minutes ? 'over' : ''} /></div>
-      <p className="muted">{d.capacity_minutes === null ? `${used ? `${length(used)} used, ` : ''}time unknown` : used ? `${length(used)} of ${length(d.capacity_minutes)}` : `${length(d.capacity_minutes)} available`}</p>
+      <p className="muted">{d.capacity_minutes === null ? `${used ? `${length(used)} used, ` : ''}time unknown` : used ? `${length(used)} of ${length(d.capacity_minutes)}` : d.date < today ? 'nothing planned' : `${length(d.capacity_minutes)} available`}</p>
       {d.overbooked_minutes ? <p className="bad">{length(d.overbooked_minutes)} overbooked</p> : null}
       {own.length ? <ul className="hm-week-list" aria-label={`Commitments on ${label}`}>{own.map((c) => <li key={c.id}><button type="button" onClick={() => edit(c)}><span className="muted">{clockOf(c.start_at, tz)}</span> {c.title}{overlaps(c, commitments) ? <span className="warn"> overlaps</span> : null}</button></li>)}</ul> : null}
       {d.due.length ? <><p className="hm-week-label">Due</p><ul className="hm-week-list due" aria-label={`Due on ${label}`}>{d.due.map((t) => <li key={t.id}><button type="button" onClick={() => open(t.id)}>{t.title}</button></li>)}</ul></> : null}

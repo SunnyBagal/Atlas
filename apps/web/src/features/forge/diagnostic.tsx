@@ -4,6 +4,7 @@ import { api, q } from '@/api/endpoints';
 import type { Diagnostic as Data, DiagnosticAnswer, DiagnosticResult } from '@/api/types';
 import { plural } from '@/ui/format';
 import { Button, InlineError, Loaded } from '@/ui/kit';
+import { useKept } from '@/ui/guide';
 import { Markdown } from '@/ui/markdown';
 import { Status } from '@/ui/status';
 import { CONFIDENCE } from './shared';
@@ -12,10 +13,11 @@ import { SkillStairs } from './skill-map';
 /** The empty state of Forge: one question at a time, then the first roadmap. */
 export function Diagnostic({ data, onDone }: { data: Data; onDone: () => void }) {
   const client = useQueryClient();
-  const [answers, setAnswers] = useState<Record<string, Partial<DiagnosticAnswer>>>({});
-  const [index, setIndex] = useState(0);
+  // Kept in this browser tab until they are sent, so a reload or a look at another page loses nothing.
+  const [{ answers, index }, change, forget] = useKept<{ answers: Record<string, Partial<DiagnosticAnswer>>; index: number }>('atlas.forge.start', { answers: {}, index: 0 });
+  const setIndex = (to: number) => change({ index: to });
   const [result, setResult] = useState<DiagnosticResult | null>(null);
-  const submit = useMutation({ mutationFn: () => api.submitDiagnostic(data.questions.map((x) => ({ question_id: x.id, answer: answers[x.id]?.answer ?? '', confidence: answers[x.id]?.confidence ?? 0 }))), onSuccess: setResult });
+  const submit = useMutation({ mutationFn: () => api.submitDiagnostic(data.questions.map((x) => ({ question_id: x.id, answer: answers[x.id]?.answer ?? '', confidence: answers[x.id]?.confidence ?? 0 }))), onSuccess: (found) => { forget(); setResult(found); } });
   const question = data.questions[index];
   const skills = useQuery(q.skills());
   const shell = (main: ReactNode, side: { asked?: string; results?: Map<string, boolean | null>; text: string }) => (
@@ -35,7 +37,7 @@ export function Diagnostic({ data, onDone }: { data: Data; onDone: () => void })
   }
   if (!question) return <div className="diagnostic"><h1>No diagnostic questions</h1><p className="muted">The curriculum has not been imported yet. Run <code>scripts/dev.sh</code> to load it.</p></div>;
   const answer = answers[question.id] ?? {};
-  const set = (patch: Partial<DiagnosticAnswer>) => setAnswers({ ...answers, [question.id]: { ...answer, ...patch } });
+  const set = (patch: Partial<DiagnosticAnswer>) => change({ answers: { ...answers, [question.id]: { ...answer, ...patch } } });
   const last = index === data.questions.length - 1;
   const why = !answer.answer?.trim() ? 'Answer the question first. "I do not know" is a useful answer.' : answer.confidence === undefined ? 'Say how sure you are' : submit.isPending && 'Checking your answers';
   return shell(

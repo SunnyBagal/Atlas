@@ -1,7 +1,7 @@
 // Mirrors the FOUNDRY part of .orchestration/API_CONTRACTS.md v3 and v3.1. `null` always means unknown.
 import { queryOptions } from '@tanstack/react-query';
 import { postOnce, query, request } from './client';
-import type { Handoff, Page, Run } from './types';
+import type { AgentSlug, Artifact, Handoff, Page, Run } from './types';
 
 export type Hours = { low_hours: number; high_hours: number };
 export type ProductStatus = 'idea' | 'active' | 'paused' | 'shipped' | 'dropped';
@@ -74,7 +74,10 @@ const read = <R>(key: readonly unknown[], path: string) => queryOptions({ queryK
 const post = <R>(path: string, body: unknown = {}) => request<R>('POST', `/build${path}`, body);
 const patch = <R>(path: string, body: unknown) => request<R>('PATCH', `/build${path}`, body);
 
+/** Work of other agents that the owner approved for Foundry. */
+export type InboxItem = { handoff_id: string; from: AgentSlug; note: string; artifacts: Artifact[] };
 export const buildQ = {
+  inbox: () => read<Page<InboxItem>>(['inbox'], '/inbox?limit=100'),
   products: () => read<Page<Product>>(['products'], '/products?limit=100'),
   brief: (id: string) => read<Brief>(['brief', id], `/products/${id}/brief`),
   /** Asks again while a model is still writing. */

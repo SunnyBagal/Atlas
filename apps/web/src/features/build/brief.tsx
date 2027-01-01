@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleHelp, Lock, LockOpen, Pencil, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { type Brief, type BriefContent, type BriefField, type BriefList, type BriefText, build, buildQ, type Product } from '@/api/build';
+import { type Brief, type BriefContent, type BriefField, type BriefList, type BriefText, build, buildQ, type Product, type Release, type WorkItem } from '@/api/build';
 import { fromNow } from '@/ui/format';
 import { Button, IconButton, Loaded, Loading, SaveError } from '@/ui/kit';
 import { Lead } from '@/ui/lead';
+import { SharedWithFoundry } from '@/app/shared-work';
 import { Frame, hours, isOpen, LinesInput, useAct } from './shared';
 import { EmptyHours, Fit, SliceBar } from './slice';
 import { Suggest } from './suggest';
@@ -66,6 +67,7 @@ function Document({ product: p }: { product: Product }) {
             <section className="fd-limits" aria-label="Limits">{LIMITS.map(block)}</section>
           </article>
           <aside className="fd-beside" aria-label="Decision and changes">
+            <SharedWithFoundry hint="Take from it what belongs in the brief, or a task of its own." />
             <div className="panel pad"><Decision product={p.id} brief={b} open={open.includes('decision')} show={() => show('decision')} hide={() => hide('decision')} /></div>
             <section className="stack"><h2>Suggestions</h2><Suggest product={p.id} part="brief" label="Suggest changes" renderItem={(a) => <><strong>{fieldName(a.field as BriefField)}</strong><Value value={b[a.field as BriefField]} old /><Value value={a.value as string | string[]} /></>} /></section>
             {b.versions.length ? <section><h2>Changes</h2><ul className="fd-plain">{b.versions.slice(0, 6).map((v) => <li key={v.number}>{v.changed.map(fieldName).join(', ')}<span className="muted">Version {v.number}, {fromNow(v.created_at)}</span></li>)}</ul></section> : null}
@@ -135,10 +137,16 @@ function DecisionForm({ product, brief: b, close }: { product: string; brief: Br
 }
 const goTo = (href: string, label: string, primary = true) => <Link className={`btn lg ${primary ? 'primary' : ''}`} to={href}>{label}</Link>;
 /** The one step that comes next for this product, and the slice it belongs to. */
+/** The release that holds these tasks. One for the whole product holds them when a criterion of theirs is on its list. */
+export const releaseOf = (milestone: string, tasks: WorkItem[], releases: Release[]): Release | undefined => {
+  const own = releases.filter((r) => r.milestone_id === milestone || r.checklist.some((c) => tasks.some((w) => w.criteria.some((x) => x.id === c.id))));
+  return own.find((r) => r.shipped_on) ?? own[0];
+};
 function Next({ product: p, brief: b, answer }: { product: Product; brief: Brief; answer: (f: BriefField) => void }) {
   const milestones = useQuery(buildQ.milestones(p.id)).data?.items;
   const work = useQuery(buildQ.work(p.id)).data?.items;
-  if (!milestones || !work) return <div className="ld panel"><Loading lines={4} /></div>;
+  const releases = useQuery(buildQ.releases(p.id));
+  if (!milestones || !work || releases.isPending) return <div className="ld panel"><Loading lines={4} /></div>;
   const slice = milestones.find((m) => m.id === p.active_milestone_id);
   const task = p.next_items[0];
   const own = slice ? work.filter((w) => w.milestone_id === slice.id) : [];
@@ -162,7 +170,13 @@ function Next({ product: p, brief: b, answer }: { product: Product; brief: Brief
       </Lead>
     );
   }
-  if (slice && own.length && !own.some(isOpen)) return <Lead agent="foundry" when="This slice is finished" title={`Release "${slice.title}"`} why="All of its tasks are done. A release collects their results, and records that you shipped." actions={goTo('/foundry/releases', 'Prepare the release')} side={side} />;
+  if (slice && own.length && !own.some(isOpen)) {
+    const release = releaseOf(slice.id, own, releases.data?.items ?? []);
+    const waiting = milestones.some((m) => m.id !== slice.id && (m.status === 'planned' || m.status === 'active'));
+    if (release?.shipped_on) return <Lead agent="foundry" when={`${release.name} is shipped`} title={waiting ? 'Choose the next slice' : 'Plan the next slice'} why={waiting ? 'Open the one that comes next and set its status to active.' : 'Use it for a while first. What you miss then is the best next slice.'} actions={<>{goTo(waiting ? '/foundry/roadmap' : '/foundry/roadmap?milestone=new', waiting ? 'Open the roadmap' : 'Plan the next slice')}{goTo(`/foundry/releases?release=${release.id}`, 'Share the release', false)}</>} side={side} />;
+    if (release) return <Lead agent="foundry" when="This slice is finished" title={`Ship ${release.name}`} why={release.ready ? 'Everything on its list is OK.' : 'Its list still has open points.'} actions={goTo(`/foundry/releases?release=${release.id}`, 'Open the release')} side={side} />;
+    return <Lead agent="foundry" when="This slice is finished" title={`Release "${slice.title}"`} why="All of its tasks are done. A release collects their results, and records that you shipped." actions={goTo('/foundry/releases', 'Prepare the release')} side={side} />;
+  }
   if (slice && own.some(isOpen)) return <Lead agent="foundry" when="Nothing can start now" title="Every open task waits for another one, or is a risk" why="Look at the order of the tasks in the roadmap." actions={goTo('/foundry/roadmap', 'Open the roadmap')} side={side} />;
   if (slice) return <Lead agent="foundry" when="Next" title="Cut the slice into small tasks" why="A task is small enough to finish and test in one go. Start with the one that everything else needs." actions={goTo(`/foundry/work?form=task&in=${slice.id}`, 'Add the first task')} side={side} />;
   if (question) return <Lead agent="foundry" when="Next" title={question.question} why="The first slice is easier to choose when this is written down." actions={<><Button variant="primary" className="lg" onClick={() => answer(question.field)}>Answer</Button>{goTo('/foundry/roadmap?milestone=new', 'Plan the first slice', false)}</>} />;

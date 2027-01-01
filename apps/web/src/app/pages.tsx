@@ -218,7 +218,7 @@ export function MemoryPage() {
   return (
     <div className="page">
       <div className="page-head"><div><h1>Memory</h1><p>What the agents may use about you. An agent sees an entry only if you list it there, and only you can confirm one.</p></div>
-        <div className="row"><Button onClick={() => download.mutate()}><Download />Export</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus />Add memory</Button></div></div>
+        <div className="row"><Button onClick={() => download.mutate()}><Download />Export all, private too</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus />Add memory</Button></div></div>
       {unsure ? <NextStrip title={unsure.status === 'disputed' ? 'Still true?' : 'Is this true?'} action={<div className="row wrap"><Button variant="primary" onClick={() => confirm.mutate(unsure)} why={confirm.isPending && 'Saving'}>Yes, confirm it</Button><Button onClick={() => setEditing(unsure)}>Correct it</Button></div>}><span className="me-claim">{unsure.claim}</span> {unsure.subject}. <Source memory={unsure} start="Comes from" /></NextStrip> : null}
       <div className="row wrap"><input className="input" style={{ width: 240 }} type="search" aria-label="Filter memories" placeholder="Filter" value={text} onChange={(e) => setText(e.target.value)} />
         <select className="input" style={{ width: 160 }} aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All kinds</option>{kinds.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}</select></div>

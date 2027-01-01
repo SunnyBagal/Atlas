@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Dialog, Tooltip } from 'radix-ui';
-import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, type Ref, useRef, useState, useSyncExternalStore } from 'react';
+import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, type Ref, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { ApiError } from '@/api/client';
 import { AgentMark, isAgent } from './marks';
@@ -135,10 +135,38 @@ export function toast(text: string, tone: Toast['tone'] = 'info') {
   setTimeout(() => publish(toasts.filter((t) => t.id !== id)), tone === 'bad' ? 9000 : 4500);
 }
 export const toastError = (error: unknown) => toast(errorText(error), 'bad');
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+/** How far up the messages go so that they lie on no control. Without such a place nearby they stay in the corner. */
+export function freeLift(box: Box, controls: Box[], most = 240): number {
+  for (let up = 0; up <= most; up += 8) if (!controls.some((c) => c.left < box.right && c.right > box.left && c.top < box.bottom - up && c.bottom > box.top - up)) return up;
+  return 0;
+}
+/** Measured again while a message is shown, because the page under it changes after a save. */
+function useLift(shown: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [lift, setLift] = useState(0);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const measure = () => {
+      const own = ref.current;
+      if (!own) return;
+      const at = own.getBoundingClientRect();
+      const now = Number.parseFloat(own.style.translate.split(' ')[1] ?? '') || 0;
+      const root = [...document.querySelectorAll('[role=dialog]')].at(-1) ?? document;
+      const controls = [...root.querySelectorAll('button, a[href], input, select, textarea')].filter((e) => !own.contains(e)).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+      setLift(freeLift({ left: at.left, right: at.right, top: at.top - now, bottom: at.bottom - now }, controls));
+    };
+    measure();
+    const timer = setInterval(measure, 200);
+    return () => clearInterval(timer);
+  }, [shown]);
+  return { ref, style: { translate: `0 ${-lift}px` } };
+}
 export function Toaster() {
   const items = useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => toasts);
+  const place = useLift(items.length > 0);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div {...place} className="toasts" role="status" aria-live="polite">
       {items.map((t) => (
         <div key={t.id} className="toast"><span className={`grow ${t.tone === 'bad' ? 'bad' : ''}`}>{t.text}</span>
           <button type="button" aria-label="Dismiss" onClick={() => publish(toasts.filter((x) => x.id !== t.id))}><X size={15} /></button></div>

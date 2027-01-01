@@ -32,8 +32,8 @@ describe('request', () => {
     await expect(request('PATCH', '/a', {})).rejects.toMatchObject({ status: 409, code: 'version_conflict', message: 'Changed elsewhere', details: { version: 4 }, offline: false });
   });
   it('explains an error body that is not in the contract shape', async () => {
-    answer(() => new Response('<html>', { status: 502 }));
-    await expect(request('GET', '/a')).rejects.toMatchObject({ status: 502, code: 'http_502' });
+    answer(() => new Response('<html>', { status: 500 }));
+    await expect(request('GET', '/a')).rejects.toMatchObject({ status: 500, code: 'http_500' });
   });
   it('marks a dead connection and a 503 as offline', async () => {
     answer(() => { throw new TypeError('Failed to fetch'); });

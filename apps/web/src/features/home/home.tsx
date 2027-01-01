@@ -9,7 +9,7 @@ import { agentName } from '@/app/agents';
 import { useAnswering } from '@/app/answering';
 import { useParam } from '@/app/hooks';
 import { approvalPage, unsaid, useArtifactNames } from '@/app/names';
-import { addDays, clock, dayLong, length, useNow, useZone, zoned } from '@/features/chief/shared';
+import { clock, dayLong, length, type NextDay, nextWorkday, useNow, useZone, zoned } from '@/features/chief/shared';
 import { StillTime } from '@/features/chief/still-time';
 import { dayState, nextBlock, roomLeft } from '@/features/chief/timeline';
 import { CompleteDialog } from '@/features/chief/task';
@@ -65,16 +65,17 @@ function HomePage({ home: h, today, retry }: { home: HomeData; today: Today | nu
   const other = h.next_actions.find((a) => !a.href.startsWith('/approvals') && !(plan && a.agent === 'helm')) ?? null;
   const main = today?.first_run ? 'setup' : state?.over ? 'over' : slot ? 'slot' : today && !plan ? (today.availability.minutes === 0 && !today.proposed ? 'off' : 'plan') : other ? 'action' : 'calm';
   const planned = plan?.blocks.filter((b) => b.task_id) ?? [];
+  const following = nextWorkday(weekly?.weekly_minutes ?? NO_WEEK, now.date);
   const still = <StillTime date={now.date} now={now.minutes} />;
   if (waiting) return <Loading lines={9} />;
   return (
     <div className="hq" data-new={fresh}>
-      <header className="hq-head"><h1>{dayLong(today?.date ?? now.date)}</h1><p>{sentence(today, plan, planned.filter((b) => done.has(b.task_id!)).length, planned.length, h.approvals_pending, state, plan?.blocks.find((b) => b.kind === 'commitment' && b.start_at && zoned(b.start_at, tz).minutes <= now.minutes && zoned(b.start_at, tz).minutes + b.minutes > now.minutes), tz)}</p></header>
+      <header className="hq-head"><h1>{dayLong(today?.date ?? now.date)}</h1><p>{sentence(today, plan, planned.filter((b) => done.has(b.task_id!)).length, planned.length, h.approvals_pending, state, plan?.blocks.find((b) => b.kind === 'commitment' && b.start_at && zoned(b.start_at, tz).minutes <= now.minutes && zoned(b.start_at, tz).minutes + b.minutes > now.minutes), tz, room.minutes === 0)}</p></header>
       {main === 'setup' ? <SetupCard />
-        : main === 'over' && state ? <OverCard still={still} state={state} stop={today?.availability.minutes === 0 ? null : room.stop} hidden={hidden} tomorrow={addDays(now.date, 1)} />
+        : main === 'over' && state ? <OverCard still={still} state={state} stop={today?.availability.minutes === 0 ? null : room.stop} hidden={hidden} following={following} />
         : main === 'off' ? <Main agent="helm" label="Today" title="No work planned today" text="You set no time for work on this day. What is due or overdue still shows beside this." action={<><Link className="btn lg" to="/helm/week">Look at the week</Link><Link className="btn lg" to="/helm/today">Change today</Link>{items.some((t) => t.status === 'open') ? still : null}</>} />
         : main === 'slot' && slot ? <SlotCard slot={slot} then={state!.open.filter((b) => b.task_id !== slot.taskId && !state!.missed.includes(b)).slice(0, 2).map((b) => ({ id: b.task_id!, title: hidden.has(b.task_id!) ? 'Private task' : b.title, when: b.start_at ? clock(zoned(b.start_at, tz).minutes) : null, minutes: b.minutes }))} missed={state!.missed.filter((b) => b.task_id !== slot.taskId).map((b) => ({ id: b.task_id!, title: hidden.has(b.task_id!) ? 'Private task' : b.title, when: b.start_at ? `Was at ${clock(zoned(b.start_at, tz).minutes)}` : null, minutes: b.minutes }))} secret={hidden.has(slot.taskId)} finish={() => setFinishing(slot)} />
-          : main === 'plan' ? <PlanCard still={still} today={today!} over={room.minutes === 0 ? room.stop : null} tomorrow={addDays(now.date, 1)} open={items.filter((t) => t.status === 'open').length} />
+          : main === 'plan' ? <PlanCard still={still} today={today!} over={room.minutes === 0 ? room.stop : null} following={following} open={items.filter((t) => t.status === 'open').length} />
             : main === 'action' && other ? <Main agent={other.agent} label={plan ? 'The plan for today is done. Next' : 'Next'} title={other.title} text={other.detail} action={<Link className="btn primary lg" to={other.href}>{`Open ${agentName(other.agent)}`}<ArrowRight /></Link>} />
               : <Main agent="helm" label="Today" title={plan ? 'The plan for today is done' : 'Nothing is waiting'} text="Nothing else asks for you now. Write down what comes to mind, or stop here." action={<Link className="btn lg" to="/helm/inbox?capture=1">Write something down</Link>} />}
       {fresh ? null : <Waiting pending={h.approvals_pending} today={today} />}
@@ -91,12 +92,12 @@ function HomePage({ home: h, today, retry }: { home: HomeData; today: Today | nu
     </div>
   );
 }
-function sentence(today: Today | null, plan: Plan | null, done: number, planned: number, approvals: number, state: ReturnType<typeof dayState> | null, busy: PlanBlock | undefined, tz: string): string {
+function sentence(today: Today | null, plan: Plan | null, done: number, planned: number, approvals: number, state: ReturnType<typeof dayState> | null, busy: PlanBlock | undefined, tz: string, /** No working time is left today. */ late: boolean): string {
   const ask = approvals ? ` ${approvals === 1 ? 'One request waits' : `${approvals} requests wait`} for your decision.` : '';
   if (!today) return ask.trim();
   if (today.first_run) return `Nothing is planned yet. Start with your week, and the rest can follow.${ask}`;
   const free = today.availability.minutes;
-  if (!plan) return `${free === 0 ? 'A day without work' : free === null ? 'You have not said how much time you have today' : `You have ${length(free)} today, and no plan yet`}.${ask}`;
+  if (!plan) return `${free === 0 ? 'A day without work' : free === null ? 'You have not said how much time you have today' : late ? 'Your working time today is over' : `You have ${length(free)} today, and no plan yet`}.${ask}`;
   if (state?.over) return `The planned time ended at ${clock(state.end!)}. ${state.open.length === planned ? `${planned === 1 ? 'The task is' : `All ${planned} tasks are`} still open` : `${state.open.length} of ${planned} tasks ${state.open.length === 1 ? 'is' : 'are'} still open`}.${ask}`;
   const meanwhile = busy ? ` "${busy.title}" runs until ${clock(zoned(busy.start_at!, tz).minutes + busy.minutes)}.` : '';
   if (state?.missed.length) return `${done} of ${planned} planned tasks done. ${state.missed.length === 1 ? 'One is' : `${state.missed.length} are`} open past the planned time.${meanwhile}${ask}`;
@@ -123,13 +124,13 @@ function Main({ agent, label, late, title, text, children, action, aside, more }
 }
 const SetupCard = () => <Main agent="helm" label="Start here" title="Set up your week" text="Say what you want to get done and when you have time. Helm then plans days that fit, and tells you what does not." action={<Link className="btn primary lg" to="/helm/today">Set up my week<ArrowRight /></Link>} aside={<div className="hq-week"><WeekBars week={NO_WEEK} small /></div>} />;
 /** The planned time has passed. What is open needs a new place. */
-function OverCard({ state, stop, hidden, tomorrow, still }: { still: ReactNode; /** When working time ends today. null: none was set. */ stop: number | null; state: ReturnType<typeof dayState>; hidden: Set<string>; tomorrow: string }) {
+function OverCard({ state, stop, hidden, following, still }: { still: ReactNode; /** When working time ends today. null: none was set. */ stop: number | null; state: ReturnType<typeof dayState>; hidden: Set<string>; following: NextDay }) {
   const n = state.open.length;
   const now = useNow();
   return (
     <Main agent="helm" label={`Planned until ${clock(state.end!)}`} late title={n === 1 ? 'One planned task is still open' : `${n} planned tasks are still open`}
-      text={state.late ? `${stop === null ? 'You set no working time for today' : stop < 1440 ? `Your working time today ${now.minutes < stop ? 'ends' : 'ended'} at ${clock(stop)}, so a new plan for today has no room for them` : 'Too little of today is left for any of them'}. Plan tomorrow, or open one and mark it as done.` : 'Replan to put them into the time that is left, or open one and mark it as done.'}
-      action={state.late ? <><Link className="btn primary lg" to={`/helm/today?date=${tomorrow}&plan=1`}>Plan tomorrow<ArrowRight /></Link>{still}</> : <><Link className="btn primary lg" to="/helm/today?plan=1">Replan today<ArrowRight /></Link><Link className="btn lg" to={`/helm/today?date=${tomorrow}&plan=1`}>Plan tomorrow</Link></>}
+      text={state.late ? `${stop === null ? 'You set no working time for today' : stop < 1440 ? `Your working time today ${now.minutes < stop ? 'ends' : 'ended'} at ${clock(stop)}, so a new plan for today has no room for ${n === 1 ? 'it' : 'them'}` : 'Too little of today is left for any of them'}. Plan ${following.name}, or open ${n === 1 ? 'it' : 'one'} and mark it as done.` : 'Replan to put them into the time that is left, or open one and mark it as done.'}
+      action={state.late ? <><Link className="btn primary lg" to={`/helm/today?date=${following.date}&plan=1`}>Plan {following.name}<ArrowRight /></Link>{still}</> : <><Link className="btn primary lg" to="/helm/today?plan=1">Replan today<ArrowRight /></Link><Link className="btn lg" to={`/helm/today?date=${following.date}&plan=1`}>Plan {following.name}</Link></>}
       aside={<Then title="Still open" items={state.open.slice(0, 4).map((b) => ({ id: b.task_id!, title: hidden.has(b.task_id!) ? 'Private task' : b.title, when: null, minutes: b.minutes }))} always />} />
   );
 }
@@ -149,12 +150,12 @@ function SlotCard({ slot: s, then, missed, secret, finish }: { slot: Slot; then:
     </Main>
   );
 }
-function PlanCard({ today, over, tomorrow, open, still }: { still: ReactNode; today: Today; /** When today's working time ended, if it did. */ over: number | null; tomorrow: string; open: number }) {
+function PlanCard({ today, over, following, open, still }: { still: ReactNode; today: Today; /** When today's working time ended, if it did. */ over: number | null; following: NextDay; open: number }) {
   const free = today.availability.minutes;
   const aside = <p className="hq-time"><b>{free === null ? 'Not set' : length(free)}</b><span className="muted">available today</span></p>;
   if (today.proposed) return <Main agent="helm" label="Waits for you" title="A plan for today is ready" text="It counts only after you accept it." action={<Link className="btn primary lg" to="/helm/today?plan=1">Look at the plan<ArrowRight /></Link>} aside={aside} />;
   if (!open) return <Main agent="helm" label="Next" title="Write down what you need to do" text="A plan needs at least one open task. One line for each is enough." action={<Link className="btn primary lg" to="/helm/inbox?capture=1">Write tasks<ArrowRight /></Link>} aside={aside} />;
-  if (over !== null) return <Main agent="helm" label={`Working time ended at ${clock(over)}`} title="Plan tomorrow" text={`There was no plan today. Helm chooses up to three outcomes for tomorrow from ${plural(open, 'open task')}.`} action={<><Link className="btn primary lg" to={`/helm/today?date=${tomorrow}&plan=1`}>Plan tomorrow<ArrowRight /></Link>{still}</>} />;
+  if (over !== null) return <Main agent="helm" label={`Working time ended at ${clock(over)}`} title={`Plan ${following.name}`} text={`There was no plan today. Helm chooses up to three outcomes for ${following.name} from ${plural(open, 'open task')}.`} action={<><Link className="btn primary lg" to={`/helm/today?date=${following.date}&plan=1`}>Plan {following.name}<ArrowRight /></Link>{still}</>} />;
   return <Main agent="helm" label="Next" title="Plan today" text={`Helm chooses up to three outcomes from ${plural(open, 'open task')}, and leaves a buffer. You accept the plan or change it.`} action={<Link className="btn primary lg" to="/helm/today?plan=1">Plan today<ArrowRight /></Link>} aside={aside} />;
 }
 

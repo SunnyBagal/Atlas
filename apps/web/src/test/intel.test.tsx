@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import axe from 'axe-core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -168,4 +169,20 @@ it('names the gap that matters most in the comparison, and where the evidence is
   expect(next).toHaveTextContent(/is not checked yet|could not be checked|has open answers/);
   await user.click(within(next).getByRole('button'));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});
+
+describe('RADAR accessibility', () => {
+  it.each([
+    '/radar/decisions/dec-1',
+    '/radar/alternatives?decision=dec-1',
+    '/radar/feedback?decision=dec-1',
+    '/radar/changes?decision=dec-1',
+    '/radar/trials?decision=dec-1',
+  ])('%s has no axe violations', async (route) => {
+    renderApp(route);
+    await screen.findAllByRole('heading', { level: 1 });
+    await waitFor(() => expect(document.querySelector('main .skeleton')).toBeNull());
+    const { violations } = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(' | ')}`)).toEqual([]);
+  });
 });

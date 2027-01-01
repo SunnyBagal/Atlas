@@ -1,10 +1,10 @@
 import axe from 'axe-core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Plan } from '@/api/chief';
 import { setTransport, type WireRequest } from '@/api/client';
-import { addDays, clockOf, length, mondayOf, parseLength, RefLink, toUtc, zoned } from '@/features/chief/shared';
+import { addDays, clockOf, length, mondayOf, mostFor, nextWorkday, parseLength, RefLink, toUtc, zoned } from '@/features/chief/shared';
 import { layLanes } from '@/features/chief/timeline';
 import { plans, tasks, today } from '@/fixtures/chief';
 import { fixtureTransport } from '@/fixtures/server';
@@ -26,6 +26,15 @@ describe('time and lengths', () => {
   it('reads lengths, and keeps unknown apart from zero', () => {
     expect(['90', '1:30', '1.5h', '1 h 30 min', '45 min', '2h', '0', '', 'soon', '-5'].map(parseLength)).toEqual([90, 90, 90, 90, 45, 120, 0, null, undefined, undefined]);
     expect([length(null), length(0), length(60), length(135)]).toEqual(['unknown', '0 min', '1 h', '2 h 15 min']);
+  });
+  it('knows the longest task that fits beside the buffer', () => {
+    expect([mostFor([60, null, 0], 20), mostFor([null, undefined], 20), mostFor([125, 60], 20)]).toEqual([48, 0, 100]);
+  });
+  it('names the next day that can hold a plan', () => {
+    const week = { mon: 60, tue: null, wed: 60, thu: 60, fri: 60, sat: 0, sun: 0 };
+    // 8 January 2027 is a Friday. A day without a set time still takes a rough plan, a day of no work does not.
+    expect([nextWorkday(week, '2027-01-08'), nextWorkday(week, '2027-01-04'), nextWorkday({ ...week, mon: 0, tue: 0, wed: 0, thu: 0, fri: 0 }, '2027-01-08')])
+      .toEqual([{ date: '2027-01-11', name: 'Monday' }, { date: '2027-01-05', name: 'tomorrow' }, { date: '2027-01-09', name: 'tomorrow' }]);
   });
   it('uses the owner\'s zone, also on days with a clock change', () => {
     expect(zoned('2026-12-31T20:00:00Z', 'Asia/Kolkata')).toEqual({ date: '2027-01-01', minutes: 90 });
@@ -247,6 +256,15 @@ describe('links from records', () => {
   });
 });
 
+it('does not offer the time of days that are over', async () => {
+  vi.setSystemTime(new Date(`${addDays(mondayOf(today), 4)}T08:00:00`));
+  renderApp(`/helm/week?start=${mondayOf(today)}`);
+  const total = await screen.findByRole('region', { name: 'Week in total' });
+  expect(total).toHaveTextContent(/from today on/);
+  const days = document.querySelectorAll('.hm-week > li');
+  expect([...days].slice(0, 4).every((d) => d.className === 'is-past' && !/available/.test(d.textContent!))).toBe(true);
+  vi.setSystemTime(new Date(new Date(`${today}T08:00:00`)));
+});
 it('deletes a task without asking for it again', async () => {
   const user = userEvent.setup();
   renderApp('/helm/inbox?task=task-9');
@@ -301,17 +319,40 @@ it.each(pages)('%s has no axe violations', async (path, heading) => {
 });
 
 const next = () => screen.getByRole('button', { name: /^Next/ });
-// Last, because it loads the fixtures again for the first-day situation.
-it('guides a first visit to a first plan, and stores unknown days as unknown', async () => {
+// Last, because these load the fixtures again for the first-day situation.
+async function firstDay() {
   localStorage.setItem('atlas.scenario', 'fresh');
   sessionStorage.clear();
   vi.resetModules();
-  const [{ setTransport: use }, fresh, { renderApp: open }] = await Promise.all([import('@/api/client'), import('@/fixtures/server'), import('./render')]);
+  const [{ setTransport: connect }, fresh, { renderApp: open }] = await Promise.all([import('@/api/client'), import('@/fixtures/server'), import('./render')]);
   const { availability, tasks: saved } = await import('@/fixtures/chief');
   const calls: WireRequest[] = [];
-  use((req) => { calls.push(req); return fresh.fixtureTransport(req); });
-  const user = userEvent.setup();
+  connect((req) => { calls.push(req); return fresh.fixtureTransport(req); });
   open('/helm/today');
+  return { availability, saved, calls, user: userEvent.setup() };
+}
+it('says before the promise of a first plan that the task fits on no day', async () => {
+  sessionStorage.clear();
+  const { user } = await firstDay();
+  await user.type(await screen.findByLabelText('Your goal'), 'Finish the course');
+  await user.click(next());
+  await user.click(await screen.findByRole('button', { name: 'Skip this' }));
+  await user.click(await screen.findByRole('button', { name: '1 h on weekdays' }));
+  await user.click(screen.getByRole('button', { name: 'No work at weekends' }));
+  await user.click(next());
+  await user.click(await screen.findByRole('button', { name: 'Skip this' }));
+  await user.type(await screen.findByLabelText('The work'), 'Read chapter one');
+  await user.type(screen.getByLabelText(/^Done when/), 'I can explain it');
+  // No length counts as one hour, and an hour does not fit into an hour with a buffer.
+  await user.click(next());
+  expect(await screen.findByRole('button', { name: 'Save my week' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: /^Plan \d+ min instead$/ }));
+  expect(screen.queryByText(/No day has room/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save and see my first plan' })).toBeVisible();
+  cleanup();
+}, 20_000);
+it('guides a first visit to a first plan, and stores unknown days as unknown', async () => {
+  const { availability, saved, calls, user } = await firstDay();
   const goal = await screen.findByLabelText('Your goal');
   // A disabled control says why, and nothing later can be reached yet.
   expect(next()).toHaveAccessibleDescription(/Write a goal/);
@@ -346,6 +387,7 @@ it('guides a first visit to a first plan, and stores unknown days as unknown', a
   expect(availability.weekly_minutes.mon).toBeNull();
   await user.click(await screen.findByRole('button', { name: 'Save and see my first plan' }));
   await waitFor(() => expect(saved.length).toBe(1));
+  expect(saved[0]!.goal_id).toBeTruthy();
   expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/chief/goals'))).toHaveLength(1);
   // Zero is an answer. A day left alone stays unknown.
   expect(availability.weekly_minutes).toMatchObject({ mon: 120, tue: null, fri: null, sat: 0, sun: 0 });
