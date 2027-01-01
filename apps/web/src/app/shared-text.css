@@ -1,0 +1,4 @@
+.shared-text { max-height: min(60vh, 560px); overflow: auto; overscroll-behavior: contain; }
+.shared-text > pre { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A summary puts one fact on each line. Formatting would join them. */
+.shared-text .md p { white-space: pre-line; }

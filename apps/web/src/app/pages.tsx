@@ -10,6 +10,7 @@ import { Status } from '@/ui/status';
 import { AGENTS, agentName } from './agents';
 import { useParam } from './hooks';
 import { saveFile } from './overlays';
+import { notRead, SharedTexts, useShared } from './shared-text';
 
 /** Names of the affected records that the title does not already give. */
 const unsaid = (a: Approval, name: (id: string) => string) => a.affected.map(name).filter((n, i) => n !== a.affected[i] && !a.title.includes(n));
@@ -108,15 +109,18 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
     onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief', 'content', 'build']) void client.invalidateQueries({ queryKey: [key] }); },
   });
   const open = a.status === 'pending' && isFuture(a.expires_at);
+  const shared = useShared(a);
+  const unread = notRead(shared);
   return (
     <div className="page" style={{ maxWidth: 780 }}>
       <div><h1>{a.title}</h1><p className="muted">{agentName(a.agent)} asked {fromNow(a.created_at)}. {a.status === 'pending' ? `Expires ${fromNow(a.expires_at)}.` : ''}</p></div>
       <dl className="kv"><dt>Action</dt><dd><code>{a.action}</code></dd><dt>Risk</dt><dd>{words(a.risk)}</dd><dt>Changes</dt><dd>{a.affected.length ? a.affected.map(name).join('; ') : 'nothing listed'}</dd></dl>
       <section className="stack"><h2>Exactly what will be sent</h2><dl className="kv panel pad">{Object.entries(a.preview).map(([k, v]) => <FragmentPair key={k} name={words(k)} text={Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? name(x) : value(x))).join(', ') : value(v)} />)}</dl><p className="muted">Your decision covers only this content, <code>{a.payload_hash.slice(0, 12)}</code>. If it changes, a new request is needed.</p></section>
-      {open ? <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!decide.isPending) decide.mutate('approve'); }}>
+      <SharedTexts all={shared} open={open} />
+      {open ? <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!decide.isPending && !unread) decide.mutate('approve'); }}>
         <Field label="Note (optional)"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <InlineError error={decide.error} />
-        <div className="row"><Button variant="primary" type="submit" why={decide.isPending && 'Saving your decision'}>Approve</Button><Button onClick={() => decide.mutate('reject')} why={decide.isPending && 'Saving your decision'}>Reject</Button></div>
+        <div className="row"><Button variant="primary" type="submit" why={decide.isPending ? 'Saving your decision' : unread}>Approve</Button><Button onClick={() => decide.mutate('reject')} why={decide.isPending && 'Saving your decision'}>Reject</Button></div>
       </form> : <Status value={a.status === 'pending' ? 'expired' : a.status} />}
     </div>
   );
