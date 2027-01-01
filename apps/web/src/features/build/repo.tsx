@@ -31,7 +31,7 @@ function Folder({ repo: r }: { repo: Repo }) {
   const [file, setFile] = useParam('file');
   const stream = useRunStream(run);
   const scan = useAct(() => build.scan(r.id), { quiet: true, after: (out) => setRun(out.run.id) });
-  const remove = useAct(() => build.removeRepo(r.id), { done: 'The index is removed. Your files were not touched.' });
+  const remove = useAct(() => build.removeRepo(r.id), { done: 'The index is removed. Your files were not touched.', gone: r.id });
   const files = useQuery({ ...buildQ.files(r.id, q), enabled: Boolean(r.indexed_at), placeholderData: keepPreviousData });
   const busy = scan.isPending || (run !== null && !stream.error && (stream.status === null || stream.status === 'queued' || stream.status === 'running'));
   const skipped = Object.entries({ 'with secrets': r.skipped.secret, ignored: r.skipped.ignored, binary: r.skipped.binary, 'too large': r.skipped.too_large, 'outside the folder': r.skipped.outside }).filter(([, n]) => n > 0);

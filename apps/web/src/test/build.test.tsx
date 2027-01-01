@@ -1,14 +1,15 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ArchNode, WorkItem } from '@/api/build';
 import { setTransport, type WireRequest } from '@/api/client';
-import { clampX, drop, line, NODE, place, step, zone } from '@/features/build/graph';
+import { clampX, drop, line, NODE, place, step, useGraph, zone } from '@/features/build/graph';
 import { inOrder, openHours } from '@/features/build/roadmap';
 import { readHours } from '@/features/build/shared';
 import { blocked } from '@/features/build/work';
-import { adrs, architectures, briefs, evidence, products, releases, repos, work } from '@/fixtures/build';
+import { adrs, architectures, briefs, evidence, products, releases, repos, suggestions, work } from '@/fixtures/build';
 import * as core from '@/fixtures/core';
 import { fixtureTransport } from '@/fixtures/server';
 import { renderApp } from './render';
@@ -189,6 +190,17 @@ describe('brief', () => {
     expect(await screen.findByText('Ten a month')).toBeVisible();
     expect(briefs['prod-1']!.budget_note).toBe('Ten a month');
   });
+  it('says how many suggestions were left out, and why one failed', async () => {
+    const base = { product_id: 'prod-1', provider: 'mock', model: 'mock', is_mock: true, items: [], created_at: new Date().toISOString() };
+    suggestions.push({ ...base, id: 'sug-a', part: 'brief', status: 'ready', dropped: 2, reason: null }, { ...base, id: 'sug-b', part: 'architecture', status: 'failed', dropped: 0, reason: 'The model did not answer in time.' });
+    const view = renderApp('/foundry/brief');
+    expect(await screen.findByText('2 suggestions were left out because they broke a rule.')).toBeVisible();
+    expect(screen.queryByText('There is nothing to suggest.')).toBeNull();
+    view.unmount();
+    renderApp('/foundry/architecture');
+    expect(await screen.findByText(/The model did not answer in time. Nothing changed/)).toBeVisible();
+    suggestions.length = 0;
+  });
   it('applies only the suggestion you accept, and names the mock model', async () => {
     const user = userEvent.setup();
     renderApp('/foundry/brief');
@@ -243,6 +255,39 @@ describe('work', () => {
     expect(await screen.findByText(/Other tasks wait for this one: Mark a book as returned/)).toBeVisible();
     expect(task('work-7')).toBeDefined();
   });
+  it('removes the list of a folder without asking for it again', async () => {
+    const user = userEvent.setup();
+    const kept = [...repos];
+    renderApp('/foundry/repo');
+    await user.click(await screen.findByRole('button', { name: 'Remove' }));
+    await user.click(await screen.findByRole('button', { name: 'Remove the list' }));
+    expect(await screen.findByRole('heading', { name: 'Choose the folder with the code' })).toBeVisible();
+    const removed = sent.findIndex((r) => r.method === 'DELETE');
+    expect(sent.slice(removed).filter((r) => /repos\/repo-1\/files/.test(r.path))).toEqual([]);
+    repos.push(...kept);
+  });
+  it('keeps a task that has results', async () => {
+    const user = userEvent.setup();
+    renderApp('/foundry/work/work-1');
+    await screen.findByRole('heading', { name: 'Results' });
+    const button = screen.getByRole('button', { name: 'Delete' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('says why a commit could not be looked up', async () => {
+    const user = userEvent.setup();
+    renderApp('/foundry/work/work-1?open=attach');
+    const dialog = await screen.findByRole('dialog', { name: 'Attach a result' });
+    await user.selectOptions(within(dialog).getByLabelText('Kind'), 'commit');
+    await user.type(within(dialog).getByLabelText('Name'), 'Short one');
+    await user.type(within(dialog).getByLabelText(/^Commit/), 'abcdef1');
+    await user.click(within(dialog).getByRole('button', { name: 'Attach result' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(await screen.findByText('Short one'));
+    expect(evidence.find((e) => e.title === 'Short one')?.known).toBeNull();
+    expect(await screen.findByText(/Only a full hash of 40 characters can be looked up/)).toBeVisible();
+  });
   it('adds a task for a part, with a criterion', async () => {
     const user = userEvent.setup();
     renderApp('/foundry/work?form=task&part=node-3');
@@ -294,7 +339,7 @@ describe('repo, decisions and releases', () => {
   it('records a release as shipped only when nothing is open, and only then offers Signal', async () => {
     const user = userEvent.setup();
     renderApp('/foundry/releases?release=rel-1');
-    expect(await screen.findByText('A work item is still open.')).toBeVisible();
+    expect(await screen.findByText('"Search while offline" is still open.')).toBeVisible();
     expect((await screen.findAllByRole('link', { name: 'Search while offline' }))[0]).toHaveAttribute('href', '/foundry/work/work-3');
     await user.click(screen.getByRole('button', { name: 'Record as shipped' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -317,6 +362,19 @@ describe('repo, decisions and releases', () => {
   });
 });
 
+it('works on from the last save while the page still holds the older diagram', async () => {
+  const saved = { ...structuredClone(drawing()), text: '', warnings: [] };
+  const client = new QueryClient();
+  // `saved` never changes here: this is the moment before the page gets the new one.
+  const { result } = renderHook(() => useGraph('prod-1', saved), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  const added = node({ id: 'node-new', name: 'New one' });
+  act(() => result.current.change({ nodes: [...result.current.graph.nodes, added], edges: result.current.graph.edges }));
+  await waitFor(() => expect(result.current.saving).toBe(false));
+  expect(result.current.graph.nodes.map((n) => n.id)).toContain('node-new');
+  act(() => result.current.change({ nodes: result.current.graph.nodes.map((n) => (n.id === 'node-new' ? { ...n, x: 320 } : n)), edges: result.current.graph.edges }));
+  await waitFor(() => expect(part('node-new')?.x).toBe(320));
+  expect(result.current.error).toBeNull();
+});
 it('starts with a product and one outcome when there is nothing yet', async () => {
   const kept = products.splice(0);
   const user = userEvent.setup();

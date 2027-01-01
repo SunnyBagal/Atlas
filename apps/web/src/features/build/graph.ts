@@ -44,7 +44,9 @@ export function useGraph(product: string, saved: Architecture) {
   const [past, setPast] = useState<Graph[]>([]);
   const [error, setError] = useState<unknown>(null);
   const box = useRef<{ version: number; next: Graph | null; busy: boolean; timer: ReturnType<typeof setTimeout> | null; burst: string | null; failed: boolean }>({ version: 0, next: null, busy: false, timer: null, burst: null, failed: false });
-  const graph: Graph = draft ?? saved;
+  // The page gets the saved diagram a moment after the save. Until then, work on from what was saved.
+  const [own, setOwn] = useState<Architecture | null>(null);
+  const graph: Graph = draft ?? (own && own.version > saved.version ? own : saved);
   const flush = async () => {
     const b = box.current;
     if (b.timer) clearTimeout(b.timer);
@@ -57,6 +59,7 @@ export function useGraph(product: string, saved: Architecture) {
         b.next = null;
         const out = await build.saveArchitecture(product, { version: b.version, nodes: body.nodes, edges: body.edges });
         b.version = out.version;
+        setOwn(out);
         client.setQueryData(buildQ.architecture(product).queryKey, out);
         if (out.unlinked_tasks?.length) toast(`${plural(out.unlinked_tasks.length, 'task')} lost the link to this part`);
       }
@@ -67,7 +70,7 @@ export function useGraph(product: string, saved: Architecture) {
   };
   const change = (next: Graph, burst: string | null = null) => {
     const b = box.current;
-    if (!b.busy && !b.next && !b.failed) b.version = saved.version;
+    if (!b.busy && !b.next && !b.failed) b.version = Math.max(b.version, saved.version);
     if (!burst || b.burst !== burst) setPast((old) => [...old.slice(-29), { nodes: graph.nodes, edges: graph.edges }]);
     setDraft(next);
     b.next = next; b.burst = burst;

@@ -55,7 +55,7 @@ export const work: B.WorkItem[] = [
 ];
 export const evidence: B.TestEvidence[] = [
   { id: 'ev-1', work_item_id: 'work-1', criterion_ids: ['c-1'], kind: 'test_output', title: 'Store tests', text: 'books.test.ts\n  ok  saves a book\n  ok  a saved book survives a reload\n2 passed', commit: null, known: null, url: null, result: 'passed', attached_at: ago(3 * DAY), truncated: false },
-  { id: 'ev-2', work_item_id: 'work-2', criterion_ids: ['c-2'], kind: 'commit', title: 'Refuse an empty title', text: null, commit: '4f1c2aa', known: true, url: null, result: 'passed', attached_at: ago(DAY), truncated: false },
+  { id: 'ev-2', work_item_id: 'work-2', criterion_ids: ['c-2'], kind: 'commit', title: 'Refuse an empty title', text: null, commit: '4f1c2aa11f6ad8ec52a2984abaafd7c3b5165037', known: true, url: null, result: 'passed', attached_at: ago(DAY), truncated: false },
 ];
 const node = (id: string, name: string, kind: B.NodeKind, trust: B.Trust, x: number, y: number, purpose: string, data_contract: string): B.ArchNode => ({ id, name, kind, trust, x, y, purpose, data_contract });
 export const architectures: Record<string, { version: number; nodes: B.ArchNode[]; edges: B.ArchEdge[] }> = {
@@ -92,7 +92,7 @@ const files: Stub[] = [
   source('tests/books.test.ts', 'TypeScript', "test('a saved book survives a reload', async () => {\n  await save({ title: 'A' });\n});\n"),
 ];
 export const repos: B.Repo[] = [{
-  id: 'repo-1', product_id: 'prod-1', path: '/Users/example/code/reading-shelf', head: '9b2e41c7d05a', branch: 'main', dirty: true, indexed_at: ago(2 * DAY), stale: true, files: files.length,
+  id: 'repo-1', product_id: 'prod-1', path: '/Users/example/code/reading-shelf', head: '9b2e41c7d05a95cb0bfd2977c761298d9624e4b4', branch: 'main', dirty: true, indexed_at: ago(2 * DAY), stale: true, files: files.length,
   skipped: { secret: 1, ignored: 214, binary: 6, too_large: 1, outside: 0 }, languages: { TypeScript: 4, Markdown: 1 }, last_error: null,
 }];
 export const releases: Rel[] = [
@@ -181,10 +181,11 @@ function release(stored: Rel): B.Release {
   if (r.shipped_on) return { ...r, ready: true, blockers: [] };
   const own = work.filter((w) => w.product_id === stored.product_id && (!r.milestone_id || w.milestone_id === r.milestone_id) && w.status !== 'cut');
   const checklist: B.Check[] = [...r.checklist, ...own.flatMap((w) => w.criteria.map((c): B.Check => ({ id: c.id, text: c.text, state: c.state === 'passed' ? 'ok' : c.state === 'failed' ? 'not_ok' : 'open', source: 'evidence', ref: c.evidence_id })))];
-  const blockers = [
-    own.length ? '' : 'No work with acceptance evidence is included.', own.some((w) => w.status !== 'done') ? 'A work item is still open.' : '', own.some(waits) ? 'A dependency is unfinished.' : '',
-    own.some((w) => !w.criteria.length) ? 'Acceptance criteria are missing.' : '', checklist.some((c) => c.state !== 'ok') ? 'Resolve open or failed checklist items.' : '',
-  ].filter(Boolean);
+  const blockers = [...new Set([
+    own.length ? '' : 'No work with acceptance evidence is included.',
+    ...own.flatMap((w) => [w.status === 'done' ? '' : `"${w.title}" is still open.`, waits(w) ? `"${w.title}" has an unfinished dependency.` : '', w.criteria.length ? '' : `"${w.title}" needs acceptance criteria.`, w.criteria.some((c) => c.state !== 'passed') ? `"${w.title}" needs passing evidence.` : '']),
+    r.checklist.some((c) => c.state !== 'ok') ? 'Resolve open or failed checklist items.' : '',
+  ])].filter(Boolean);
   return { ...r, checklist, blockers, ready: !blockers.length };
 }
 const list = (title: string, lines: string[]) => (lines.length ? `## ${title}\n${lines.map((l) => `- ${l}`).join('\n')}\n` : '');
@@ -244,7 +245,7 @@ export function register(route: On) {
   route('GET', '/build/products/:id/suggestions', ({ params }) => page(suggestions.filter((s) => s.product_id === params[0])));
   route('POST', '/build/products/:id/suggest', ({ params, body }) => {
     const part = body.part as B.Part;
-    const s: B.Suggestion = { id: uid('sug'), product_id: params[0]!, part, status: 'generating', provider: 'mock', model: 'mock', is_mock: true, items: [], created_at: now() };
+    const s: B.Suggestion = { id: uid('sug'), product_id: params[0]!, part, status: 'generating', provider: 'mock', model: 'mock', dropped: 0, reason: null, is_mock: true, items: [], created_at: now() };
     const was = part === 'brief' ? structuredClone(briefs[s.product_id]!) : null;
     if (was) before.set(s.id, was);
     suggestions.unshift(s);
@@ -266,12 +267,12 @@ export function register(route: On) {
   route('POST', '/build/work', ({ body }) => { const w = item(uid('work'), null, '', 'backlog', { is_demo: false, ...shaped(body, null) }); check(w); work.push(w); return w; });
   route('GET', '/build/work/:id', ({ params }) => find(work, params[0], 'task'));
   route('PATCH', '/build/work/:id', ({ params, body }) => { const w = find(work, params[0], 'task'); const next = shaped(body, w); if (body.version === w.version) check({ ...w, ...next } as B.WorkItem); return bump(w, next); });
-  route('DELETE', '/build/work/:id', ({ params }) => { const w = find(work, params[0], 'task'); const needed = work.filter((o) => o.depends_on.includes(w.id)); if (needed.length) throw new Fail(409, 'has_dependents', `Other tasks wait for this one: ${needed.map((o) => o.title).join(', ')}.`, { ids: needed.map((o) => o.id) }); work.splice(work.indexOf(w), 1); return null; });
+  route('DELETE', '/build/work/:id', ({ params }) => { const w = find(work, params[0], 'task'); const needed = work.filter((o) => o.depends_on.includes(w.id)); if (needed.length) throw new Fail(409, 'has_dependents', `Other tasks wait for this one: ${needed.map((o) => o.title).join(', ')}.`, { ids: needed.map((o) => o.id) }); if (evidence.some((e) => e.work_item_id === w.id)) throw new Fail(409, 'has_evidence', 'Keep work with attached evidence.'); work.splice(work.indexOf(w), 1); return null; });
   route('GET', '/build/work/:id/prompt', ({ params }) => prompt(find(work, params[0], 'task')));
   route('GET', '/build/evidence', ({ search }) => page(evidence.filter((e) => e.work_item_id === search.get('work_item_id'))));
   route('POST', '/build/evidence', ({ body }) => {
     const w = find(work, String(body.work_item_id), 'task');
-    const e = { text: null, commit: null, url: null, ...body, id: uid('ev'), known: body.commit ? (repos.length ? /^(4f1c2aa|9b2e41c)/.test(String(body.commit)) : null) : null, attached_at: now(), truncated: false } as B.TestEvidence;
+    const e = { text: null, commit: null, url: null, ...body, id: uid('ev'), known: body.commit ? (repos.length && String(body.commit).length === 40 ? /^(4f1c2aa|9b2e41c)/.test(String(body.commit)) : null) : null, attached_at: now(), truncated: false } as B.TestEvidence;
     evidence.unshift(e);
     for (const c of w.criteria) if (e.criterion_ids.includes(c.id)) Object.assign(c, { state: e.result, evidence_id: e.id });
     if (e.result === 'failed' && w.status === 'done') w.status = 'review';
@@ -310,7 +311,7 @@ export function register(route: On) {
     const r = find(repos, params[0], 'repository');
     const run = core.run(uid('run'), 'foundry', 'Scan the repository', 'running', 0);
     core.runs.unshift(run);
-    core.whenDone.set(run.id, () => Object.assign(r, { head: '9b2e41c7d05a', branch: 'main', dirty: false, indexed_at: now(), stale: false, files: files.length, skipped: { secret: 1, ignored: 214, binary: 6, too_large: 1, outside: 0 }, languages: { TypeScript: 4, Markdown: 1 } }));
+    core.whenDone.set(run.id, () => Object.assign(r, { head: '9b2e41c7d05a95cb0bfd2977c761298d9624e4b4', branch: 'main', dirty: false, indexed_at: now(), stale: false, files: files.length, skipped: { secret: 1, ignored: 214, binary: 6, too_large: 1, outside: 0 }, languages: { TypeScript: 4, Markdown: 1 } }));
     return { repo: r, run };
   });
   route('DELETE', '/build/repos/:id', ({ params }) => { repos.splice(repos.indexOf(find(repos, params[0], 'repository')), 1); return null; });

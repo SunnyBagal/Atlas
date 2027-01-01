@@ -17,8 +17,9 @@ export function Suggest({ product, part, label, renderItem }: { product: string;
     <div className="stack">
       {open.length ? null : <div><Button small why={writing && 'Foundry is still writing'} onClick={() => ask.mutate(undefined)}><Sparkles />{label}</Button></div>}
       {writing ? <Loading lines={2} label="Writing suggestions" /> : null}
-      {last?.status === 'failed' ? <p className="note bad-edge" role="alert">No suggestion was written. Nothing changed.</p> : null}
-      {last?.status === 'ready' && !last.items.length ? <p className="muted">There is nothing to suggest.</p> : null}
+      {last?.status === 'failed' ? <p className="note bad-edge" role="alert">No suggestion was written. {last.reason ? `${last.reason} ` : ''}Nothing changed.</p> : null}
+      {last?.status === 'ready' && last.dropped > 0 ? <p className="muted">{last.dropped === 1 ? '1 suggestion was left out because it broke a rule.' : `${last.dropped} suggestions were left out because they broke a rule.`}</p> : null}
+      {last?.status === 'ready' && !last.items.length && !last.dropped ? <p className="muted">There is nothing to suggest.</p> : null}
       {open.length ? (
         <section aria-label="Suggestions" className="stack">
           <p className="muted">{last!.is_mock ? 'Written by the mock model, so this is sample text.' : `Written by ${last!.model ?? 'an unknown model'}.`} Nothing changes until you accept.</p>

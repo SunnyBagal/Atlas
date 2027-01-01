@@ -21,6 +21,10 @@ export type Part = 'brief' | 'slices' | 'architecture' | 'alternatives';
 export type Suggestion = {
   id: string; product_id: string; part: Part; status: 'generating' | 'ready' | 'failed'; provider: string | null; model: string | null; is_mock: boolean;
   items: { id: string; after: Record<string, unknown>; reason: string; decision: 'accept' | 'reject' | null }[]; created_at: string;
+  /** Proposals left out because they broke a rule. */
+  dropped: number;
+  /** Why it failed. */
+  reason: string | null;
 };
 export type MilestoneKind = 'slice' | 'prototype' | 'mvp' | 'later';
 export type MilestoneStatus = 'planned' | 'active' | 'done' | 'dropped';
