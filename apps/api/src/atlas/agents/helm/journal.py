@@ -9,7 +9,7 @@ from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, first, now, one, rows
 from atlas.core.jobs import RUN, audit
 from atlas.core.models import ListPage
-from atlas.core.records import HAND, expire
+from atlas.core.records import HAND, expire, read_artifact
 
 from .models import (
     Card,
@@ -42,7 +42,7 @@ async def measure(db, week: date) -> dict:
         exists(select 1 from chief.plan_items i join chief.day_plans d on d.id=i.plan_id
           where i.task_id=t.id and d.status='accepted' and d.day between :a and :b) planned,
         (select coalesce(sum(minutes),0)::int from chief.time_entries e where e.task_id=t.id and e.day between :a and :b) logged
-        from chief.tasks t left join chief.projects p on p.id=t.project_id)
+        from chief.tasks t left join chief.projects p on p.id=t.project_id where not t.is_demo)
       select w.id::text,w.title,w.status,w.due_on,w.done_on,w.estimate,w.evidence,w.planned,w.logged,
         g.id::text goal_id,g.title goal_title from w left join chief.goals g on g.id=w.goal_id
       where planned or logged>0 or due_on between :a and :b or done_on between :a and :b order by w.id""",
@@ -191,6 +191,8 @@ async def make_task(id: UUID, body: HandoffTask, db: DB, once: Once):
     h = await one(db, f"select {HAND} from core.handoffs h where id=:id", id=id)
     if h["to"] != "helm" or h["status"] not in ("accepted", "completed"):
         conflict("Only a handoff that HELM accepted can become a task")
+    for artifact in h["artifact_ids"]:
+        await read_artifact(db, artifact, "helm")  # still the bytes that were approved
     source = {
         "agent": h["from"],
         "kind": "handoff",

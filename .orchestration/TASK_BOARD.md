@@ -33,5 +33,8 @@
 | T-503 | Phase 6 review and acceptance | P0 | AGY t1b5 | T-501 | tests/acceptance_phase6 | tasks/T-503.md | COMPLETED | AGY: 10 tests, 2 faults found; fixed by the orchestrator | - |
 | T-601 | Backup and restore | P0 | AGY t1b5 | - | scripts/backup.py, restore.py | tasks/T-601.md | COMPLETED | Orchestrator: 2 faults fixed, tests pass, live database backed up and checked. Restore of the real data: phase 7 | - |
 | T-701 | Redesign, part 1: design system, app frame, Home, HELM | P0 | atlas-design | owner request 2027-01-01 | styles, ui, shell, features/home, features/chief | tasks/T-701.md | COMPLETED | Orchestrator: two rounds by eye, dark and light; dropdown arrows in light fixed | - |
-| T-702 | Redesign, part 2: all other workspaces | P0 | atlas-look-a, atlas-look-b | T-701 | features/{forge,lens,career,content}, app/pages.tsx; features/{build,research,intel} | tasks/T-702.md | IN_PROGRESS | - | - |
+| T-702 | Redesign, part 2: all other workspaces | P0 | atlas-look-a, atlas-look-b | T-701 | features/{forge,lens,career,content}, app/pages.tsx; features/{build,research,intel} | tasks/T-702.md | COMPLETED | 312 web tests, 17 flows, 258 screens, 49 pages on the real API | 28a5bad |
+| T-801 | Audit against the specification, all agents | P0 | AGY t1b5 | T-702 | tests/acceptance_phase7 | tasks/T-801.md | COMPLETED | 93 requirements: 64 met, 12 partly, 8 not, 9 changed by decision. Orchestrator fixed F-1 to F-4, all 2158 backend tests pass | - |
+| T-803 | Evaluation cases for 5 agents, axe checks on real pages | P1 | AGY t1b5 | T-801 | tests/evals, tests/e2e/specs/05, intel.test.tsx | tasks/T-803.md | IN_PROGRESS | - | - |
+| T-802 | Use ATLAS like its owner on the real API | P0 | atlas-walk | T-702 | apps/web small fixes | tasks/T-802.md | IN_PROGRESS | - | - |
 | T-6xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |

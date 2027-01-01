@@ -385,7 +385,7 @@ async def analytics(
     found = await rows(
         db,
         PUBLICATION
-        + """ where p.published_on between coalesce(cast(:a as date),'-infinity') and coalesce(cast(:b as date),'infinity')
+        + """ where not p.is_demo and p.published_on between coalesce(cast(:a as date),'-infinity') and coalesce(cast(:b as date),'infinity')
     and (cast(:f as text) is null or d.format=:f) order by p.published_on,p.created_at,p.id""",
         a=start,
         b=end,

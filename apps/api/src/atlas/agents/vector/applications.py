@@ -348,8 +348,9 @@ async def stats_between(db, start: date, end: date):
     period, so that each rate has the denominator it names."""
     row = await one(
         db,
-        f"""with live as (select e.application_id,e.from_status,e.to_status,e.happened_on from career.application_events e where {LIVE}),
-    sent as (select id from career.applications where applied_on between :a and :b)
+        f"""with own as (select a.id,a.applied_on from career.applications a join career.jobs j on j.id=a.job_id where not j.is_demo),
+    live as (select e.application_id,e.from_status,e.to_status,e.happened_on from career.application_events e join own on own.id=e.application_id where {LIVE}),
+    sent as (select id from own where applied_on between :a and :b)
     select (select count(*) from live where from_status is null and happened_on between :a and :b) saved,
       (select count(*) from sent) applied,
       (select count(distinct id) from sent join live on application_id=id where to_status in ('interview','offer','rejected')) responses,

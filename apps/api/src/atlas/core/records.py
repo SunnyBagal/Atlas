@@ -47,6 +47,14 @@ HAND = """id,sender as "from",recipient as "to",intent,note,expected_output,stat
 array(select artifact_id from core.handoff_artifacts where handoff_id=h.id order by artifact_id) as artifact_ids"""
 
 
+def named(*versions) -> str:
+    """A private memory keeps its subject out of the log, also when it was private
+    before or becomes private now."""
+    if any(v["sensitivity"] == "private" for v in versions):
+        return "Private memory"
+    return f'Memory "{versions[-1]["subject"]}"'
+
+
 async def retrieve(db, agent, query="", project=None):
     return await rows(
         db,
@@ -105,7 +113,7 @@ async def remember(db: DB, body: MemoryInput):
         "created",
         "memory",
         record["id"],
-        f'Memory "{record["subject"]}" saved as {record["status"]}',
+        f"{named(record)} saved as {record['status']}",
     )
     return record
 
@@ -123,7 +131,7 @@ async def revise_memory(id: UUID, body: dict, db: DB):
     except ValidationError:
         raise HTTPException(422, "Invalid memory")
     await execute(db, "delete from core.sources where memory_id=:id", id=id)
-    await audit(db, "updated", "memory", id, f'Memory "{data["subject"]}" revised')
+    await audit(db, "updated", "memory", id, f"{named(old, data)} revised")
     return await one(
         db,
         f"update core.memories set {','.join(k + '=:' + k for k in data)},version=version+1,last_reviewed_at=now() where id=:id returning {MEM}",
@@ -420,7 +428,7 @@ async def search(q: str, db: DB, page: Page):
         """select * from (
     select 'artifact' kind,id,title,kind snippet,agent,'/artifacts/'||id href from core.artifacts
     union all select 'run',id,title,status,agent,'/runs/'||id from core.runs
-    union all select 'memory',id,subject,left(claim,140),null,'/memory' from core.memories
+    union all select 'memory',id,subject,left(claim,140),null,'/memory' from core.memories where sensitivity='normal'
     union all select 'dataset',id,name,origin,'lens','/lens/datasets' from eval.datasets
     ) s where strpos(lower(title||' '||snippet),lower(:q))>0 order by title,id""",
         q=q,

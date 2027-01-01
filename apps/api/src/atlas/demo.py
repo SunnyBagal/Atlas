@@ -1,8 +1,11 @@
-"""Only remove untouched seeded data. Preserve owner revisions and all run history."""
+"""Only remove sample data. Preserve the owner's records, revisions and all run history."""
 
 import asyncio
 
+from atlas.agents.helm.demo import clear_demo as clear_helm
 from atlas.agents.lens.datasets import Upload, add
+from atlas.agents.radar.demo import clear_demo as clear_radar
+from atlas.agents.signal.demo import clear_demo as clear_signal
 from atlas.core.db import ROOT, engine, execute, first
 
 DEMO_ID = "1cd1c3c7-b647-4d1b-985d-086944474042"
@@ -29,6 +32,8 @@ async def seed_demo(db):
 
 async def reset():
     async with engine.begin() as db:
+        for clear in (clear_helm, clear_signal, clear_radar):
+            await clear(db)
         await execute(
             db,
             """delete from eval.datasets where id=:id and is_demo
