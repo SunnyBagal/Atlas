@@ -2420,6 +2420,49 @@
         "title": "BuildHistory",
         "type": "object"
       },
+      "BuildInboxItem": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "from": {
+            "enum": [
+              "helm",
+              "forge",
+              "prism",
+              "vector",
+              "signal",
+              "foundry",
+              "radar",
+              "lens",
+              "loom"
+            ],
+            "title": "From",
+            "type": "string"
+          },
+          "handoff_id": {
+            "format": "uuid",
+            "title": "Handoff Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handoff_id",
+          "from",
+          "note",
+          "artifacts"
+        ],
+        "title": "BuildInboxItem",
+        "type": "object"
+      },
       "BuildIndexEntry": {
         "properties": {
           "language": {
@@ -6957,7 +7000,12 @@
               "publication",
               "product",
               "work_item",
-              "adr"
+              "adr",
+              "paper",
+              "paper_review",
+              "experiment",
+              "product_decision",
+              "memo"
             ],
             "title": "Kind",
             "type": "string"
@@ -12042,6 +12090,33 @@
         "title": "ListPage[BuildEvidence]",
         "type": "object"
       },
+      "ListPage_BuildInboxItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BuildInboxItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[BuildInboxItem]",
+        "type": "object"
+      },
       "ListPage_BuildIndexEntry_": {
         "properties": {
           "items": {
@@ -13147,6 +13222,33 @@
           "items"
         ],
         "title": "ListPage[Run]",
+        "type": "object"
+      },
+      "ListPage_SavedSnapshot_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedSnapshot"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListPage[SavedSnapshot]",
         "type": "object"
       },
       "ListPage_SearchHit_": {
@@ -20750,6 +20852,63 @@
           }
         },
         "summary": "Attach",
+        "tags": [
+          "build"
+        ]
+      }
+    },
+    "/api/build/inbox": {
+      "get": {
+        "description": "Work of other agents that the owner approved for FOUNDRY, the newest first.",
+        "operationId": "inbox_api_build_inbox_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Cursor",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_BuildInboxItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inbox",
         "tags": [
           "build"
         ]
@@ -29202,6 +29361,73 @@
           }
         },
         "summary": "Delete Publication",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/api/content/publications/{id}/metrics": {
+      "get": {
+        "description": "Every measurement of one post, the newest first. Analytics uses the newest.",
+        "operationId": "measurements_api_content_publications__id__metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Cursor",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage_SavedSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Measurements",
         "tags": [
           "content"
         ]

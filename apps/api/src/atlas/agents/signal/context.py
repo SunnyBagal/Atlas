@@ -14,6 +14,7 @@ from atlas.core.secrets import mask
 
 from .drafts import has_open
 from .ideas import INBOX, get_idea
+from .metrics import many
 from .publishing import analytics, get_publication
 from .store import get_draft, load_voice, today
 
@@ -162,7 +163,10 @@ async def next_actions(db) -> list[dict]:
     )
     if unmeasured["n"]:
         out.append(
-            action("Import results", f"{unmeasured['n']} posts have no numbers yet")
+            action(
+                "Import results",
+                f"{many(unmeasured['n'], 'post has', 'posts have')} no numbers yet",
+            )
         )
     if not await first(db, "select id from content.ideas limit 1"):
         out.append(action("Save a first idea", "A note about something you learned"))

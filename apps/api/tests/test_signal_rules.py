@@ -217,6 +217,28 @@ def test_ordinary_words_are_not_unclear_numbers(text):
         ("In 2026 $100 was saved", [(2026, ""), (100, "usd")]),
         ("40\u0301%", [(40, "%")]),
         ("40\n%", [(40, "")]),
+        ("10-20k", [(10000, ""), (20000, "")]),
+        ("$5-10 million", [(5e6, "usd"), (1e7, "usd")]),
+        ("$5-$10 million", [(5e6, "usd"), (1e7, "usd")]),
+        ("1\u20132 billion users", [(1e9, ""), (2e9, "")]),
+        ("5-10 thousand ms", [(5000, "ms"), (10000, "ms")]),
+        ("between 5 and 10 million", [(5e6, ""), (1e7, "")]),
+        ("10k-20k", [(10000, ""), (20000, "")]),
+        ("2026-10 million", [(2026, ""), (1e7, "")]),
+        ("100 and 50% passed", [None, (50, "%")]),
+        ("10, 20 and 30%", [None, None, (30, "%")]),
+        ("between 10 and 20%", [(10, "%"), (20, "%")]),
+        ("10% and 20%", [(10, "%"), (20, "%")]),
+        ("3 runs and 9 seeds", [(3, ""), (9, "")]),
+        ("In 2026, 50% passed", [(2026, ""), (50, "%")]),
+        ("in 2026 100 users", [(2026, ""), (100, "")]),
+        ("1 000", [None]),
+        ("1 000 ms", [None]),
+        ("10 20", [(10, ""), (20, "")]),
+        ("In 2026 $ 50", [None, None]),
+        ("In 2026 $50", [(2026, ""), (50, "usd")]),
+        ("It costs 5 $. 50 files", [(5, "usd"), (50, "")]),
+        ("It costs 5 $\n50 files", [(5, "usd"), (50, "")]),
     ],
 )
 def test_how_numbers_are_read(text, values):
@@ -290,6 +312,22 @@ AMBIGUOUS = [
     "$5 to 7 users",  # a price range, or money for 7 users
     "fell -forty percent",
     "five-ten percent",  # a range or a wrong number word
+    "100 and {b} passed",  # does the unit belong to both?
+    "10, 20 and {b}",
+    "10, 20, and {b}",
+    "10, 20, {b}",
+    "ten or {b}",
+    "grew from 5 to 10 million",  # from 5, or from 5 million?
+    "5 \u2192 10 million",
+    "$5 to 10 million users",
+    "5, 10 and 20k users",
+    "500-10k users",
+    "1 000",  # one number or two
+    "1\u00a0000 files",
+    "$12 500.75",
+    "1 000 000 ms",
+    "In 2026 $ 50",  # the sign may belong to either
+    "5 \u20ac 50",
     "\u216b",  # numerals without a certain value
     "\u56db\u5341%",
     "10\u00b2",
@@ -326,6 +364,8 @@ def generated(rng, unit, minus=""):
     join = rng.choice(JOIN)
     if first in WORDS and join == "-":  # "forty-12" is a name
         join = " to "
+    if second in ("7k", "2 million") and first not in ("1,000", "12,50,000", second):
+        first = "1,000"  # "40-7k" has no clear size, see AMBIGUOUS
     left = first if minus == "" and rng.random() < 0.3 else None
     return (
         start
@@ -349,6 +389,7 @@ def test_every_sentence_matches_itself():
 
 @pytest.mark.parametrize("form", AMBIGUOUS, ids=ascii)
 def test_ambiguous_forms_never_match(form):
+    # None of these may be confirmed by a source with the same or another reading.
     rng = random.Random(312)
     for _ in range(50):
         a, b = (rng.choice(["3", "12", "2.5", "1,000"]) + "%" for _ in "ab")
@@ -550,7 +591,51 @@ def test_built_in_edits_add_nothing():
     assert writing.revise("shorten", "It is really very fast.", "") == "It is fast."
     assert writing.revise("precise", "A revolutionary parser.", "") == "A parser."
     assert writing.revise("shorten", "Really", "") == "Really"
-    assert writing.revise("evidence", "It works.", "Log") == "It works. (Source: Log)"
+    note = writing.source_note("Log", None)
+    assert writing.revise("evidence", "It works. ", note) == "It works. (Source: Log)"
+
+
+def test_only_the_note_that_names_a_known_source_is_no_claim():
+    note = writing.source_note("Run 3. We won 50%", "https://example.com/a")
+    text = f"Calm words. {note}"
+    assert claims.find_claims(text, [note]) == []
+    assert claims.reconcile([], [("a", text)], [note]) == []
+    for other in (
+        text,  # no such source
+        text.replace("50", "90"),
+        "Calm words. (Source: we are 50% faster)",
+        f"{note} We won 50%",
+        f"We won 50% {note}",
+    ):
+        named = [] if other == text else [note]
+        found = [c.text for c in claims.reconcile([], [("a", other)], named)]
+        assert found and "%" in "".join(found), other
+    # An older draft that listed it loses that statement, and only that one.
+    old = claims.reconcile([], [("a", f"We won 9 times. {note}")])
+    kept = claims.reconcile(old, [("a", f"We won 9 times. {note}")], [note])
+    assert [c.text for c in kept if c.status != "reworded"] == ["We won 9 times."]
+
+
+@pytest.mark.parametrize("format", ["post", "thread", "log", "linkedin"])
+def test_built_in_draft_uses_shared_work_when_the_note_has_no_fact(format):
+    shared = "# Release one\n- 40 files were parsed.\n- The reader is open."
+    w = writing.compose(format, "Parser", "This surprised me.", shared, 280)
+    text = "\n".join(w.blocks)
+    assert "This surprised me." in text and "40 files were parsed." in text
+    w = writing.compose(format, "Parser", "We ran 3 tests.", shared, 280)
+    assert "40" not in "\n".join([*w.blocks, *(h.text for h in w.hooks)])
+    assert "40 files" in writing.compose(format, "Parser", "", shared, 280).blocks[0]
+
+
+def test_one_or_many():
+    assert [metrics.many(n, "post") for n in (0, 1, 2)] == [
+        "0 posts",
+        "1 post",
+        "2 posts",
+    ]
+    text = " ".join(metrics.notes([post("post", 0.1), post("post", None)]))
+    assert "1 of 2 posts has no known rate and is in no median." in text
+    assert "Small sample: 1 post with a known rate." in text
 
 
 def test_half_a_secret_is_still_found_and_private_parts_come_back():

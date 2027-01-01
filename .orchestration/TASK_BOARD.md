@@ -25,5 +25,6 @@
 | T-402 | RADAR backend | P0 | atlas-helm t1b9 | phase 4 | agents/radar, 008 | tasks/T-401.md | IN_PROGRESS | - | - |
 | T-403 | PRISM screens | P0 | atlas-curriculum t1b7 | phase 4 | features/research | tasks/T-403.md | IN_PROGRESS | - | - |
 | T-404 | RADAR screens | P0 | atlas-ui t1b6 | phase 4 | features/intel | tasks/T-403.md | IN_PROGRESS | - | - |
-| T-405 | Shared model helper, number rules, follow-ups | P1 | atlas-vector t1b8 | phase 4 | core/assist.py, core/numbers.py | tasks/T-405.md | IN_PROGRESS | - | - |
+| T-405 | Shared model helper, number rules, follow-ups | P1 | atlas-vector t1b8 | phase 4 | core/assist.py, core/numbers.py | tasks/T-405.md | COMPLETED | - | - |
+| T-406 | PRISM: PDF text, arXiv, citations | P0 | atlas-vector t1b8 | T-405 | prism/extract*, arxiv, citations | tasks/T-406.md | IN_PROGRESS | - | - |
 | T-5xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |

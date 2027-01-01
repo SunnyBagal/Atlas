@@ -8,6 +8,7 @@ from sqlalchemy import text
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, check, conflict, encode, execute, one, rows
 from atlas.core.models import ListPage
+from atlas.core.records import ART
 
 from . import models as m
 from . import repos, rules
@@ -247,3 +248,26 @@ async def amend_decision(id: UUID, body: m.BuildAdrPatch, db: DB, once: Once):
     await validate_decision(db, data)
     await s.log(db, "updated", "adr", id)
     return await once.save(await s.update(db, "adrs", id, data.model_dump()))
+
+
+@router.get("/inbox", response_model=ListPage[m.BuildInboxItem])
+async def inbox(db: DB, page: Page):
+    """Work of other agents that the owner approved for FOUNDRY, the newest first."""
+    found = await page.query(
+        db,
+        """select h.id handoff_id,h.sender as "from",h.note,array_agg(x.artifact_id order by x.artifact_id) ids
+    from core.handoffs h join core.approvals p on p.id=h.approval_id and p.status='approved'
+    join core.handoff_artifacts x on x.handoff_id=h.id
+    where h.recipient='foundry' and h.status in ('accepted','completed') and h.hop_count=1
+    group by h.id order by h.created_at desc,h.id""",
+    )
+    ids = [i for item in found["items"] for i in item["ids"]]
+    known = {
+        a["id"]: a
+        for a in await rows(
+            db, f"select {ART} from core.artifacts where id=any(:ids)", ids=ids
+        )
+    }
+    for item in found["items"]:
+        item["artifacts"] = [known[i] for i in item.pop("ids")]
+    return found

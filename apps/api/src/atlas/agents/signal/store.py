@@ -14,7 +14,7 @@ from atlas.core.records import read_artifact
 from . import claims, flags
 from .counting import count
 from .models import VoiceInput, merge
-from .writing import LIMITED, Part, fingerprint
+from .writing import LIMITED, Part, fingerprint, source_note
 
 VOICE = ",".join(VoiceInput.model_fields)
 JSON = {"hooks", "blocks"}
@@ -123,6 +123,9 @@ def blockers(draft: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
+SOURCES = "select artifact_id,private,title,url from content.idea_sources where idea_id=:i order by position"
+
+
 async def _mismatch(db, claim: dict[str, Any], shared: list[str]) -> list[str]:
     """Numbers the source lacks. Without an artifact there is nothing to compare."""
     if claim["source_artifact_id"]:
@@ -145,7 +148,7 @@ async def recheck(db, id: UUID) -> None:
     )
     sources = await rows(
         db,
-        "select artifact_id,private from content.idea_sources where idea_id=:i order by position",
+        SOURCES,
         i=draft["idea_id"],
     )
     voice = await load_voice(db)
@@ -178,10 +181,11 @@ async def _check_claims(db, id, blocks, sources) -> None:
         claims.Claim(str(c["block_id"]), c["text"], c["status"], key, c["by_owner"])
         for key, c in stored.items()
     ]
+    named = [source_note(s["title"], s["url"]) for s in sources if not s["private"]]
     texts = [(b["id"], f"{b['text']}\n{b['alt_text'] or ''}") for b in blocks]
     present = {b["id"] for b in blocks}
     kept = []
-    for position, c in enumerate(claims.reconcile(old, texts), 1):
+    for position, c in enumerate(claims.reconcile(old, texts, named), 1):
         if c.block_id not in present:
             continue
         was = stored.get(c.id or "")
@@ -323,7 +327,7 @@ async def save_blocks(db, id: UUID, blocks: list[dict[str, Any]], reason: str) -
     ]
     sources = await rows(
         db,
-        "select artifact_id from content.idea_sources where idea_id=:i order by position",
+        SOURCES,
         i=draft["idea_id"],
     )
     await _check_claims(db, id, shown, sources)

@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from atlas.core.secrets import MASK, mask, scan
 
-from .claims import numbers, sentences
+from .claims import holds_fact, numbers, sentences
 from .counting import measure
 from .flags import HYPE
 
@@ -126,7 +126,10 @@ def _pack(facts: list[str], limit: int, most: int) -> list[list[str]]:
 
 def compose(format: str, title: str, note: str, sources: str, limit: int) -> Written:
     title = mask(title)
-    facts = (_facts(note) or _facts(sources) or [title])[:40]
+    facts = _facts(note)
+    if not any(map(holds_fact, facts)):
+        facts += [f for f in _facts(sources) if f not in facts]
+    facts = facts[:40] or [title]
     hooks = [
         Hook(facts[0], "observation"),
         Hook(f"What is behind this: {title}?", "question"),
@@ -157,10 +160,15 @@ SHORTER = {
 }
 
 
+def source_note(title: str, url: str | None) -> str:
+    """Names a source in the text. Checking knows exactly this form."""
+    return f"(Source: {mask(title + (f', {url}' if url else ''))})"
+
+
 def revise(action: str, before: str, source: str) -> str:
     """Only removes empty words, or names the source. It never adds a fact."""
     if action == "evidence":
-        return f"{before.rstrip()} (Source: {source})"
+        return f"{before.rstrip()} {source}"
     text = FILLER.sub("", before)
     if action == "precise":
         text = HYPE.sub("", text)

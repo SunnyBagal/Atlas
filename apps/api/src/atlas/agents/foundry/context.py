@@ -111,12 +111,48 @@ TECHNICAL = re.compile(
 )
 
 
+# Folders at the top of a disk. Any other single word after a slash is no file.
+ROOTS = frozenset(
+    [
+        "applications",
+        "bin",
+        "boot",
+        "cores",
+        "dev",
+        "etc",
+        "home",
+        "lib",
+        "library",
+        "media",
+        "mnt",
+        "network",
+        "opt",
+        "private",
+        "proc",
+        "root",
+        "run",
+        "sbin",
+        "srv",
+        "sys",
+        "system",
+        "tmp",
+        "users",
+        "usr",
+        "var",
+        "volumes",
+    ]
+)
+
+
 def _reference(match: re.Match[str]) -> str:
     token = match[0]
     if match["web"]:
         return token
     if match["relative"] or match["absolute"]:
         path = token.rstrip(".:")
+        word = re.fullmatch(r"/([a-z][a-z0-9-]{0,39})", path, re.IGNORECASE)
+        if word and word[1].casefold() not in ROOTS:
+            return token  # a command or a web route, such as "/help"
         if match["relative"]:
             leaf = path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
             if not (

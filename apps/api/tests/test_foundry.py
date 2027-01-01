@@ -1277,3 +1277,56 @@ async def test_distinct_masked_approval_titles(client):
             "NOTE_MARK",
         )
     )
+
+
+async def test_inbox_shows_only_work_approved_for_foundry(client):
+    from atlas.core.db import execute
+    from atlas.core.records import artifact
+
+    async def share(to, decision, text):
+        async with engine.begin() as db:
+            a = await artifact(db, "prism", "summary", text, text, None)
+        h = await client.post(
+            "handoffs",
+            json={
+                "to": to,
+                "artifact_ids": [str(a["id"])],
+                "intent": "share",
+                "note": f"Note {text}",
+                "expected_output": "An idea",
+            },
+        )
+        assert h.status_code == 200, h.text
+        if decision:
+            pending = (await client.get("approvals?status=pending")).json()["items"]
+            url = f"approvals/{pending[0]['id']}/decision"
+            body = {"decision": decision, "payload_hash": pending[0]["payload_hash"]}
+            answer = await client.post(url, json=body)
+            assert answer.status_code == 200, answer.text
+        return h.json()["id"], str(a["id"])
+
+    c = client
+    assert (await call(c, "inbox"))["items"] == []
+    first = await share("foundry", "approve", "one")
+    await share("foundry", "reject", "two")
+    await share("signal", "approve", "three")
+    second = await share("foundry", "approve", "four")
+    await share("foundry", None, "waiting")
+    items = (await call(c, "inbox"))["items"]
+    assert [(i["handoff_id"], i["artifacts"][0]["id"]) for i in items] == [
+        second,
+        first,
+    ]
+    assert items[0]["from"] == "prism" and items[0]["note"] == "Note four"
+    # The approval and the handoff must both say yes.
+    for sql, left in (
+        ("update core.handoffs set status='rejected' where id=:i", [first]),
+        (
+            "update core.approvals set status='rejected' where id=(select approval_id from core.handoffs where id=:i)",
+            [],
+        ),
+    ):
+        async with engine.begin() as db:
+            await execute(db, sql, i=(second if left else first)[0])
+        items = (await call(c, "inbox"))["items"]
+        assert [(i["handoff_id"], i["artifacts"][0]["id"]) for i in items] == left

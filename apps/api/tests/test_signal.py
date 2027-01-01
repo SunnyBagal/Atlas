@@ -861,6 +861,52 @@ async def test_evidence_never_names_a_private_source(client):
     assert p["after"] == "Parsers are fun. (Source: Docs, https://example.com/a)"
 
 
+async def test_a_named_source_is_no_claim_until_it_is_private(client):
+    source = {"kind": "link", "title": "We won 50%", "url": "https://example.com/a"}
+    idea = await add_idea(client, sources=[source])
+    d = await by_hand(client, "Parsers are fun.", idea_id=idea["id"])
+    p = await propose(client, d, "evidence")
+    assert p["new_claims"] == []
+    path = f"content/drafts/{d['id']}"
+    d = await ok(
+        client.post(f"content/proposals/{p['id']}", json={"decision": "accept"})
+    )
+    assert "(Source: We won 50%" in d["blocks"][0]["text"] and d["claims"] == []
+    own = d["blocks"][0] | {"text": "Parsers are fun. (Source: we won 90%)"}
+    own.pop("count", None)
+    d = await put(client, d, [{"id": own["id"], "text": own["text"]}])
+    assert [c["text"] for c in d["claims"]] == ["(Source: we won 90%)"]
+    assert (await ok(client.get(path)))["claims"]
+
+
+async def test_every_measurement_is_listed(client):
+    p = await publish(client, await ready_post(client), 7)
+    other = await publish(client, None, 9)
+    days = [str(TODAY - timedelta(days=n)) for n in (0,)]
+    row = {"publication_id": p["id"], "measured_on": days[0], "source": "manual"}
+    numbers = {"impressions": 100, "likes": None}
+    await ok(client.post("content/metrics", json={"rows": [row | numbers]}))
+    url = "content/publications/{}/metrics"
+    found = await ok(client.get(url.format(p["id"])))
+    assert [(m["impressions"], m["likes"]) for m in found["items"]] == [(100, None)]
+    assert (await ok(client.get(url.format(other["id"]))))["items"] == []
+    async with engine.begin() as db:
+        # An older day, which the API refuses for a post of today.
+        await execute(
+            db,
+            "update content.publications set published_on=published_on-9 where id=:i",
+            i=p["id"],
+        )
+    older = row | {"measured_on": str(TODAY - timedelta(days=3)), "impressions": 5}
+    await ok(client.post("content/metrics", json={"rows": [older]}))
+    found = (await ok(client.get(url.format(p["id"]))))["items"]
+    assert [m["impressions"] for m in found] == [100, 5] and found[1]["id"]
+    await ok(client.delete(f"content/metrics/{found[0]['id']}"), 204)
+    assert len((await ok(client.get(url.format(p["id"]))))["items"]) == 1
+    missing = "00000000-0000-0000-0000-000000000000"
+    await fails(client.get(url.format(missing)), 404)
+
+
 # Publications, calendar and numbers
 
 

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from atlas.core.models import Input, Run
+from atlas.core.models import Artifact, Input, Run, Slug
 
 Title = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
@@ -489,3 +489,10 @@ class BuildSuggestion(BaseModel):
 class BuildGeneration(BaseModel):
     suggestion: BuildSuggestion
     run: Run
+
+
+class BuildInboxItem(BaseModel):
+    handoff_id: UUID
+    sender: Slug = Field(alias="from")
+    note: str
+    artifacts: list[Artifact]

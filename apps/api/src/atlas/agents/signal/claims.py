@@ -8,7 +8,7 @@ number that appears in a source only means that the number appears there.
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Literal
@@ -119,8 +119,36 @@ def is_claim(sentence: str) -> bool:
     )
 
 
-def find_claims(text: str) -> list[Sentence]:
-    return [s for s in sentences(text) if is_claim(s.text)]
+def holds_fact(sentence: str) -> bool:
+    """Something to write about. "This surprised me" is a statement, but no fact."""
+    bare = LINK.sub(" ", sentence.replace("\u2019", "'"))
+    return bool(
+        numbers(bare)
+        or any(p.search(bare) for p in (COMPARISON, SUPERLATIVE, RESULT, DID))
+    )
+
+
+def _judged(text: str, named: Collection[str]) -> list[tuple[Sentence, bool]]:
+    """Each sentence, and whether it is a claim. `named` holds the exact notes that
+    name a source, such as "(Source: Docs)". Any other text in brackets counts."""
+    spans = [
+        (m.start(), m.end())
+        for note in named
+        if note in text
+        for m in re.finditer(re.escape(note), text)
+    ]
+    return [
+        (
+            s,
+            is_claim(s.text)
+            and not any(low <= s.start and s.end <= high for low, high in spans),
+        )
+        for s in sentences(text)
+    ]
+
+
+def find_claims(text: str, named: Collection[str] = ()) -> list[Sentence]:
+    return [s for s, claim in _judged(text, named) if claim]
 
 
 # Keeping claims through an edit
@@ -147,13 +175,16 @@ def _alike(a: str, b: str) -> float:
     return matcher.ratio()
 
 
-def reconcile(old: list[Claim], blocks: list[tuple[str, str]]) -> list[Claim]:
+def reconcile(
+    old: list[Claim], blocks: list[tuple[str, str]], named: Collection[str] = ()
+) -> list[Claim]:
     """Claims of the new text. `blocks` is (id, text) in order.
 
     The same sentence keeps its state, wherever it moved. A changed sentence keeps
     its claim but is stale. A sentence that no longer claims anything is reworded.
     """
-    fresh = _listed(old, blocks)
+    judged = [(b, s.text, claim) for b, t in blocks for s, claim in _judged(t, named)]
+    fresh = _listed(old, judged)
     left = list(old)
     result: list[Claim | None] = [None] * len(fresh)
 
@@ -193,15 +224,13 @@ def reconcile(old: list[Claim], blocks: list[tuple[str, str]]) -> list[Claim]:
             if result[i] is None and pool[k] in left:
                 take(i, pool[k], "stale")
     done = [r or f for r, f in zip(result, fresh, strict=True)]
-    plain = Counter(
-        (b, s.text) for b, t in blocks for s in sentences(t) if not is_claim(s.text)
-    )
+    plain = Counter((b, text) for b, text, claim in judged if not claim)
     return done + list(_reworded(left, plain))
 
 
-def _listed(old: list[Claim], blocks: list[tuple[str, str]]) -> list[Claim]:
+def _listed(old: list[Claim], judged: list[tuple[str, str, bool]]) -> list[Claim]:
     """Sentences that the code finds, and those that the owner listed, in order."""
-    found = [(b, s.text, is_claim(s.text)) for b, t in blocks for s in sentences(t)]
+    found = list(judged)
     for c in [c for c in old if c.by_owner]:
         # The owner called it a statement, so a changed one is still a statement.
         free = [i for i, (_, _, listed) in enumerate(found) if not listed]

@@ -9,10 +9,11 @@
 | `apps/api/src/atlas/agents/helm/`, `migrations/versions/004_chief.py`, `tests/test_helm*` | atlas-helm (T-202) |
 | `agents/signal/`, `migrations/versions/005_content.py`, `tests/test_signal*` | atlas-helm (T-301) |
 | `agents/foundry/`, `migrations/versions/006_build.py`, `tests/test_foundry*` | Codex (T-302) |
-| `agents/prism/`, `007_research.py`, `tests/test_prism*` | Codex (T-401) |
+| `agents/prism/` except the next row, `007_research.py`, `tests/test_prism*` | Codex (T-401) |
+| `agents/prism/extract*.py`, `arxiv.py`, `citations.py` and their tests | atlas-vector (T-406) |
 | `agents/radar/`, `008_intel.py`, `tests/test_radar*` | atlas-helm (T-402) |
 | `features/research/`, `api/research.ts`, `fixtures/research.ts` | atlas-curriculum (T-403) |
-| `core/assist.py`, `core/numbers.py`, `agents/vector/`, `agents/signal/`, `agents/foundry/` | atlas-vector (T-405) |
+| `core/assist.py`, `core/numbers.py`, `agents/vector/`, `agents/signal/`, `agents/foundry/` | orchestrator (after T-405) |
 | `apps/api/src/atlas/core/secrets.py`, `agents/plugin.py` | orchestrator |
 | `apps/web/` except `features/build/`, `api/build.ts`, `fixtures/build.ts`, `test/build.test.tsx` (T-304, atlas-curriculum) | atlas-ui |
 | `curriculum/` | atlas-curriculum |

@@ -240,6 +240,11 @@ def comparison(found: list[Group]) -> tuple[bool, str]:
     )
 
 
+def many(n: int, one: str, more: str | None = None) -> str:
+    """ "1 post", "2 posts"."""
+    return f"{n} {one if n == 1 else more or one + 's'}"
+
+
 def notes(posts: list[Measured]) -> list[str]:
     """The limits of these numbers, named every time they apply."""
     if not posts:
@@ -248,16 +253,16 @@ def notes(posts: list[Measured]) -> list[str]:
     known = [p for p in posts if p.value is not None]
     if len(known) < len(posts):
         result.append(
-            f"{len(posts) - len(known)} of {len(posts)} posts have no known rate and are in no median."
+            f"{len(posts) - len(known)} of {many(len(posts), 'post')} {'has' if len(posts) - len(known) == 1 else 'have'} no known rate and {'is' if len(posts) - len(known) == 1 else 'are'} in no median."
         )
     if len(known) < 2 * NEEDED:
-        result.append(f"Small sample: {len(known)} posts with a known rate.")
+        result.append(f"Small sample: {many(len(known), 'post')} with a known rate.")
     if len({p.published_on for p in known}) > 1:
         result.append("The posts were published on different dates.")
     ages = {(p.measured_on - p.published_on).days for p in known if p.measured_on}
     if len(ages) > 1:
         result.append(
-            f"They were measured at different ages, from {min(ages)} to {max(ages)} days."
+            f"They were measured at different ages, from {min(ages)} to {many(max(ages), 'day')}."
         )
     if len({p.platform for p in known}) > 1:
         result.append("The posts are from platforms that count differently.")

@@ -38,6 +38,9 @@ from atlas.agents.foundry.context import prose
         "Commit to weekly updates.",
         "We built Dockerfile and Makefile support.",
         "We use " + "a" * 41 + " as a test string.",
+        "Type /help to see the list.",
+        "The page is /settings.",
+        "Try /new-task, then /Done!",
     ],
 )
 def test_prose_stays_intact(sentence):
@@ -57,6 +60,13 @@ def test_prose_stays_intact(sentence):
         'Traceback (most recent call last):\n  File "src/main.py", line 7\n    run()\nValueError: synthetic',
         "~~~sh\necho synthetic\n~~~",
         "/opt/bin/runner",
+        "/etc",
+        "/Users",
+        "/private",
+        "/help.py",
+        "/help/me/secret",
+        "~/help",
+        "./help",
         "~/Documents/private",
         "./local",
         r"..\build\run",

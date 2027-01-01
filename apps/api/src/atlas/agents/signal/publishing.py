@@ -346,9 +346,24 @@ async def save_metrics(body: MetricRows, db: DB):
         [i.model_dump() for i in saving],
     )
     await note(
-        db, "imported", "metrics", ids[0], f"{len(body.rows)} measurements saved"
+        db,
+        "imported",
+        "metrics",
+        ids[0],
+        f"{metrics.many(len(body.rows), 'measurement')} saved",
     )
     return {"items": saving}
+
+
+@router.get("/publications/{id}/metrics", response_model=ListPage[SavedSnapshot])
+async def measurements(id: UUID, db: DB, page: Page):
+    """Every measurement of one post, the newest first. Analytics uses the newest."""
+    await get_publication(db, id)
+    return await page.query(
+        db,
+        f"select id,{SNAPSHOT} from content.metric_snapshots where publication_id=:i order by measured_on desc,id",
+        i=id,
+    )
 
 
 @router.delete("/metrics/{id}", status_code=204)

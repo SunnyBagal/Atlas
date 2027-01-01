@@ -9,6 +9,7 @@ number that appears in a source only means that the number appears there.
 import re
 import unicodedata
 from dataclasses import dataclass
+from itertools import pairwise
 
 Key = tuple[float | str, str]
 
@@ -132,6 +133,12 @@ RANGE = re.compile(
     re.IGNORECASE,
 )
 SPAN = re.compile(r"\b(?:from|between)\s+$", re.IGNORECASE)
+BETWEEN = re.compile(r"\bbetween\s+$", re.IGNORECASE)
+# "10, 20 and 30%": does the unit belong to all of them, or only to the last?
+LISTED = re.compile(
+    r"(?P<comma>,[^\S\n]*)?(?P<word>\s*(?:and|or|vs\.?|versus)\s*)?", re.IGNORECASE
+)
+NO_UNIT = ("", "name", "ordinal")
 
 
 def _words_value(text: str) -> float | None:
@@ -202,18 +209,109 @@ def _readable(text: str) -> tuple[str, list[str]]:
     return SPACES.sub(" ", text), unclear
 
 
+@dataclass
+class _Found:
+    """A number while its neighbours are still being read."""
+
+    number: Number
+    start: int
+    end: int
+    size: float = 1  # 1000 for "10k", a million for "ten million"
+    front: bool = False  # the unit stands in front: "$50"
+    group: bool = False  # "1" in "1 000": more digits may follow
+
+    def value(self) -> float | None:
+        key = self.number.key
+        if key and isinstance(key[0], (int, float)) and key[1] not in NO_UNIT[1:]:
+            return key[0]
+        return None
+
+    def unit(self) -> str:
+        return self.number.key[1] if self.number.key else ""
+
+    def doubt(self) -> None:
+        self.number = Number(self.number.text, None)
+
+    def lacks_size(self, other: "_Found") -> bool:
+        """ "5" in "5-10 million". A number from 1000 up is complete."""
+        value = self.value()
+        return (
+            value is not None
+            and abs(value) < 1000
+            and self.size == 1
+            and other.size > 1
+            and other.value() is not None
+            and (self.unit() == "" or self.front)
+        )
+
+    def lacks_unit(self, other: "_Found") -> bool:
+        return (
+            self.value() is not None
+            and self.unit() == ""
+            and other.unit() not in NO_UNIT
+        )
+
+
+def _share_size(text: str, found: list[_Found]) -> None:
+    """ "10-20k" is 10,000 to 20,000. "From 5 to 10 million" may start at 5."""
+    for i in range(len(found) - 2, -1, -1):
+        a, b = found[i], found[i + 1]
+        link = RANGE.fullmatch(text[a.end : b.start])
+        if not link or not a.lacks_size(b):
+            continue
+        before = text[max(0, a.start - 16) : a.start]
+        word = (link["word"] or "").lower()
+        if word not in ("", "to", "from") and not SPAN.search(before):
+            continue  # a list
+        value, upper = a.value() or 0, abs(b.value() or 0) / b.size
+        clear = BETWEEN.search(before) if word else not re.search("[>\u2192]", link[0])
+        if clear and abs(value) < upper and a.number.key:
+            key = (round(value * b.size, 9), a.number.key[1])
+            a.number, a.size = Number(a.number.text, key), b.size
+        else:
+            a.doubt()
+            if a.front and b.unit() == "":
+                b.doubt()  # "$5 to 10 million users": money or users
+
+
+def _doubt_lists(text: str, found: list[_Found]) -> None:
+    """ "100 and 50% passed", "10, 20 and 30%": only the last number is clear."""
+    for last in range(len(found) - 1, 0, -1):
+        b = found[last]
+        items: list[_Found] = []
+        word = False
+        for a in reversed(found[:last]) if b.unit() or b.size > 1 else ():
+            link = LISTED.fullmatch(text[a.end : (items[-1] if items else b).start])
+            if not link or not (link["comma"] or link["word"]):
+                break
+            if not (a.lacks_unit(b) or a.lacks_size(b)):
+                break
+            # Only the last two are joined by a word.
+            if link["word"] and items:
+                break
+            word = word or bool(link["word"] and not link["comma"])
+            items.append(a)
+        if len(items) == 1:
+            before = text[max(0, items[0].start - 16) : items[0].start]
+            # "In 2026, 50% passed" and "between 10 and 20%" are clear.
+            if not word or SPAN.search(before):
+                continue
+        for a in items:
+            a.doubt()
+
+
 def numbers(text: str) -> list[Number]:
     """Every number in the text, by value. Links and long identifiers are skipped."""
     text, unclear = _readable(text)
     marks = iter(unclear)
-    found: list[tuple[Number, int, int]] = []
-    before_it: set[int] = set()  # numbers with the unit in front: "$50"
+    found: list[_Found] = []
     for m in TOKEN.finditer(text):
         shown = next(marks) if m[0] == UNCLEAR else m[0].strip()
         key: Key | None = None
+        size = 1.0
         start = m.end() - len(m[0].lstrip())
         sign = m["sign"]
-        if sign and found and found[-1][2] == start:
+        if sign and found and found[-1].end == start:
             # "10%-20%": a dash directly between two numbers is a range.
             sign, start, shown = None, start + 1, shown[1:]
         if m["name"] or m["version"]:
@@ -225,21 +323,22 @@ def numbers(text: str) -> list[Number]:
             if m["tail"] or m["size"] in ("m", "b"):
                 key = (shown.lower(), "name")
             else:
-                value = float(m["digits"].replace(",", ""))
-                value *= MAGNITUDE.get((m["size"] or "").lower(), 1)
-                value *= SCALES.get((m["scale"] or "").lower(), 1)
+                size = MAGNITUDE.get((m["size"] or "").lower(), 1)
+                size *= SCALES.get((m["scale"] or "").lower(), 1)
+                value = float(m["digits"].replace(",", "")) * size
                 unit = UNITS.get((m["money"] or m["unit"] or "").lower(), "")
                 key = (round(-value if sign or m["minus"] else value, 9), unit)
         elif m["words"]:
             clear = _words_value(m["words"])
             if clear is not None:
+                size = SCALES.get(re.split(r"[\s-]+", m["words"].lower())[-1], 1)
                 key = (clear, UNITS.get((m["wunit"] or "").lower(), ""))
         elif m["times"]:
             key = (float(TIMES[m["times"].lower()]), "x")
         amount = key[0] if key else None
         if key and isinstance(amount, (int, float)) and key[1] != "ordinal":
             before = text[max(0, start - 16) : start]
-            gap = text[found[-1][2] : start] if found else "start"
+            gap = text[found[-1].end : start] if found else "start"
             # "10 -20" may be a range or a negative number.
             unsure = before[-1:] in _DASHES if sign else (m["minus"] or "")[-1:] == " "
             if (
@@ -250,37 +349,55 @@ def numbers(text: str) -> list[Number]:
                 key = None
             elif MINUS_WORD.search(before):
                 key = (-amount, key[1])
-        if m["money"]:
-            before_it.add(len(found))
-        found.append((Number(shown, key), start, m.end()))
+        if (m["unit"] or "") in tuple("$\u20b9\u20ac") and re.match(
+            r"[^\S\n]\.?\d", text[m.end() :][:3]
+        ):
+            key = None  # "In 2026 $ 50": the sign may belong to either number
+        elif found and found[-1].end == start - 1 and key and not sign:
+            after = found[-1].number.text[-1:] in tuple("$\u20b9\u20ac")
+            if after and m["digits"] and found[-1].number.key is None:
+                key = None
+        digits = m["digits"] or ""
+        plain = not (m["size"] or m["scale"] or m["unit"] or m["tail"])
+        group = bool(re.fullmatch(r"\d{1,3}", digits)) and plain
+        if (
+            found
+            and found[-1].group
+            and re.fullmatch(r"\d{3}(?:\.\d+)?", digits)
+            and not (sign or m["money"])
+            and text[found[-1].end : start] == " "
+        ):
+            # "1 000" is one number or two.
+            whole = Number(text[found[-1].start : m.end()].strip(), None)
+            found[-1] = _Found(whole, found[-1].start, m.end(), group=group)
+            continue
+        front = bool(m["money"])
+        found.append(_Found(Number(shown, key), start, m.end(), size, front, group))
+    _share_size(text, found)
+    _doubt_lists(text, found)
     # "$50 to 100": the second number has the unit in front of the first.
-    for i in range(len(found) - 1):
-        (a, first, end), (b, start, stop) = found[i], found[i + 1]
-        link = RANGE.fullmatch(text[end:start])
-        if not (i in before_it and link and a.key and b.key and b.key[1] == ""):
+    for a, b in pairwise(found):
+        link = RANGE.fullmatch(text[a.end : b.start])
+        if not (link and a.front and a.number.key and b.number.key):
+            continue
+        if b.number.key[1] != "":
             continue
         if (
             link["dash"]
-            or SPAN.search(text[max(0, first - 16) : first])
-            or not re.match(r"[\s-]*\w", text[stop : stop + 9])
+            or SPAN.search(text[max(0, a.start - 16) : a.start])
+            or not re.match(r"[\s-]*\w", text[b.end : b.end + 9])
         ):
-            found[i + 1] = (Number(b.text, (b.key[0], a.key[1])), start, stop)
-            before_it.add(i + 1)
+            b.number = Number(b.number.text, (b.number.key[0], a.unit()))
+            b.front = True
         elif link["word"].lower() == "to":
             # "$50 to 100 users" is a price range or a gift to 100 users.
-            found[i + 1] = (Number(b.text, None), start, stop)
+            b.doubt()
     # "from 120 to 40 ms": the first number has the unit of the second.
     for i in range(len(found) - 2, -1, -1):
-        (a, _, end), (b, start, _) = found[i], found[i + 1]
-        if (
-            a.key
-            and b.key
-            and a.key[1] == ""
-            and b.key[1] not in ("", "name", "ordinal")
-            and RANGE.fullmatch(text[end:start])
-        ):
-            found[i] = (Number(a.text, (a.key[0], b.key[1])), found[i][1], end)
-    return [n for n, _, _ in found]
+        a, b = found[i], found[i + 1]
+        if a.lacks_unit(b) and a.number.key and RANGE.fullmatch(text[a.end : b.start]):
+            a.number = Number(a.number.text, (a.number.key[0], b.unit()))
+    return [f.number for f in found]
 
 
 def missing_numbers(claim: str, sources: list[str]) -> list[str]:

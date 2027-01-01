@@ -14,6 +14,7 @@ from atlas.core.secrets import mask
 
 from .claims import find_claims
 from .drafts import start
+from .metrics import many
 from .models import (
     ContentDraft,
     ContentDraftRun,
@@ -44,6 +45,7 @@ from .writing import (
     read_revision,
     read_written,
     revise,
+    source_note,
 )
 
 router = APIRouter()
@@ -171,10 +173,12 @@ async def perform_draft(job):
         if len(hooks) < 2:
             unsure.append("Only one opening is left, because the others said the same.")
         if over := sum(b["count"]["over"] for b in saved["blocks"]):
-            unsure.append(f"{over} parts are longer than the limit.")
+            unsure.append(
+                f"{many(over, 'part is', 'parts are')} longer than the limit."
+            )
         label = "Built-in draft, no model was called. " if d["is_mock"] else ""
         return {
-            "summary": f"{label}{NAMES[d['format']]} draft with {len(blocks)} parts and {len(saved['claims'])} statements to confirm.",
+            "summary": f"{label}{NAMES[d['format']]} draft with {many(len(blocks), 'part')} and {many(len(saved['claims']), 'statement')} to confirm.",
             "uncertainties": unsure,
         }
 
@@ -340,7 +344,8 @@ async def perform_edit(job):
         if fresh["status"] != "generating" or after is None:
             return {"summary": "The text changed meanwhile, so nothing is proposed."}
         known = {s.text for s in find_claims(p["before"])}
-        new = [s.text for s in find_claims(after) if s.text not in known]
+        notes = [source_note(source["title"], source["url"])] if source else []
+        new = [s.text for s in find_claims(after, notes) if s.text not in known]
         await execute(
             db,
             "update content.proposals set after=:a,new_claims=:n,status='open' where id=:i",
@@ -352,18 +357,19 @@ async def perform_edit(job):
         if after == p["before"]:
             return {"summary": label + "There is nothing to change in this selection."}
         return {
-            "summary": f"{label}One change to review, with {len(new)} statements to confirm."
+            "summary": f"{label}One change to review, with {many(len(new), 'statement')} to confirm."
         }
 
     return commit
 
 
 async def _revise(job, p, source, quote) -> str:
+    if p["is_mock"]:
+        note = source_note(source["title"], source["url"]) if source else ""
+        return revise(p["action"], p["before"], note)
     named = ""
     if source:
         named = source["title"] + (f", {source['url']}" if source["url"] else "")
-    if p["is_mock"]:
-        return revise(p["action"], p["before"], mask(named))
     shown, parts = hidden(p["text"], p["start_at"], p["end_at"])
     data = {
         "text": shown,
