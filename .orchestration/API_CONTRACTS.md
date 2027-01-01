@@ -226,6 +226,8 @@ FOUNDRY idea -> brief -> slice -> ADR -> task -> prompt -> evidence -> shipped r
 9. **Release.** The checklist is edited with `PATCH {version, checklist:[{id?, text, state}]}`; items with source `evidence` cannot be set by hand (422). `share` answers with the Handoff.
 10. **Milestone status** = `"planned"|"active"|"done"|"dropped"`. At most one milestone of a product is `active`, and it is the product's `active_milestone_id`: setting another to active returns the earlier one to `planned` in the same call. `done` needs every item that is not cut to be done, else 422 `items_open` with their IDs.
 11. **Deleting a work item** that others depend on = 409 `has_dependents` with their IDs. Evidence is never edited; a wrong one is followed by a newer one.
+12. **Suggestion results.** `Suggestion` gains `dropped:int` (proposals left out because they broke a rule) and `reason|null` (why it failed, one plain sentence). `reason` never quotes the model's reply, the brief or a provider's raw error.
+13. **Shared summaries.** A release summary holds the finished items of its shipment checklist only. A work item shared with HELM or LENS may be open: its summary holds that one item with its actual status, and says clearly when it is not done. Blockers and dependencies are given as a count, not by title.
 
 # v3.1 amendments: SIGNAL (from T-303; these win over v3)
 `.orchestration/out/T-303-contract.md` A to M is accepted as written and is part of this contract, with these additions:
