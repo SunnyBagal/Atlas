@@ -20,21 +20,116 @@ BRIEF = (
     "platform",
     "decision",
 )
-# Field allowlists do most of the work. Remove pasted technical references
-# from prose too, including names after a private path masked by core.
+# Field projections decide which data may leave the workbench. A slash or
+# extension alone is common in prose, so inspect the whole reference once.
+FILE_SUFFIXES = frozenset(
+    [
+        "py",
+        "pyi",
+        "js",
+        "jsx",
+        "ts",
+        "tsx",
+        "mjs",
+        "cjs",
+        "java",
+        "rs",
+        "go",
+        "swift",
+        "rb",
+        "c",
+        "cpp",
+        "h",
+        "hpp",
+        "cc",
+        "cs",
+        "kt",
+        "kts",
+        "scala",
+        "css",
+        "scss",
+        "less",
+        "vue",
+        "html",
+        "htm",
+        "php",
+        "lua",
+        "sh",
+        "bash",
+        "zsh",
+        "ps1",
+        "sql",
+        "md",
+        "mdx",
+        "rst",
+        "txt",
+        "log",
+        "json",
+        "jsonl",
+        "toml",
+        "yaml",
+        "yml",
+        "csv",
+        "tsv",
+        "xml",
+        "ini",
+        "cfg",
+        "conf",
+        "pem",
+        "key",
+        "crt",
+        "db",
+        "sqlite",
+        "png",
+        "jpg",
+        "jpeg",
+        "svg",
+        "gif",
+        "webp",
+        "pdf",
+        "zip",
+        "gz",
+        "tar",
+        "lock",
+        "wasm",
+        "dart",
+        "ex",
+        "exs",
+        "svelte",
+    ]
+)
 TECHNICAL = re.compile(
-    r"(?s:\x60{3}.*?(?:\x60{3}|\Z)|\x60[^\x60\n]*\x60)"
-    r"|(?<!\w)(?:[a-f0-9]{40,64}|(?:commit|sha)\s*[:=]?\s*[a-f0-9]{7,64})\b"
-    r"|(?<![\w.~@+-])(?:[\w.~@+-]+)?[/\\](?:[\w.~@+-]+[/\\])*[\w.~@+-]+"
-    r"|(?<!\w)[\w.-]+\.(?:pyi?|tsx?|jsx?|java|rs|go|swift|rb|c|cpp|h|css|html|sql|md|txt|json|toml|yaml|yml|env|sh|log|csv|xml|pem|key)\b"
-    r"|(?<!\w)(?:Dockerfile|Makefile|\.env(?:\.[\w.-]+)?|[\w.-]+\.envrc)\b"
-    r"|(?m-i:^[ \t]*(?:def \w+\(|class \w+[:({]|import [\w.]+(?: as \w+)?$|from \S+ import |const \w+ =|function \w+\(|Traceback |at \S+\(|PASS |FAIL |pytest |git (?:show|diff|commit) ).*$)",
+    r"(?P<fence>\x60{3}|~{3})(?s:.*?)(?:(?P=fence)|\Z)"
+    r"|(?m:^[ \t]*Traceback \(most recent call last\):[^\n]*(?:\n[ \t][^\n]*)*(?:\n[^\n]+)?)"
+    r"|(?P<web>\bhttps?://[^\s<>\"'\x60]+)"
+    r"|\b(?:[a-f0-9]{40}|[a-f0-9]{64}|(?:commit|sha)\b[ \t]*(?:[:=][ \t]*)?[a-f0-9]{7,64})\b"
+    r"|(?<![\w.~@+%/\\-])(?:"
+    r"(?P<absolute>(?:[a-z]:[/\\]|(?:~|\.\.?)?[/\\])[^\s<>\"'\x60()\[\]{},;!?]+)"
+    r"|(?P<relative>[\w.@+%-]+(?:[/\\][\w.@+%-]+)+)"
+    r"|[\w.-]*\.env(?:rc)?(?:\.[\w-]+)*\b)",
     re.IGNORECASE,
 )
 
 
+def _reference(match: re.Match[str]) -> str:
+    token = match[0]
+    if match["web"]:
+        return token
+    if match["relative"] or match["absolute"]:
+        path = token.rstrip(".:")
+        if match["relative"]:
+            leaf = path.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+            if not (
+                re.search(r"\.env(?:rc)?(?:\.|$)", leaf)
+                or ("." in leaf and leaf.rsplit(".", 1)[1] in FILE_SUFFIXES)
+            ):
+                return token
+        return "[removed]" + token[len(path) :]
+    return "[removed]"
+
+
 def prose(value: str) -> str:
-    return TECHNICAL.sub("[removed]", mask(value))
+    return TECHNICAL.sub(_reference, mask(value))
 
 
 def clean(value: Any) -> Any:
