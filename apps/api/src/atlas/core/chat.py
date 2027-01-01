@@ -51,6 +51,11 @@ class Context(Input):
         "product",
         "work_item",
         "adr",
+        "paper",
+        "paper_review",
+        "experiment",
+        "product_decision",
+        "memo",
     ]
     id: UUID
 
