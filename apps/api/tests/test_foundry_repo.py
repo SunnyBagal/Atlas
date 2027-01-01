@@ -232,6 +232,61 @@ def test_source_names_are_not_credentials(synthetic):
     assert result["skipped"]["secret"] == len(data)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "creds.json",
+        "aws_creds.yaml",
+        "service-account.json",
+        "AWS_CREDS.YAML",
+        "awsCreds.json",
+        "creds",
+        "config/prod.creds.toml",
+        "cred.json",
+        "creds/data.json",
+        "serviceAccountKey.json",
+        "gcp_service_account_prod.json",
+        "service-accounts/ci.json",
+        "svc-acct.yaml",
+    ],
+)
+def test_credential_files_are_private(name):
+    assert repo.private_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "credits.py",
+        "sacred.md",
+        "service.py",
+        "credits.json",
+        "sacred.json",
+        "incredible.yaml",
+        "service.json",
+        "services/accounts.json",
+        "account.yaml",
+        "customer-service-accounting.json",
+        "docs/accredited.toml",
+    ],
+)
+def test_ordinary_names_are_not_private(name):
+    assert not repo.private_name(name)
+
+
+def test_credential_files_never_indexed_or_read(synthetic):
+    root, record = synthetic
+    private = ["creds.json", "aws_creds.yaml", "service-account.json"]
+    ordinary = ["credits.py", "sacred.md", "service.py"]
+    for name in private + ordinary:
+        (root / name).write_text("synthetic ordinary value")
+    git(root, "add", "-f", "--", ".")
+    snapshot = repo.scan(record)
+    assert snapshot["skipped"]["secret"] == len(private)
+    assert {f["path"] for f in snapshot["entries"]} == {"src/main.py", "x", *ordinary}
+    assert not repo.inspect(record | snapshot, private, True)[1]
+
+
 def test_folder_disappears_mid_scan(synthetic, monkeypatch):
     root, record = synthetic
     original = repo.catalog

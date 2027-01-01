@@ -146,6 +146,11 @@ def private_name(path: str) -> bool:
                 r"(credential|token|password|passwd|secret|api[-_.]?key|private[-_.]?key|certificat|keychain|keystore)",
                 name,
             )
+            # "creds" is in no ordinary word, "cred" is ("sacred", "credits").
+            or re.search(
+                r"creds|(^|[._-])cred([._-]|$)|(service|svc)[-_. ]?acc(oun)?ts?(?!ing|ant)",
+                name,
+            )
             or re.search(
                 r"(^|[._-])(keys?|certs?|pem|asc|pub|crt|csr|der|cer|p12|pfx|jks|kdbx|gpg|p8|p7b|p7c|ovpn)([._-]|$)",
                 name,
