@@ -21,4 +21,9 @@
 | T-312 | Last round on SIGNAL number rules | P2 | atlas-helm t1b9 | T-311 | signal/claims.py | tasks/T-312.md | COMPLETED | - | - |
 | T-303 | SIGNAL screens | P0 | atlas-ui t1b6 | phase 3 | apps/web | tasks/T-303.md | COMPLETED | - | - |
 | T-304 | FOUNDRY screens | P0 | atlas-curriculum t1b7 | phase 3 | features/build | tasks/T-303.md | COMPLETED | - | - |
-| T-4xx | Phases 5-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
+| T-401 | PRISM backend | P0 | Codex t1b4 | phase 4 | agents/prism, 007 | tasks/T-401.md | IN_PROGRESS | - | - |
+| T-402 | RADAR backend | P0 | atlas-helm t1b9 | phase 4 | agents/radar, 008 | tasks/T-401.md | IN_PROGRESS | - | - |
+| T-403 | PRISM screens | P0 | atlas-curriculum t1b7 | phase 4 | features/research | tasks/T-403.md | IN_PROGRESS | - | - |
+| T-404 | RADAR screens | P0 | atlas-ui t1b6 | phase 4 | features/intel | tasks/T-403.md | IN_PROGRESS | - | - |
+| T-405 | Shared model helper, number rules, follow-ups | P1 | atlas-vector t1b8 | phase 4 | core/assist.py, core/numbers.py | tasks/T-405.md | IN_PROGRESS | - | - |
+| T-5xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
