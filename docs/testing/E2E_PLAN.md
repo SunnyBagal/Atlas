@@ -23,13 +23,15 @@ pnpm test
 | `specs/02-forge.spec.ts` | UI navigation to Forge -> Learn -> Open in Code Lab -> CodeMirror failing `Run` -> `Show hint` -> `Reveal the solution` modal -> passing `Submit` -> Evidence matrix after reload + read-only `/api/learn/evidence` check. |
 | `specs/03-lens.spec.ts` | UI navigation to Lens -> Datasets `Import` (invalid row rejection + golden 5-row fixture import) -> Contracts `New` + `Save draft` + `Lock` -> Runs `Start run` + `Open comparison` -> golden counts (`2 of 5`, `3 of 5`, `0.0 pp` on `4 matched cases`, `Blocked`) -> `1 Regressed` filter asserts `c1` shown AND `c2`–`c5` absent -> `Show all cases` -> Reports `Write report` + live-DB reload persistence. |
 | `specs/04-cancel-approval.spec.ts` | Assistant `Send` -> `Stop` -> `Show the trace` cancelled status; Forge Projects `Save as work` -> `Share` -> `Request approval` -> Approvals inbox `Approve` -> persists after reload. |
-| `specs/05-responsive-axe.spec.ts` | All 4 required viewports (`1440x900`, `1280x800`, `1024x768`, `390x844`) across `/`, `/forge/roadmap`, `/forge/lab`, `/lens/compare`, `/approvals`, `/settings`: horizontal overflow check, axe-core WCAG 2.0/2.1 A/AA serious/critical violations = 0, keyboard Tab focus, zero uncaught page errors. |
+| `specs/05-responsive-axe.spec.ts` | Responsive layout, horizontal overflow, keyboard focus, uncaught errors, and `axe-core` WCAG 2.0/2.1 A/AA checks across all 9 agent workspaces and 6 shared pages (25 routes, empty and populated). |
+| `specs/06-chain.spec.ts` | Cross-agent workflow spanning FORGE, VECTOR, and HELM with approvals. |
 
 ## 2. Agent Behavior Eval Fixtures (`tests/evals`)
-Checkable synthetic evaluation datasets for FORGE (`forge_cases.json`) and LENS (`lens_cases.json`), spanning `normal`, `ambiguous`, `missing_information`, `contradictory_evidence`, and `tool_failure`:
+Checkable synthetic evaluation datasets for all nine agents (93 cases total, each with good and bad example answers), spanning `normal`, `ambiguous`, `missing_information`, `contradictory_evidence`, and `tool_failure`:
 ```sh
 python3 tests/evals/check_evals.py
 ```
+See [`tests/evals/README.md`](../../tests/evals/README.md) for what pattern checks can and cannot judge.
 
 ## 3. Blood Scorer Parity & Benchmarks (`experiments/blood/lens`, `benchmarks`)
 ```sh
