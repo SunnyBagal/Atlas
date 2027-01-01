@@ -10,13 +10,15 @@
 | `agents/signal/`, `migrations/versions/005_content.py`, `tests/test_signal*` | atlas-helm (T-301) |
 | `agents/foundry/`, `migrations/versions/006_build.py`, `tests/test_foundry*` | Codex (T-302) |
 | `agents/prism/` except the next row, `007_research.py`, `tests/test_prism*` | Codex (T-401) |
-| `agents/prism/extract*.py`, `arxiv.py`, `citations.py` and their tests | atlas-vector (T-406) |
-| `agents/radar/`, `008_intel.py`, `tests/test_radar*` | atlas-helm (T-402) |
+| `agents/prism/extract*.py`, `arxiv.py`, `citations.py` and their tests | orchestrator (after T-406) |
+| `agents/radar/`, `008_intel.py`, `tests/test_radar*` | orchestrator (after T-402) |
+| `features/intel/`, `api/intel.ts`, `fixtures/intel.ts` | atlas-radar-live (T-404) |
+| `tests/acceptance_phase5/` | AGY (T-407) |
 | `features/research/`, `api/research.ts`, `fixtures/research.ts` | atlas-curriculum (T-403) |
 | `core/assist.py`, `core/numbers.py`, `agents/vector/`, `agents/signal/`, `agents/foundry/` | orchestrator (after T-405) |
-| `agents/loom/`, `009_architect.py`, `tests/test_loom*`, and `core/jobs.py`, `chat.py`, `settings.py`, `assist.py`, `records.py`, `worker.py`, `seed.py`, `agents/plugin.py` as named in T-501 | atlas-curriculum (T-501) |
-| `features/architect/`, `api/architect.ts`, `fixtures/architect.ts` | atlas-ui (T-502) |
-| `scripts/backup.py`, `scripts/restore.py`, `docs/BACKUP.md`, `tests/ops/` | AGY (T-601) |
+| `agents/loom/`, `009_architect.py`, `tests/test_loom*`, and `core/jobs.py`, `chat.py`, `settings.py`, `assist.py`, `records.py`, `worker.py`, `seed.py`, `agents/plugin.py` as named in T-501 | atlas-loom (T-501) |
+| `features/architect/`, `api/architect.ts`, `fixtures/architect.ts` | atlas-loom-ui (T-502), also the shared app files |
+| `scripts/backup.py`, `scripts/restore.py`, `docs/BACKUP.md`, `tests/ops/` | orchestrator (after T-601) |
 | `apps/api/src/atlas/core/secrets.py`, `agents/plugin.py` | orchestrator |
 | `apps/web/` except `features/build/`, `api/build.ts`, `fixtures/build.ts`, `test/build.test.tsx` (T-304, atlas-curriculum) | atlas-ui |
 | `curriculum/` | atlas-curriculum |

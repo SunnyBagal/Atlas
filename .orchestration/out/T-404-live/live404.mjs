@@ -1,0 +1,18 @@
+import { createRequire } from 'node:module'; import { readFileSync } from 'node:fs'; import assert from 'node:assert/strict';
+const { chromium } = createRequire('/Users/sunny/atlas/apps/web/')('playwright');
+const R = process.env.R, base = 'http://127.0.0.1:5194', token = readFileSync(R + '/data/token', 'utf8').trim(), only = process.argv[2];
+const api = async (method, path, body) => { const r = await fetch('http://127.0.0.1:8014/api' + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }, body: body && JSON.stringify(body) }); const x = await r.text(); if (!r.ok) throw new Error(`${r.status} ${method} ${path} ${x.slice(0, 300)}`); return x && JSON.parse(x); };
+const browser = await chromium.launch({ channel: 'chrome' }); const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+const page = await ctx.newPage(); page.setDefaultTimeout(7000);
+page.on('response', async (r) => { if (r.status() >= 400) console.log(`   HTTP ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname.replace('/api', '')} ${(await r.text().catch(() => '')).slice(0, 260)} << ${(r.request().postData() ?? '').slice(0, 200)}`); });
+page.on('pageerror', (e) => console.log('   PAGE ERROR', e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) console.log('   console', m.text().slice(0, 200)); });
+const b = (name, root = page) => root.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) }).first(), dlg = () => page.getByRole('dialog').last(), t = (x, root = page) => root.getByText(x).first(), go = (p) => page.goto(base + p);
+const box = (name = 'Text') => page.getByRole('textbox', { name, exact: true }), combo = (name, root = page) => root.getByRole('combobox', { name }).first(), h = (name, root = page) => root.getByRole('heading', { name }).first(), gone = (l) => l.waitFor({ state: 'detached' });
+const save = async () => { await page.keyboard.press('ControlOrMeta+s'); await page.getByText('Saved', { exact: true }).waitFor(); };
+const shot = (n) => page.screenshot({ path: `${R}/shots/${n}.png` }), id = () => page.url().split('/').pop().split('?')[0], off = async (l) => assert.equal(await l.getAttribute('aria-disabled'), 'true');
+const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+let n = 0, bad = 0; const step = async (name, run) => { n += 1; try { await run(); console.log('ok  ', name); } catch (e) { bad += 1; console.log('FAIL', name, '\n    ', String(e.message).split('\n').slice(0, 5).join('\n     ')); await shot(`fail-${n}`); } };
+await go(`/?token=${token}`); await h('Next').waitFor();
+if (only === 'e') for (const p of (await api('GET', '/model-profiles')).items) if (p.profile !== 'embedding') await api('PUT', '/model-profiles/' + p.profile, { ...p, provider: 'mock', model: 'mock-1' });
+await import(`./live404-${only}.mjs`).then((m) => m.default({ api, page, b, dlg, t, go, box, combo, h, gone, save, shot, id, off, today, step, assert, base }));
+console.log(`${n - bad} of ${n}`); await browser.close();

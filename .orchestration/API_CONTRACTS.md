@@ -368,3 +368,28 @@ LOOM shows how the nine agents really ran, and lets the owner change one agent's
 
 ## Chain that phase 6 must prove
 A mock run of SIGNAL fails -> its trace shows where -> label -> proposal with prediction -> draft revision -> diff -> evaluation linked -> request -> approval -> new run uses the new revision while a run started before keeps the old one -> rollback -> the next run uses the old one again.
+
+## v5.1 LOOM: decisions on `out/T-502-contract.md`
+All points A to P are accepted as written there and are part of this contract, with these changes:
+1. **(C) States.** A reason replaces only a *missing* evaluation. A linked one with `blocked` stays a blocker that no reason removes; `inconclusive` can be requested with a reason, and the approval says so first. Link another evaluation to a draft or an evaluated revision any time before the request; the latest counts, all are kept and listed.
+2. **(C) Comparing with the right thing.** If the active revision has changed since the evaluation, `blockers` gets `baseline_changed`. Permission and budget changes are always computed against the revision that is active now.
+3. **(E) How a comparison names a revision.** In the LENS run, `b.config.revision_sha256` is the draft and `a.config.revision_sha256` the revision active at that time. `covers_revision` is true only when both are right. LENS itself does not change. The page offers the two configs for copying.
+4. **(E) Owner report.** The artifact is bound by its `sha256`; the page and the approval say "your own report", never "tested".
+5. **(H) Paths from code** live in `agents/loom/paths.py`, one for each agent, written from the real handlers. A test checks that each named job, tool and destination exists. An agent without one says so.
+6. **(K)** The need comes from the owner's choice in `needs`, never from guessing in the text. `simplest` is the first option that meets all needs; the order is function, prompt, assistant, workflow.
+7. **(N) Rollback** may give back a tool or a higher budget that the newer revision had removed. The dialog and the response list these changes (`permission_changes`, `budget_change`) before the owner confirms.
+8. **(O)** `runs_30d` and `failed_30d` come with `mock_30d`, so that mock runs are never taken for real ones.
+
+## v5.2 LOOM: decisions on `out/T-501-contract.md`
+Points A to L are accepted as written there and are part of this contract. Additions:
+1. **(A)** `Manifest.applies_to` is shown next to each field of the editor, in the diff and in the approval: "Changes the chat only". Sending the runtime prompt with every task is not part of phase 6.
+2. **(A) The chain** uses a failing SIGNAL chat run, so that a promoted prompt is proven to reach the model, and a second case with a budget change that reaches a SIGNAL draft.
+3. **(B)** The core change lands only when the orchestrator says so.
+4. **(E)** The manifest also has `failed_steps_30d`: runs that ended as `succeeded` although a model step failed. They are never hidden in the success count.
+5. **(F)** `Trace.run` is the reduced form. The trace list uses it too. This replaces `run:Run` in T-502 F.
+6. **(D, J)** `model_changed` and `effective_max_calls` are shown to the owner.
+
+## v5.3 LOOM: additions while building
+1. `GET /architect/revisions/{id}/evaluations` -> `{items:[Candidate], linked:[Evaluation]}`. `items` can be linked; `linked` is newest first and holds every one ever linked. The first one counts.
+2. A span's `state` is one of `done, failed, cancelled, running, lost, unknown`.
+3. In `compare`, `maintenance_hours` may be null (unknown). `cost_usd` is 0 only when an option makes no model call; otherwise it is null without prices.

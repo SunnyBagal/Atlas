@@ -1,0 +1,450 @@
+[
+ {
+  "why": "exact values",
+  "build_hours": {
+   "low": 10,
+   "high": 10
+  },
+  "saved_per_week": {
+   "low": 2,
+   "high": 2
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 2,
+    "high": 2
+   },
+   "break_even_weeks": {
+    "low": 5,
+    "high": 5
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "ranges cross over",
+  "build_hours": {
+   "low": 10,
+   "high": 20
+  },
+  "saved_per_week": {
+   "low": 3,
+   "high": 5
+  },
+  "upkeep_per_week": {
+   "low": 0.5,
+   "high": 1
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 2,
+    "high": 4.5
+   },
+   "break_even_weeks": {
+    "low": 2.3,
+    "high": 10
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "rounded up, never down",
+  "build_hours": {
+   "low": 10,
+   "high": 10
+  },
+  "saved_per_week": {
+   "low": 3,
+   "high": 3
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 3,
+    "high": 3
+   },
+   "break_even_weeks": {
+    "low": 3.4,
+    "high": 3.4
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "decimal hours stay exact",
+  "build_hours": {
+   "low": 0.3,
+   "high": 0.3
+  },
+  "saved_per_week": {
+   "low": 0.3,
+   "high": 0.3
+  },
+  "upkeep_per_week": {
+   "low": 0.2,
+   "high": 0.2
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 0.1,
+    "high": 0.1
+   },
+   "break_even_weeks": {
+    "low": 3,
+    "high": 3
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "zero at the worst case",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 1,
+   "high": 3
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 1
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 0,
+    "high": 3
+   },
+   "break_even_weeks": {
+    "low": 2.7,
+    "high": null
+   },
+   "verdict": "uncertain",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "negative at the worst case",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 1,
+   "high": 3
+  },
+  "upkeep_per_week": {
+   "low": 1,
+   "high": 2
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": -1,
+    "high": 2
+   },
+   "break_even_weeks": {
+    "low": 4,
+    "high": null
+   },
+   "verdict": "uncertain",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "zero at the best case",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 0,
+   "high": 1
+  },
+  "upkeep_per_week": {
+   "low": 1,
+   "high": 2
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": -2,
+    "high": 0
+   },
+   "break_even_weeks": {
+    "low": null,
+    "high": null
+   },
+   "verdict": "never",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "nothing saved",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 0,
+    "high": 0
+   },
+   "break_even_weeks": {
+    "low": null,
+    "high": null
+   },
+   "verdict": "never",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "always negative",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 1,
+   "high": 1
+  },
+  "upkeep_per_week": {
+   "low": 2,
+   "high": 3
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": -2,
+    "high": -1
+   },
+   "break_even_weeks": {
+    "low": null,
+    "high": null
+   },
+   "verdict": "never",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "nothing to build",
+  "build_hours": {
+   "low": 0,
+   "high": 0
+  },
+  "saved_per_week": {
+   "low": 1,
+   "high": 2
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": null,
+  "expected": {
+   "net_per_week": {
+    "low": 1,
+    "high": 2
+   },
+   "break_even_weeks": {
+    "low": 0,
+    "high": 0
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "nothing to build and nothing saved",
+  "build_hours": {
+   "low": 0,
+   "high": 0
+  },
+  "saved_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 5,
+  "expected": {
+   "net_per_week": {
+    "low": 0,
+    "high": 0
+   },
+   "break_even_weeks": {
+    "low": null,
+    "high": null
+   },
+   "verdict": "never",
+   "within_ceiling": true
+  }
+ },
+ {
+  "why": "equal to the limit",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 4,
+   "high": 4
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 12,
+  "expected": {
+   "net_per_week": {
+    "low": 4,
+    "high": 4
+   },
+   "break_even_weeks": {
+    "low": 2,
+    "high": 3
+   },
+   "verdict": "pays_back",
+   "within_ceiling": true
+  }
+ },
+ {
+  "why": "limit inside the range",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 4,
+   "high": 4
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 10,
+  "expected": {
+   "net_per_week": {
+    "low": 4,
+    "high": 4
+   },
+   "break_even_weeks": {
+    "low": 2,
+    "high": 3
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "at the limit in the best case",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 4,
+   "high": 4
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 8,
+  "expected": {
+   "net_per_week": {
+    "low": 4,
+    "high": 4
+   },
+   "break_even_weeks": {
+    "low": 2,
+    "high": 3
+   },
+   "verdict": "pays_back",
+   "within_ceiling": null
+  }
+ },
+ {
+  "why": "over the limit",
+  "build_hours": {
+   "low": 8,
+   "high": 12
+  },
+  "saved_per_week": {
+   "low": 4,
+   "high": 4
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 7.5,
+  "expected": {
+   "net_per_week": {
+    "low": 4,
+    "high": 4
+   },
+   "break_even_weeks": {
+    "low": 2,
+    "high": 3
+   },
+   "verdict": "pays_back",
+   "within_ceiling": false
+  }
+ },
+ {
+  "why": "limit of zero hours",
+  "build_hours": {
+   "low": 1,
+   "high": 1
+  },
+  "saved_per_week": {
+   "low": 1,
+   "high": 1
+  },
+  "upkeep_per_week": {
+   "low": 0,
+   "high": 0
+  },
+  "hours_ceiling": 0,
+  "expected": {
+   "net_per_week": {
+    "low": 1,
+    "high": 1
+   },
+   "break_even_weeks": {
+    "low": 1,
+    "high": 1
+   },
+   "verdict": "pays_back",
+   "within_ceiling": false
+  }
+ }
+]
