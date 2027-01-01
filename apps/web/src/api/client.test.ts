@@ -3,6 +3,7 @@ import { ApiError, postOnce, request, setCsrf, setTransport, setUnauthenticatedH
 import { createParser, followRun } from './sse';
 import type { RunEvent } from './types';
 
+const upload = (name: string) => { const form = new FormData(); form.set('file', new File(['%PDF-'], name, { lastModified: 1 })); return form; };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const seen: WireRequest[] = [];
 const answer = (...replies: (() => Response | Promise<Response>)[]) => setTransport(async (req) => { seen.push(req); return (replies.length > 1 ? replies.shift()! : replies[0]!)(); });
@@ -18,6 +19,13 @@ describe('request', () => {
     await request('GET', '/a');
     for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) await request(method, '/a', {});
     expect(seen.map((r) => r.headers['X-CSRF-Token'])).toEqual([undefined, 'csrf-1', 'csrf-1', 'csrf-1', 'csrf-1']);
+  });
+  it('sends a form as it is, and a second file with its own key', async () => {
+    answer(() => Promise.reject(new TypeError('lost')));
+    const first = upload('a.pdf');
+    for (const form of [first, upload('a.pdf'), upload('b.pdf')]) await postOnce('/pdf', form).catch(() => null);
+    expect(seen[0]!.body).toBe(first); expect(seen[0]!.headers).not.toHaveProperty('Content-Type');
+    expect(key(1)).toBe(key(0)); expect(key(2)).not.toBe(key(0));
   });
   it('keeps the code, message and details of a contract error', async () => {
     answer(() => json(409, { error: { code: 'version_conflict', message: 'Changed elsewhere', details: { version: 4 } } }));

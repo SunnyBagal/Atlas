@@ -10,11 +10,11 @@ const agent = (slug: T.AgentSlug, title: string, accent: string, description: st
 export const agents: T.Agent[] = [
   agent('helm', 'Chief of staff', '#62DFB1', 'Plans the week and routes work between agents.'),
   agent('forge', 'Learning architect', '#A99DF8', 'Teaches PyTorch and LLM evaluation through practice and evidence.', [tool('read_skill_graph', 'Read skills, prerequisites and states'), tool('submit_attempt', 'Run an approved exercise in the sandbox', 'write'), tool('schedule_review', 'Schedule a retrieval question', 'write'), tool('handoff_artifact', 'Offer saved work to another agent', 'write', true)]),
-  agent('prism', 'Research scientist', '#62CFEA', 'Finds, reads and compares papers.'),
+  agent('prism', 'Research scientist', '#62CFEA', 'Finds, reads and compares papers.', [tool('read_papers', 'List saved papers with what is stored of each'), tool('read_review', 'Read one review with its quoted claims'), tool('read_experiments', 'Read experiment plans and their runs')]),
   agent('vector', 'Career strategist', '#80AEFF', 'Matches verified work to roles.', [tool('read_career_profile', 'Read target roles, preferences and skill levels'), tool('read_jobs', 'List saved jobs with their stored recommendation'), tool('read_match', 'Read the newest match of one job'), tool('read_applications', 'List applications with status and follow-up date')]),
   agent('signal', 'Content and growth', '#FC9A9E', 'Drafts posts from work you approve.', [tool('read_ideas', 'List ideas with their privacy and sources'), tool('read_draft', 'Read one draft with its claims and flags'), tool('read_voice', 'Read the voice profile and approved samples')]),
   agent('foundry', 'Product engineer', '#F2BE75', 'Plans and records small products.', [tool('read_products', 'List products with their open work'), tool('read_work', 'Read work items with criteria and evidence'), tool('read_decisions', 'Read architecture decisions')]),
-  agent('radar', 'Product intelligence', '#BEDC82', 'Tracks products and markets.'),
+  agent('radar', 'Product intelligence', '#BEDC82', 'Compares what exists before you build.', [tool('read_decisions', 'Read product decisions with their history'), tool('read_matrix', 'Read the alternatives with plan and date'), tool('read_memos', 'Read decision memos and trials')]),
   agent('lens', 'Evaluation critic', '#FFAA78', 'Compares systems on saved cases and applies a declared rule.', [tool('read_contract', 'Read an evaluation contract'), tool('inspect_cases', 'Read development and calibration cases'), tool('compute_metrics', 'Score saved outputs with the reference scorer'), tool('export_report', 'Write a report artifact', 'write')]),
   agent('loom', 'Agent architect', '#96A6FF', 'Designs and versions the agents themselves.'),
 ];

@@ -71,7 +71,7 @@ describe('changing one sentence', () => {
     expect(box.querySelector('del')).toHaveTextContent('So the');
     expect(text(id)).toEqual([before]);
     // The server counts code points, so the emoji is one position.
-    const body = JSON.parse(sent.find((r) => r.path.endsWith('/edit'))!.body!) as { start: number; end: number };
+    const body = JSON.parse(String(sent.find((r) => r.path.endsWith('/edit'))!.body)) as { start: number; end: number };
     expect([...before].slice(body.start, body.end).join('')).toBe('👍 So the rule is now simple.');
     await user.keyboard('a');
     await waitFor(() => expect(text(id)).toEqual(['👍 The rule is simple. It holds.']));

@@ -6,8 +6,8 @@ export const SCENARIOS = { normal: 'Work in progress', fresh: 'First day', no_sa
 export type Scenario = keyof typeof SCENARIOS;
 export const scenario = (): Scenario => (globalThis.localStorage?.getItem('atlas.scenario') as Scenario | null) ?? 'normal';
 
-export type Ctx = { params: string[]; search: URLSearchParams; body: Record<string, unknown> };
-/** Adds a route, for example `on('GET', '/career/jobs/:id', ({ params }) => …)`. Throw `Fail` for an error answer. */
+export type Ctx = { params: string[]; search: URLSearchParams; body: Record<string, unknown>; /** Set instead of `body` when a form was sent, for example a file. */ form?: FormData };
+/** Adds a route, for example `on('GET', '/career/jobs/:id', ({ params }) => …)`. Throw `Fail` for an error answer. A handler may be async. */
 export type On = (method: string, pattern: string, handler: (ctx: Ctx) => unknown) => void;
 
 const now = Date.now();

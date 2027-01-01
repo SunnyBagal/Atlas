@@ -103,6 +103,7 @@ const shortcuts: [string, [string, string][]][] = [
   ['Blind review', [['1  2', 'Left or right is better'], ['3  4', 'Tie or uncertain']]],
   ['Helm', [['r', 'Plan the day again'], ['p  n', 'Previous or next day'], ['↑ ↓', 'Move a schedule block 15 minutes'], ['⇧ ↑ ↓', 'Change the length of a block'], ['l', 'Lock or unlock a block'], ['⌘ ↵', 'Read the lines in the inbox']]],
   ['Vector', [['j  k', 'Next or previous job or change'], ['n', 'Add jobs'], ['w', 'Why this match'], ['⇧ ← →', 'Move an application'], ['u', 'Undo the last move'], ['a  r', 'Accept or reject a change'], ['⌘ ↵', 'Submit an interview answer']]],
+  ['Radar', [['n', 'New decision, page, import or trial'], ['d', 'Show only differences']]],
   ['Signal', [['n', 'New idea, draft or plan'], ['j  k', 'Next or previous idea'], ['⌘ S', 'Save the text and check it'], ['⌘ ↵', 'Split a post at the cursor'], ['↑ ↓', 'Move a post, on its number'], ['a  r', 'Accept a suggestion or keep yours'], ['u', 'Undo the last suggestion'], ['⇧ ← → ↑ ↓', 'Move a plan by a day or a week']]],
 ];
 export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => void }) {

@@ -225,6 +225,81 @@ const flows = {
     await dialog(page).getByRole('button', { name: 'Save 1 row' }).click();
     await page.getByRole('row', { name: /^The last partial batch is noisy/ }).getByText('40 of 1,000').waitFor();
   },
+  async 'shared research becomes a decision, a trial and a request to Foundry'(page) {
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const fill = async (pairs, box = dialog(page)) => { for (const [name, text] of pairs) await box.getByRole('textbox', { name, exact: true }).fill(text); };
+    const saved = () => dialog(page).waitFor({ state: 'detached' });
+    const question = 'Should I build a marker for changed facts?';
+    await page.goto(`${base}/radar/decisions`);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    await page.keyboard.press('n');
+    await fill([['Question', question], [/^What you expect/, 'Marking saves half an hour a week.']]);
+    await button('Open the decision').click();
+    await page.getByRole('heading', { level: 1, name: question }).waitFor();
+    await button(/^Use as evidence: Paper review/).click();
+    await button('Add evidence').click();
+    await saved();
+    await page.getByText(/^Locked on/).waitFor();
+    // Two alternatives, one saved page, and its words marked with the keyboard.
+    await page.getByRole('link', { name: 'Alternatives' }).click();
+    for (const name of ['Clearline', 'Redraft Studio']) { await button('Add an alternative').click(); await fill([['Name', name]]); await dialog(page).getByRole('button', { name: 'Add', exact: true }).click(); await saved(); }
+    await button('Add an alternative').click(); await fill([['Name', 'clearline']]); await dialog(page).getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByText('"Clearline" already has this name.').waitFor(); await page.keyboard.press('Escape');
+    await button('Save a page').click();
+    await dialog(page).getByRole('combobox', { name: 'Alternative' }).selectOption({ label: 'Clearline' });
+    await fill([['Text of the page', 'Numbers that changed are marked. It runs in the cloud.'], ['Plan', 'Personal'], ['Amount', '96']]);
+    await dialog(page).getByRole('combobox', { name: 'Period' }).selectOption('year');
+    await dialog(page).getByRole('button', { name: 'Save the page' }).click();
+    await dialog(page).getByRole('textbox', { name: /^Task/ }).fill('Mark changed facts');
+    await off(button('Save the cell'));
+    const words = dialog(page).getByRole('textbox', { name: /^Mark the words/ });
+    await words.focus(); await page.keyboard.press('ControlOrMeta+Home'); for (let i = 0; i < 32; i += 1) await page.keyboard.press('Shift+ArrowRight');
+    await dialog(page).locator('mark', { hasText: 'Numbers that changed are marked.' }).waitFor();
+    await button('Save the cell').click(); await saved();
+    await page.getByText('USD 96 a year, 8 a month').waitFor();
+    await button('Save a page').click();
+    await dialog(page).getByRole('combobox', { name: 'Alternative' }).selectOption({ label: 'Redraft Studio' });
+    await page.getByRole('checkbox', { name: 'I could not read the page' }).check(); await fill([[/^Why not/, 'It asked for a sign-in.']]);
+    await button('Save the failed check').click(); await saved();
+    await button('Redraft Studio, Mark changed facts: Could not be checked').waitFor();
+    await button(/^Clearline, Mark changed facts: Says it does/).click();
+    await dialog(page).locator('mark', { hasText: 'Numbers that changed are marked.' }).waitFor(); await page.keyboard.press('Escape');
+    // Three copies and one separate report: four records, two origins.
+    await page.getByRole('link', { name: 'Feedback' }).click();
+    await button('Import feedback').click();
+    await page.getByRole('radio', { name: 'CSV' }).check();
+    await fill([[/^Rows/, ['text,source,url,date,kind', ...['Forum', 'List', 'News'].map((s) => `A date was wrong.,${s},https://forum.example/t/5,2026-12-01,complaint`), 'A name was wrong. Write to sam@example.com,Interview,,2026-12-02,usage'].join('\n')]]);
+    await button('Show the list').click();
+    await page.getByText('4 records read. 1 personal detail hidden.').waitFor();
+    await button('Import 4 records').click(); await saved();
+    await page.getByRole('heading', { level: 1, name: '4 records from 2 origins' }).waitFor();
+    // The memo, then a trial whose rules are locked by its start.
+    await page.getByRole('link', { name: 'Decisions' }).click();
+    await button('Memo').click();
+    await fill([['Strongest support', 'Marked changes were found twice as often.'], ['Strongest objection', 'Clearline says that it marks them.'], ['What decides it', 'I have not tried Clearline.'], ['Wrong if', 'Clearline misses a change.']]);
+    await button('Save the memo').click(); await saved();
+    await page.getByRole('article', { name: 'Memo 1' }).getByText('4 records from 2 origins').waitFor();
+    await page.getByRole('link', { name: 'Trials' }).click();
+    await button('Trial').click();
+    const claim = 'Clearline marks every changed number';
+    await fill([['What you want to know', claim]]); await button('Save the trial').click(); await saved();
+    await off(button(`Start: ${claim}`));
+    await button(`Edit: ${claim}`).click();
+    await fill([[/^What one try is/, 'One passage'], ['Most hours', '2'], ['It holds if', '10 of 10 are marked'], ['Stop if', 'Two are missed'], ['Then you will', 'Use Clearline'], ['Otherwise you will', 'Build the marker'], [/^What you expect/, 'It misses one']]);
+    await button('Save the trial').click(); await saved();
+    await button(`Start: ${claim}`).click();
+    await button(`Close with a result: ${claim}`).click();
+    await fill([['What happened', 'It missed three of ten.'], [/^What you decide now/, 'Build the marker.']]); await page.getByRole('radio', { name: 'The stop rule was met' }).check();
+    await button('Close the trial').click(); await saved();
+    await page.getByRole('article', { name: claim }).getByText('It misses one').waitFor();
+    // Decided, then shared. Nothing leaves without an approval.
+    await page.getByRole('link', { name: 'Decisions' }).click();
+    await button('Decide').click(); await page.getByRole('radio', { name: 'Build it' }).check(); await dialog(page).getByRole('button', { name: 'Decide' }).click(); await saved();
+    await page.getByText('Build it.', { exact: true }).waitFor();
+    await button('Share memo 1').click(); await button('Ask for approval').click();
+    await page.getByRole('link', { name: 'Review the request' }).click();
+    await page.getByText(new RegExp(`Share "${question.replace('?', '\\?')} Memo 1" with FOUNDRY`)).first().waitFor();
+  },
   async 'studio: drag a post, suggestion and undo by keyboard'(page) {
     await page.goto(`${base}/signal/studio/drf-s1`);
     const posts = () => page.locator('.sg-write textarea').evaluateAll((all) => all.map((t) => t.value.slice(0, 7)));

@@ -1,0 +1,139 @@
+import { useQuery } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { type Decision, type Estimate, type EstimateInput, type Evidence, type EvidenceInput, type EvidenceKind, type HistoryItem, type InboxItem, intel, intelQ, type Recommendation, type Side, type Strength } from '@/api/intel';
+import { useHotkeys, useSubject } from '@/app/hooks';
+import { date, dateTime, plural } from '@/ui/format';
+import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay } from '@/ui/kit';
+import { DecisionForm } from './decision-form';
+import { Memos } from './memo';
+import { AddButton, ADVICE, Area, badUrl, Confirm, counted, First, Line, RangeInput, remember, Source, STRENGTH, textOr, today, useAct, useForm } from './shared';
+
+const SIDE: Record<Side, string> = { for: 'For it', against: 'Against it', neutral: 'Neither' };
+const KIND: Record<EvidenceKind, string> = { usage: 'My own use', interview: 'Interview', owner_note: 'My note', release_note: 'Release note', pricing: 'Pricing page', docs: 'Documentation', feedback: 'Feedback', research: 'Research' };
+const RANK: Strength[] = ['observed', 'independent', 'vendor', 'guess'];
+
+export default function Decisions() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [form, setForm] = useForm();
+  const open = (to: string) => { remember(to); void navigate(`/radar/decisions/${to}`); };
+  useHotkeys({ n: () => setForm('new') });
+  return <Loaded query={useQuery(intelQ.decisions())} lines={9}>{({ items }) => {
+    if (!items.length) return <First done={open} />;
+    const last = localStorage.getItem('atlas.radar.decision');
+    const current = id ? items.find((d) => d.id === id) : (items.find((d) => d.id === last) ?? items.find((d) => d.status !== 'decided') ?? items[0]);
+    return (
+      <div className="split rd-split">
+        <nav aria-label="Decisions"><div className="pick-head"><h2>Decisions</h2><AddButton onClick={() => setForm('new')}>New</AddButton></div>
+          {items.map((d) => <Link key={d.id} className="pick" aria-current={d.id === current?.id} to={`/radar/decisions/${d.id}`}><span>{d.question}</span><span className="muted">{d.status === 'decided' ? ADVICE[d.recommendation!] : d.decide_by ? `Decide by ${date(d.decide_by)}` : 'Not decided'}</span></Link>)}</nav>
+        {current ? <Detail key={current.id} decision={current} form={form} setForm={setForm} /> : <Empty title="This decision does not exist" action={<Link className="btn" to="/radar/decisions">Show the open one</Link>} />}
+        <Overlay open={form === 'new'} onClose={() => setForm(null)} title="New decision"><DecisionForm decision={null} close={(made) => { if (made) open(made.id); }} /></Overlay>
+      </div>
+    );
+  }}</Loaded>;
+}
+
+function Detail({ decision: d, form, setForm }: { decision: Decision; form: string | null; setForm: (next: string | null) => void }) {
+  const evidence = useQuery(intelQ.evidence(d.id));
+  const history = useQuery(intelQ.history(d.id));
+  const [item, setItem] = useState<InboxItem | null>(null);
+  useEffect(() => remember(d.id), [d.id]);
+  useSubject('product_decision', d.id, `the decision "${d.question}"`);
+  const decided = d.status === 'decided';
+  const made = history.data?.items.find((h) => h.kind === 'decided');
+  const close = () => { setForm(null); setItem(null); };
+  const best = (side: Side) => evidence.data?.items.filter((e) => e.side === side).toSorted((a, b) => RANK.indexOf(a.strength) - RANK.indexOf(b.strength) || b.observed_on.localeCompare(a.observed_on))[0];
+  return (
+    <article className="page rd-decision">
+      <header className="stack"><div className="rd-title"><h1>{d.question}</h1><div className="row"><Button onClick={() => setForm('edit')}>Edit</Button><Button variant={decided ? 'default' : 'primary'} onClick={() => setForm(decided ? 'reopen' : 'decide')}>{decided ? 'Open again' : 'Decide'}</Button></div></div>
+        <p className="rd-line" data-decided={decided || undefined}>{decided ? <><strong>{ADVICE[d.recommendation!]}.</strong> {d.reason}</> : <><strong>Not decided.</strong> {d.decide_by ? `You want to decide by ${date(d.decide_by)}.` : 'No date is set.'}</>}</p>
+        {decided ? <p className="muted">{made ? `Decided on ${date(made.at)}. ` : ''}Wrong if: {d.wrong_if}{d.revisit_when ? ` Look again when: ${d.revisit_when}` : ''}</p> : null}
+        {d.is_demo ? <p className="muted">Synthetic data</p> : null}</header>
+      {d.warnings.length ? <ul className="stack" aria-label="Warnings">{d.warnings.map((w) => <li key={w.text} className="note warn-edge">{w.text} {w.kind === 'change' ? <Link className="link" to={`/radar/changes?decision=${d.id}`}>See the change</Link> : null}</li>)}</ul> : null}
+      <Inbox use={(i) => { setItem(i); setForm('evidence'); }} />
+      <div className="rd-sides"><Strongest title="Strongest support" e={best('for')} ready={evidence.isSuccess} /><Strongest title="Strongest objection" e={best('against')} ready={evidence.isSuccess} /></div>
+      <section className="stack tight"><h2>What you expected</h2><p className="rd-quote">{textOr(d.hypothesis, 'Write this before you collect evidence')}</p>{d.hypothesis_locked_at ? <p className="muted">Locked on {date(d.hypothesis_locked_at)}, with the first evidence</p> : null}</section>
+      <section className="stack"><h2>Situation</h2><dl className="kv"><dt>Who</dt><dd>{textOr(d.user)}</dd><dt>When</dt><dd>{textOr(d.situation)}</dd><dt>Today</dt><dd>{textOr(d.workaround)}</dd><dt>Problem</dt><dd>{textOr(d.friction)}</dd><dt>Good result</dt><dd>{textOr(d.outcome)}</dd><dt>Reaches them by</dt><dd>{textOr(d.distribution)}</dd>
+        <dt>For</dt><dd>{[[d.objective.personal, 'my own use'], [d.objective.learning, 'learning'], [d.objective.market, 'a market']].filter(([n]) => n).map(([n, t]) => `${n}% ${t}`).join(', ')}</dd><dt>Most hours</dt><dd>{d.hours_ceiling === null ? 'No limit yet' : d.hours_ceiling}</dd><dt>Feedback</dt><dd><Link className="link" to={`/radar/feedback?decision=${d.id}`}>{d.counts.records ? counted(d.counts) : 'None yet'}</Link></dd></dl></section>
+      <section className="stack"><div className="row spread"><h2>Time</h2><Button small why={decided && 'This is decided. Open it again to change it'} onClick={() => setForm('estimate')}>{d.estimate ? 'Change' : 'Estimate'}</Button></div>{d.estimate ? <Time estimate={d.estimate} ceiling={d.hours_ceiling} /> : <p className="muted">No estimate yet. It compares the hours to build with the hours saved each week.</p>}</section>
+      <section className="stack"><div className="row spread"><h2>Evidence</h2><AddButton onClick={() => setForm('evidence')}>Evidence</AddButton></div><Loaded query={evidence} lines={3}>{({ items }) => <EvidenceList items={items} />}</Loaded></section>
+      <Memos decision={d} evidence={evidence.data?.items} writing={form === 'memo'} write={(on) => setForm(on ? 'memo' : null)} />
+      <section><details className="rd-history"><summary>History</summary><Loaded query={history} lines={3}>{({ items }) => <ol>{items.map((h) => <Event key={h.id} item={h} />)}</ol>}</Loaded></details></section>
+      <Overlay open={form === 'edit'} onClose={close} title="Edit the decision"><DecisionForm decision={d} close={close} /></Overlay>
+      <Overlay open={form === 'estimate' && !decided} onClose={close} title="Estimate the time"><EstimateForm decision={d} close={close} /></Overlay>
+      <Overlay open={form === 'evidence'} onClose={close} title="Add evidence"><EvidenceForm key={item?.handoff_id} decision={d} item={item} close={close} /></Overlay>
+      <Overlay open={form === 'decide' && !decided} onClose={close} title="Decide"><DecideForm decision={d} close={close} /></Overlay>
+      <Overlay open={form === 'reopen' && decided} onClose={close} title="Open the decision again"><ReopenForm decision={d} close={close} /></Overlay>
+    </article>
+  );
+}
+function Strongest({ title, e, ready }: { title: string; e: Evidence | undefined; ready: boolean }) {
+  return <section className="stack tight"><h2>{title}</h2>{e ? <><p className="rd-claim">{e.title}</p>{e.excerpt ? <p>{e.excerpt}</p> : null}<p className="muted">{STRENGTH[e.strength]}, {date(e.observed_on)}</p></> : <p className="muted">{ready ? 'Nothing recorded yet' : 'Loading'}</p>}</section>;
+}
+function Event({ item: h }: { item: HistoryItem }) {
+  return <li><time className="muted">{dateTime(h.at)}</time><div><p>{h.text}{h.recommendation && h.kind === 'decided' ? `: ${ADVICE[h.recommendation].toLowerCase()}` : ''}</p>{h.reason ? <p className="muted">{h.reason}</p> : null}{h.wrong_if ? <p className="muted">Wrong if: {h.wrong_if}</p> : null}</div></li>;
+}
+const span = (r: { low: number; high: number }, unit: string) => (r.low === r.high ? `${r.low} ${unit}` : `${r.low} to ${r.high} ${unit}`);
+function Time({ estimate: e, ceiling }: { estimate: Estimate; ceiling: number | null }) {
+  return <div className="stack tight"><p className="rd-claim">{e.text}</p><p className="muted">{span(e.build_hours, 'hours')} to build. {span(e.saved_per_week, 'hours')} saved and {span(e.upkeep_per_week, 'hours')} of upkeep a week, so {span(e.net_per_week, 'hours')} a week remain.{ceiling === null ? '' : ` Your limit is ${ceiling} hours.`}</p></div>;
+}
+function EstimateForm({ decision: d, close }: { decision: Decision; close: () => void }) {
+  const [form, setForm] = useState<Partial<EstimateInput>>(d.estimate ? { build_hours: d.estimate.build_hours, saved_per_week: d.estimate.saved_per_week, upkeep_per_week: d.estimate.upkeep_per_week } : {});
+  const full = form.build_hours && form.saved_per_week && form.upkeep_per_week ? (form as EstimateInput) : null;
+  const act = useAct((body: EstimateInput) => intel.estimate(d.id, body), { quiet: true, after: close });
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (full && !act.isPending) act.mutate(full); }}>
+    <RangeInput label="Hours to build" value={form.build_hours} onChange={(build_hours) => setForm({ ...form, build_hours })} /><RangeInput label="Hours saved each week" hint="Compared with what you do today. Zero is a fair answer." value={form.saved_per_week} onChange={(saved_per_week) => setForm({ ...form, saved_per_week })} /><RangeInput label="Hours of upkeep each week" value={form.upkeep_per_week} onChange={(upkeep_per_week) => setForm({ ...form, upkeep_per_week })} />
+    <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={act.isPending ? 'Saving' : !full && 'Fill in the lowest and highest number in each line'}>Save the estimate</Button></div></form>;
+}
+
+function EvidenceList({ items }: { items: Evidence[] }) {
+  const [gone, setGone] = useState<Evidence | null>(null);
+  if (!items.length) return <p className="muted">No evidence yet. A timed test of what you do today is a good start.</p>;
+  return <><ul className="rd-evidence">{items.map((e) => <li key={e.id}><div className="stack tight grow"><p>{e.title}</p>{e.excerpt ? <p className="muted">{e.excerpt}</p> : null}<p className="muted">{SIDE[e.side]}. {STRENGTH[e.strength]}, {KIND[e.kind].toLowerCase()}, {date(e.observed_on)}{e.private ? '. Private' : ''}{e.from_agent ? `. From ${e.from_agent.toUpperCase()}` : ''} {e.url ? <Source url={e.url} /> : null}</p></div>
+    <IconButton small variant="plain" label={`Delete the evidence ${e.title}`} onClick={() => setGone(e)}><Trash2 /></IconButton></li>)}</ul>
+    {gone ? <Confirm title="Delete this evidence?" label="Delete the evidence" run={() => intel.deleteEvidence(gone.id)} close={() => setGone(null)}><p>"{gone.title}" is removed from this decision. Memos that used it keep its title.</p></Confirm> : null}</>;
+}
+function Inbox({ use }: { use: (item: InboxItem) => void }) {
+  const inbox = useQuery(intelQ.inbox());
+  if (inbox.isError) return <div><InlineError error={inbox.error} /></div>;
+  if (!inbox.data?.items.length) return null;
+  return <section className="stack rd-inbox" aria-label="Shared with Radar"><h2>Shared with Radar</h2><ul className="stack">{inbox.data.items.map((i) => <li key={i.handoff_id} className="row spread"><p className="wrap-any">{i.artifacts.map((a) => <Link key={a.id} className="link" to={`/artifacts/${a.id}`}>{a.title}</Link>)} <span className="muted">from {i.from.toUpperCase()}{i.note ? `: ${i.note}` : ''}</span></p><Button small aria-label={`Use as evidence: ${i.artifacts[0]?.title ?? 'shared work'}`} onClick={() => use(i)}>Use as evidence</Button></li>)}</ul></section>;
+}
+const pick = <K extends string>(label: string, value: K, options: Record<K, string>, set: (v: K) => void) => <Field label={label}><select className="input" value={value} onChange={(e) => set(e.target.value as K)}>{(Object.entries(options) as [K, string][]).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>;
+function EvidenceForm({ decision: d, item, close }: { decision: Decision; item: InboxItem | null; close: () => void }) {
+  const shared = item?.artifacts[0];
+  const [f, setF] = useState<EvidenceInput>({ decision_id: d.id, kind: item ? 'research' : 'owner_note', strength: item ? 'independent' : 'observed', side: 'for', title: shared?.title ?? '', excerpt: '', url: null, observed_on: today(), private: true, ...(item ? { handoff_id: item.handoff_id, ...(shared ? { artifact_id: shared.id } : {}) } : {}) });
+  const act = useAct(() => intel.addEvidence({ ...f, title: f.title.trim() }), { quiet: true, done: 'Evidence added', after: close });
+  const long = Array.from(f.excerpt).length;
+  const why = act.isPending ? 'Saving' : !d.hypothesis.trim() ? 'Write what you expect first, under Edit' : !f.title.trim() ? 'Write what it shows' : long > 600 ? 'The excerpt is too long' : !f.observed_on ? 'Choose the date' : badUrl(f.url);
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}>
+    {d.hypothesis.trim() ? null : <p className="note warn-edge">Write what you expect before the first evidence. Use Edit on the decision.</p>}
+    {item ? <p className="muted">From {item.from.toUpperCase()}. Say what it means for this question, and how far you trust it.</p> : null}
+    {item && item.artifacts.length > 1 ? <Field label="Which one"><select className="input" value={f.artifact_id} onChange={(e) => setF({ ...f, artifact_id: e.target.value, title: item.artifacts.find((a) => a.id === e.target.value)!.title })}>{item.artifacts.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></Field> : null}
+    <Line label="What it shows" value={f.title} onChange={(title) => setF({ ...f, title })} />
+    <Area label="Excerpt" hint={`${long} of 600 characters`} rows={3} value={f.excerpt} onChange={(excerpt) => setF({ ...f, excerpt })} />
+    <div className="rd-two">{pick('It speaks', f.side, SIDE, (side) => setF({ ...f, side }))}{pick('How strong', f.strength, STRENGTH, (strength) => setF({ ...f, strength }))}{pick('Kind', f.kind, KIND, (kind) => setF({ ...f, kind }))}<Line label="Seen on" type="date" value={f.observed_on} onChange={(observed_on) => setF({ ...f, observed_on })} /></div>
+    <Line label="Address (optional)" value={f.url ?? ''} onChange={(url) => setF({ ...f, url: url.trim() || null })} />
+    <label className="check"><input type="checkbox" checked={f.private} onChange={(e) => setF({ ...f, private: e.target.checked })} />Private. Exports and shares only count it</label>
+    <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={why}>Add evidence</Button></div></form>;
+}
+function DecideForm({ decision: d, close }: { decision: Decision; close: () => void }) {
+  const memos = useQuery(intelQ.memos(d.id));
+  const last = memos.data?.items[0];
+  const [typed, setTyped] = useState<{ recommendation?: Recommendation; reason?: string; wrong_if?: string }>({});
+  const f = { recommendation: typed.recommendation ?? last?.recommendation, reason: typed.reason ?? last?.decisive_reason ?? '', wrong_if: typed.wrong_if ?? last?.wrong_if ?? '' };
+  const act = useAct(() => intel.decide(d.id, { recommendation: f.recommendation!, reason: f.reason.trim(), wrong_if: f.wrong_if.trim() }), { quiet: true, done: 'Decided', after: close });
+  const why = act.isPending ? 'Saving' : !f.recommendation ? 'Choose what to do' : !f.reason.trim() ? 'Write the reason' : !f.wrong_if.trim() ? 'Write what would show that you are wrong' : null;
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}>
+    {last ? <p className="muted">Filled in from memo {last.number}{last.stale ? ', which is older than what you know now' : ''}.</p> : <p className="muted">You have not written a memo. {d.evidence ? plural(d.evidence, 'piece', 'pieces') : 'No'} of evidence recorded.</p>}
+    <fieldset className="rd-choices"><legend>What to do</legend>{(Object.keys(ADVICE) as Recommendation[]).map((k) => <label key={k} className="check"><input type="radio" name="advice" checked={f.recommendation === k} onChange={() => setTyped({ ...typed, recommendation: k })} />{ADVICE[k]}</label>)}</fieldset>
+    <Area label="Reason" value={f.reason} onChange={(reason) => setTyped({ ...typed, reason })} /><Area label="You are wrong if" hint="Something that you could see happen" value={f.wrong_if} onChange={(wrong_if) => setTyped({ ...typed, wrong_if })} />
+    <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={why}>Decide</Button></div></form>;
+}
+function ReopenForm({ decision: d, close }: { decision: Decision; close: () => void }) {
+  const [reason, setReason] = useState('');
+  const act = useAct(() => intel.reopen(d.id, reason.trim()), { quiet: true, done: 'The decision is open again', after: close });
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (reason.trim() && !act.isPending) act.mutate(undefined); }}><p className="muted">The earlier decision and its reason stay in the history.</p><Area label="What changed" value={reason} onChange={setReason} /><InlineError error={act.error} /><div><Button type="submit" variant="primary" why={act.isPending ? 'Saving' : !reason.trim() && 'Write what changed'}>Open again</Button></div></form>;
+}

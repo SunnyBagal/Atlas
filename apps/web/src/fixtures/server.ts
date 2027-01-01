@@ -5,6 +5,8 @@ import * as core from './core';
 import * as ev from './eval';
 import * as learn from './learn';
 import * as build from './build';
+import * as intel from './intel';
+import * as research from './research';
 import * as career from './career';
 import * as chief from './chief';
 import * as content from './content';
@@ -99,7 +101,7 @@ on('GET', '/search', ({ search }) => {
     ...learn.exercises.map((e) => ({ kind: 'exercise', id: e.id, title: e.title, snippet: '', agent: 'forge' as const, href: `/forge/lab/${e.id}` })),
     ...ev.contracts.map((c) => ({ kind: 'contract', id: c.id, title: `${c.name}, revision ${c.revision}`, snippet: c.decision, agent: 'lens' as const, href: `/lens/contracts/${c.id}` })),
     ...core.artifacts.map((a) => ({ kind: 'artifact', id: a.id, title: a.title, snippet: a.kind, agent: a.agent, href: `/artifacts?artifact=${a.id}` })),
-    ...career.hits(), ...chief.hits(), ...content.hits(), ...build.hits(),
+    ...career.hits(), ...chief.hits(), ...content.hits(), ...build.hits(), ...research.hits(), ...intel.hits(),
   ];
   return { items: hits.filter((h) => `${h.title} ${h.snippet}`.toLowerCase().includes(text)) };
 });
@@ -304,6 +306,8 @@ career.register(on);
 chief.register(on);
 content.register(on);
 build.register(on);
+research.register(on);
+intel.register(on);
 
 const at = () => new Date().toISOString();
 const reply = 'This is a synthetic reply from the mock model, so it carries no advice. In the live app this space shows an answer based on the page you have open, with its sources.';
@@ -352,7 +356,8 @@ export const fixtureTransport: Transport = async ({ method, path, headers, body,
     for (const [verb, pattern, handler] of routes) {
       const match = verb === method ? pattern.exec(url.pathname) : null;
       if (!match) continue;
-      const result = handler({ params: match.slice(1), search: url.searchParams, body: body ? (JSON.parse(body) as Record<string, unknown>) : {} });
+      const form = body instanceof FormData ? body : undefined;
+      const result = await handler({ params: match.slice(1), search: url.searchParams, body: typeof body === 'string' ? (JSON.parse(body) as Record<string, unknown>) : {}, form });
       return result instanceof Response ? result : json(200, result);
     }
     throw new Fail(404, 'not_found', `The fixtures do not answer ${method} ${url.pathname}.`);

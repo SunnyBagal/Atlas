@@ -359,7 +359,7 @@ describe('repo, decisions and releases', () => {
     await user.selectOptions(await screen.findByLabelText(/^Share with/), 'signal');
     await user.type(screen.getByLabelText(/^Note/), 'Mention the offline search');
     await user.click(screen.getByRole('button', { name: 'Ask for approval' }));
-    await waitFor(() => expect(JSON.parse(writes('POST', /releases\/.*\/share/)[0]!.body!)).toEqual({ to: 'signal', note: 'Mention the offline search' }));
+    await waitFor(() => expect(JSON.parse(String(writes('POST', /releases\/.*\/share/)[0]!.body))).toEqual({ to: 'signal', note: 'Mention the offline search' }));
     expect(await screen.findByText(/Nothing is shared yet/)).toBeVisible();
     expect(core.handoffs[0]).toMatchObject({ from: 'foundry', to: 'signal', status: 'needs_approval' });
     const text = core.contents[core.handoffs[0]!.artifact_ids[0]!]!;

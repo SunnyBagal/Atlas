@@ -9,7 +9,7 @@ beforeAll(() => setTransport(fixtureTransport));
 afterAll(() => setTransport(null));
 
 const pages: [string, RegExp][] = [
-  ['/', /^Next$/], ['/approvals', /^Share/], ['/memory', /^Memory$/], ['/settings', /^Settings$/], ['/activity', /^Activity$/], ['/prism', /^Research/],
+  ['/', /^Next$/], ['/approvals', /^Share/], ['/memory', /^Memory$/], ['/settings', /^Settings$/], ['/activity', /^Activity$/], ['/loom', /^Agent/],
 ];
 it.each(pages)('%s has no axe violations', async (path, heading) => {
   renderApp(path);

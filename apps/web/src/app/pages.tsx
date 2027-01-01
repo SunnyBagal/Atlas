@@ -106,7 +106,7 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => api.decideApproval(a, decision, note),
     onSuccess: (_, decision) => toast(decision === 'approve' ? 'Approved' : 'Rejected'),
-    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief', 'content', 'build']) void client.invalidateQueries({ queryKey: [key] }); },
+    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief', 'content', 'build', 'research', 'intel']) void client.invalidateQueries({ queryKey: [key] }); },
   });
   const open = a.status === 'pending' && isFuture(a.expires_at);
   const shared = useShared(a);

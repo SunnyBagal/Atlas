@@ -1,5 +1,5 @@
 // The only place that talks to a transport. Fixture mode swaps the transport, never the callers.
-export type WireRequest = { method: string; path: string; headers: Record<string, string>; body?: string; signal?: AbortSignal };
+export type WireRequest = { method: string; path: string; headers: Record<string, string>; body?: string | FormData; signal?: AbortSignal };
 export type Transport = (req: WireRequest) => Promise<Response>;
 
 export const FIXTURES = import.meta.env.VITE_FIXTURES === '1';
@@ -44,12 +44,14 @@ async function toError(res: Response): Promise<ApiError> {
 
 export async function send(method: string, path: string, options: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  const form = options.body instanceof FormData ? options.body : null;
+  // A form is sent as it is. The browser writes its Content-Type, because only it knows the boundary.
+  if (options.body !== undefined && !form) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf;
   let res: Response;
   try {
     const wire = await getTransport();
-    res = await wire({ method, path, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: options.signal });
+    res = await wire({ method, path, headers, body: form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)), signal: options.signal });
   } catch (cause) {
     if (options.signal?.aborted) throw cause;
     throw new ApiError(0, 'network', 'The ATLAS API did not answer.');
@@ -76,13 +78,15 @@ export function query(params: Record<string, string | number | boolean | null | 
 }
 
 const pendingKeys = new Map<string, string>();
+/** A form has no JSON, so its fields and files are named. Two different files are two intents. */
+const describe = (body: unknown) => JSON.stringify(body instanceof FormData ? [...body].map(([name, v]) => [name, typeof v === 'string' ? v : [v.name, v.size, v.lastModified]]) : body);
 
 /**
  * POST with an Idempotency-Key that belongs to the intent (path and body). If the answer is lost,
  * pressing the button again sends the same key, so the work is not created twice.
  */
 export async function postOnce<T>(path: string, body: unknown): Promise<T> {
-  const intent = `${path} ${JSON.stringify(body)}`;
+  const intent = `${path} ${describe(body)}`;
   const key = pendingKeys.get(intent) ?? crypto.randomUUID();
   pendingKeys.set(intent, key);
   try {
