@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from atlas.agents.vector import bank, claims, matching, parsing, terms, words
+from atlas.agents.vector import bank, claims, matching, parsing, plugin, terms, words
 from atlas.agents.vector.claims import Checker, Proof
 from atlas.agents.vector.matching import Job, Profile, Requirement, Skill
 
@@ -669,6 +669,8 @@ def test_legal_status_and_other_obligations_are_quoted(sentence):
         "Must be a senior engineer.",
         "You must be comfortable working remotely.",
         "At least 3 years of experience required.",
+        "Kubernetes is preferred but not required.",
+        "Docker is not required.",
         "You must know Tensor Weaving.",
         "Must have:\n- PyTorch\n- Good communication",
     ],
@@ -728,6 +730,21 @@ def test_a_location_must_be_wholly_known(place):
     for status in ("yes", "no"):
         r = run(job, edit(OWNER, eligibility=[{"region": "India", "status": status}]))
         assert hard(r)["eligibility"] == "unknown"
+
+
+@pytest.mark.parametrize("name", ["US", "UK", "EU"])
+def test_short_names_of_regions_are_noticed(name):
+    """No other word in the sentence hints at a limit."""
+    listing = edit(GOOD, eligibility_note=None, location="Remote, India")
+    owner = edit(
+        INDIA, eligibility=[*INDIA.eligibility, {"region": name, "status": "no"}]
+    )
+    for body, status in (
+        (f"Our {name} team is growing.", "unknown"),
+        ("Contact us or euler.", "ok"),
+    ):
+        r = run(edit(listing, description=body), owner)
+        assert hard(r)["eligibility"] == status
 
 
 def test_the_owners_own_town_is_a_known_place():
@@ -848,6 +865,148 @@ def test_the_word_list_holds_no_facts():
     rust go scale target square block stripe meta apple oracle notion linear cursor modal flask beam keras"""
     assert not set(facts.split()) & words.ORDINARY
     assert all(w == w.lower() for w in words.ORDINARY)
+
+
+# Optional wording inside a list of requirements
+
+
+def needs(line):
+    ad = f"ML Engineer at Acme\nRequirements:\n- {line}"
+    return [
+        (r["text"], r["kind"])
+        for r in parsing.parse_text(ad, {}, "J")[0]["requirements"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Kubernetes is a bonus",
+        "Kubernetes is nice to have",
+        "Kubernetes would be a big plus.",
+        "Kubernetes a plus",
+        "Kubernetes, nice to have",
+        "Kubernetes (preferred)",
+        "Kubernetes preferred but not required",
+        "Kubernetes is not required",
+        "Nice to have: Kubernetes",
+        "Bonus points for Kubernetes",
+        "Ideally some Kubernetes",
+        "Docker, Helm and Kubernetes are a plus",
+        "Docker and Kubernetes are nice-to-haves",
+    ],
+)
+def test_optional_wording_is_preferred(line):
+    assert needs(line) == [(line, "preferred")]
+    rows = f'title,company,requirements\nML Engineer,Acme,"{line}"\n'
+    found = parsing.parse_csv(rows, {})[0][0]["requirements"]
+    assert [r["kind"] for r in found] == ["preferred"]
+    # The wording itself is not something the owner has to know.
+    assert matching.assess([Requirement("r", line)], SKILLS)[0].unread == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Kubernetes",
+        "Kubernetes is a must, not a bonus",
+        "Kubernetes is not just a bonus",
+        "Kubernetes is not optional",
+        "Kubernetes required",
+        "5 plus years of Kubernetes",
+        "Experience with bonus and payroll systems",
+        "Design of preferred supplier models",
+        "Docker, Helm, and Kubernetes a plus",
+    ],
+)
+def test_other_wording_stays_required(line):
+    assert needs(line) == [(line, "required")]
+
+
+@pytest.mark.parametrize(
+    "line,parts",
+    [
+        (
+            "PyTorch required, Kubernetes a plus",
+            ["PyTorch required", "Kubernetes a plus"],
+        ),
+        (
+            "Strong Python. Kubernetes is a bonus.",
+            ["Strong Python.", "Kubernetes is a bonus."],
+        ),
+        ("Python, ideally with Ray", ["Python", "ideally with Ray"]),
+        ("Python, Kubernetes is a plus", ["Python", "Kubernetes is a plus"]),
+    ],
+)
+def test_a_mixed_line_is_split(line, parts):
+    assert needs(line) == [(parts[0], "required"), (parts[1], "preferred")]
+
+
+# Wording
+
+
+@pytest.mark.parametrize(
+    "texts,reason",
+    [
+        (
+            ["PyTorch", "Python", "Kubernetes"],
+            "1 of 3 requirements has confirmed evidence, 1 is only claimed, 1 is a gap.",
+        ),
+        (
+            ["PyTorch"],
+            "1 of 1 requirement has confirmed evidence, 0 are only claimed, 0 are gaps.",
+        ),
+        (
+            ["PyTorch", "Triton", "vLLM"],
+            "Only 1 of 3 requirements can be judged from your skills.",
+        ),
+        (["Triton"], "None of 1 requirement can be judged from your skills."),
+    ],
+)
+def test_counts_read_naturally(texts, reason):
+    skills = [
+        Skill("a", "PyTorch", "evidenced", ("e",)),
+        Skill("b", "Python", "claimed"),
+    ]
+    job = edit(GOOD, requirements=tuple(Requirement(t, t) for t in texts))
+    assert reason in run(job, skills=skills)["reasons"]
+
+
+def test_home_details_are_plain_sentences():
+    day = date(2026, 12, 31)
+    assert (
+        plugin.follow_up_detail("Corvid", date(2026, 12, 30), day)
+        == "Corvid. Follow-up was due 30 December"
+    )
+    assert plugin.follow_up_detail("Acme Inc.", day, day) == (
+        "Acme Inc. Follow-up is due today"
+    )
+    assert plugin.follow_up_detail("Acme", date(2025, 3, 1), day) == (
+        "Acme. Follow-up was due 1 March 2025"
+    )
+    assert plugin.closing_detail(day, day) == "Closes today"
+    assert plugin.closing_detail(date(2027, 1, 3), day) == "Closes on 3 January 2027"
+
+
+@pytest.mark.parametrize(
+    "text", ["Open to İndia", "Open to ındia", "ſQL and Kubernetes"]
+)
+def test_unusual_letters_do_not_break_matching(text):
+    job = edit(GOOD, eligibility_note=text, requirements=(Requirement("r", text),))
+    skills = [*SKILLS, Skill("s9", "İstanbul tools"), Skill("s8", "ſtrange")]
+    result = run(edit(job, description=text), INDIA, skills)
+    assert result["recommendation"] in ("investigate", "skip", "stretch", "apply")
+    assert parsing.parse_text(f"Requirements:\n- {text}", {}, "J")
+
+
+@pytest.mark.parametrize("unit", ["a b ", "a plus ", "x, ", "x. ", " ", "visa ", "x-"])
+def test_long_lines_do_not_block_the_server(unit):
+    """Time must grow with the length, not with its square."""
+    line = f"- a{unit * (50_000 // len(unit))}b"
+    text = f"ML Engineer at Acme\nRequirements:\n{line}\n\n{line[2:]}"
+    start = time.process_time()
+    parsing.parse_text(text, {}, "J")
+    assert time.process_time() - start < 1
 
 
 # Speed: 500 rows in under 50 ms

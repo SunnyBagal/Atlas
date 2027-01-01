@@ -78,10 +78,10 @@ async def work():
     await process(job)
 
 
-async def suggested():
+async def suggested(field="title"):
     """Asks the plug-in, not /home, which also needs the tables of other agents."""
     async with engine.connect() as db:
-        return [a["title"] for a in await plugins()["vector"].next_actions(db)]
+        return [a[field] for a in await plugins()["vector"].next_actions(db)]
 
 
 async def items(client, url):
@@ -227,6 +227,7 @@ async def test_mvp_flow(client):
         )
     )
     assert "Follow up: Senior ML Engineer" in await suggested()
+    assert "Acme. Follow-up is due today" in await suggested("detail")
     h = await ok(client.post(url + "/share", json={"note": "plan it"}))
     assert h["to"] == "helm" and h["status"] == "needs_approval"
     summary = (await client.get(f"artifacts/{h['artifact_ids'][0]}/content")).text
