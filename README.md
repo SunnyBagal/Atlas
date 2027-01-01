@@ -2,14 +2,16 @@
 
 A local-first personal AI workspace for one person. Nine specialist agents share one app, one API and one database, and your data stays on your computer unless you choose otherwise.
 
-**Status: in development.** FORGE and LENS work today. The other seven agents are planned and say so in the app.
+**Status: in development.** FORGE, LENS, VECTOR and HELM work today. The other five agents are planned and say so in the app.
 
 | Agent | Purpose | Status |
 |---|---|---|
 | FORGE | Learn PyTorch and LLM evaluation: 8 lessons, 16 exercises, sandboxed Code Lab, spaced review | Working |
 | LENS | Compare two AI systems on the same cases and apply a locked release rule | Working |
-| HELM, VECTOR | Planning and career pipeline | Next |
-| SIGNAL, FOUNDRY, PRISM, RADAR, LOOM | Content, building, research, product, agent design | Planned |
+| HELM | Goals, tasks, day plans and weekly reviews | Works |
+| VECTOR | Job matching, applications, resumes and interviews | Works. Text written by a real model is experimental |
+| SIGNAL, FOUNDRY | Content and building | In progress |
+| PRISM, RADAR, LOOM | Research, product, agent design | Planned |
 
 ## What makes it different
 - **Evidence, not claims.** A skill counts as independent only after you pass hidden tests without help.
