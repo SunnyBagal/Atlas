@@ -162,6 +162,7 @@ describe('brief', () => {
     await screen.findByRole('button', { name: 'Edit Problem' });
     await user.click(await screen.findByRole('button', { name: 'Lock Problem' }));
     await waitFor(() => expect(briefs['prod-1']!.locked).toContain('problem'));
+    expect((await screen.findAllByText('Locks')).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit Problem' })).toBeNull());
   });
   it('saves two open fields one after the other, but refuses one that changed elsewhere', async () => {
@@ -356,7 +357,9 @@ describe('repo, decisions and releases', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Share' }));
     await user.selectOptions(await screen.findByLabelText(/^Share with/), 'signal');
+    await user.type(screen.getByLabelText(/^Note/), 'Mention the offline search');
     await user.click(screen.getByRole('button', { name: 'Ask for approval' }));
+    await waitFor(() => expect(JSON.parse(writes('POST', /releases\/.*\/share/)[0]!.body!)).toEqual({ to: 'signal', note: 'Mention the offline search' }));
     expect(await screen.findByText(/Nothing is shared yet/)).toBeVisible();
     expect(core.handoffs[0]).toMatchObject({ from: 'foundry', to: 'signal', status: 'needs_approval' });
   });
