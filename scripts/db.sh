@@ -24,15 +24,14 @@ case ${1:-} in
   status) pg_ctl -D "$pg" status ;;
   stop) if running; then pg_ctl -D "$pg" -w stop -m fast; fi ;;
   backup)
-    auth
-    out=${2:-"$data/atlas-$(date +%Y%m%d-%H%M%S).dump"}
-    [[ ! -e "$out" ]] || { echo "File exists"; exit 1; }
-    pg_dump -Fc -f "$out" atlas && echo "$out" ;;
+    shift
+    if [[ $# -gt 0 && $1 != -* ]]; then
+      target=$1; shift
+      exec python3 scripts/backup.py --to "$target" "$@"
+    fi
+    exec python3 scripts/backup.py "$@" ;;
   restore)
-    auth
-    [[ -f ${2:-} ]] || { echo "Provide backup.dump"; exit 1; }
-    read -r -p 'Replace the atlas database? Type atlas to confirm: ' confirm
-    [[ "$confirm" == atlas ]]
-    pg_restore --clean --if-exists --no-owner --single-transaction -d atlas "$2" ;;
+    shift
+    exec python3 scripts/restore.py "$@" ;;
   *) echo 'Usage: scripts/db.sh start|stop|status|backup [path]|restore path'; exit 2 ;;
 esac
