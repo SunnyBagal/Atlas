@@ -235,3 +235,5 @@ FOUNDRY idea -> brief -> slice -> ADR -> task -> prompt -> evidence -> shipped r
 - **G.** Numbers compare by value: "1,000" equals "1000", "40%" equals "40 %", "forty" equals "40". A number word without a clear value is listed as a mismatch.
 - **J.** `POST /metrics` is all or nothing.
 - **M.** T-301 writes the shared examples to `apps/api/tests/counting_cases.json`: `[{text, used, certain, why}]`. Both test suites read this file. It covers URLs, emoji with joiners, skin tones and flags, CJK, combining marks, line breaks, and 279, 280 and 281.
+10. **Milestone status** = `"planned"|"active"|"done"|"dropped"`. At most one milestone of a product is `active`, and it is the product's `active_milestone_id`: setting another to active returns the earlier one to `planned` in the same call. `done` needs every item that is not cut to be done, else 422 `items_open` with their IDs.
+11. **Deleting a work item** that others depend on = 409 `has_dependents` with their IDs. Evidence is never edited; a wrong one is followed by a newer one.
