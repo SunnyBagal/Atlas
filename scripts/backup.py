@@ -40,7 +40,7 @@ PG_BIN_DEFAULT = Path("/opt/homebrew/opt/postgresql@17/bin")
 DB_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")
 
 # Top-level directories under .data that are NEVER backed up as plain files.
-EXCLUDED_TOP_DIRS = frozenset({"pg", "backups", "restored", "tmp", "cache", "wip"})
+EXCLUDED_TOP_DIRS = frozenset({"pg", "backups", "restored", "tmp", "cache", "wip", "web-live"})
 
 # Always-included data store directories (even when empty, listed in manifest).
 KNOWN_STORE_DIRS = ("artifacts", "papers", "pdfs", "prism", "research")
@@ -90,6 +90,7 @@ EXCLUDED_SUMMARY = [
     "pg/ (backed up via pg_dump instead)",
     "backups/",
     "restored/",
+    "web-live/",
     "wip/ (working copies of code)",
     "*.log, *.lock, *.pid, *.tmp",
 ]

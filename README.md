@@ -2,7 +2,7 @@
 
 A local-first personal AI workspace for one person. Nine specialist agents share one app, one API and one database, and your data stays on your computer unless you choose otherwise.
 
-**Status: in development.** FORGE, LENS, VECTOR, HELM, SIGNAL and FOUNDRY work today. The other three agents are planned and say so in the app.
+**Status: in development.** All nine agents work. None of them has been tried with a real model for long, so the quality of generated text is unproven.
 
 | Agent | Purpose | Status |
 |---|---|---|
@@ -11,7 +11,9 @@ A local-first personal AI workspace for one person. Nine specialist agents share
 | HELM | Goals, tasks, day plans and weekly reviews | Works |
 | VECTOR | Job matching, applications, resumes and interviews | Works. Text written by a real model is experimental |
 | SIGNAL, FOUNDRY | Content and building | Working. Not yet tried with a real model, apart from one test request |
-| PRISM, RADAR, LOOM | Research, product, agent design | Planned |
+| PRISM | Papers: PDF reading, reviews with quoted claims, comparison, a lab with locked plans | Working. arXiv search is off by default and not yet tried against the real service |
+| RADAR | Product decisions: alternatives, feedback, memos and trials | Working |
+| LOOM | How the agents are set up and how they ran: versions, traces, approval and the way back | Working. Tried with a fake model only |
 
 ## What makes it different
 - **Evidence, not claims.** A skill counts as independent only after you pass hidden tests without help.
@@ -27,6 +29,15 @@ scripts/dev.sh
 ```
 
 Open the address it prints. Settings are optional; see `.env.example`.
+
+Back up and restore with one command each. A backup holds your records and files, but not your keys:
+
+```sh
+apps/api/.venv/bin/python scripts/backup.py
+apps/api/.venv/bin/python scripts/restore.py <backup folder> --check
+```
+
+Without `--check`, `restore.py` needs `--into <new name>` and always fills a new database, never the one in use.
 
 `infra/compose.yaml` runs the same services in Docker. The Code Lab does not run code there, because its isolation uses the macOS sandbox.
 
