@@ -1,15 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { type Platform, sq } from '@/api/content';
+import { type Platform, type Publication, sq } from '@/api/content';
 import { useParam } from '@/app/hooks';
-import { Button, Empty, Loaded, Partial } from '@/ui/kit';
-import { RecordPost } from './record';
+import { Button, Empty, IconButton, Loaded, Partial } from '@/ui/kit';
+import { ForgetPost, RecordPost } from './record';
 import { day, FORMATS, Outside, PLATFORMS } from './shared';
 
 export default function Archive() {
   const navigate = useNavigate();
   const [recording, setRecording] = useParam('record');
+  const [forgetting, setForgetting] = useState<Publication | null>(null);
   const posts = useQuery(sq.publications());
   const [text, setText] = useState('');
   const [platform, setPlatform] = useState<Platform | ''>('');
@@ -20,11 +22,12 @@ export default function Archive() {
         const shown = items.filter((p) => p.title.toLowerCase().includes(text.trim().toLowerCase()) && (!platform || p.platform === platform)).toSorted((a, b) => b.published_on.localeCompare(a.published_on));
         return items.length ? (
           <><div className="row wrap sg-tools"><input className="input" type="search" aria-label="Search posts" placeholder="Search posts" value={text} onChange={(e) => setText(e.target.value)} /><select className="input" aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}><option value="">Everywhere</option>{Object.entries(PLATFORMS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-            {shown.length ? <div className="table-wrap panel"><table className="table"><thead><tr><th>Post</th><th>Format</th><th>Posted</th><th>Text</th><th>Address</th></tr></thead><tbody>{shown.map((p) => (
+            {shown.length ? <div className="table-wrap panel"><table className="table"><thead><tr><th>Post</th><th>Format</th><th>Posted</th><th>Text</th><th>Address</th><th><span className="sr">Delete</span></th></tr></thead><tbody>{shown.map((p) => (
               <tr key={p.id}><td>{p.draft_id ? <button type="button" className="link" onClick={() => void navigate(`/signal/studio/${p.draft_id}`)}>{p.title}</button> : p.title}{p.is_demo ? <span className="muted">, synthetic</span> : null}</td><td>{p.format ? FORMATS[p.format] : 'unknown'}</td><td>{day(p.published_on)}</td>
-                <td>{p.text_changed ? 'Changed by you when posting' : p.approved_sha256 ? <>As checked, <code title={p.approved_sha256}>{p.approved_sha256.slice(0, 8)}</code></> : <span className="muted">Not written here</span>}</td><td><Outside url={p.url}>{PLATFORMS[p.platform]}{p.post_id ? ` …${p.post_id.slice(-6)}` : ''}</Outside></td></tr>))}</tbody></table></div> : <p className="muted">No post matches.</p>}<Partial more={next_cursor} /></>
+                <td>{p.text_changed ? 'Changed by you when posting' : p.approved_sha256 ? <>As checked, <code title={p.approved_sha256}>{p.approved_sha256.slice(0, 8)}</code></> : <span className="muted">Not written here</span>}</td><td><Outside url={p.url}>{PLATFORMS[p.platform]}{p.post_id ? ` …${p.post_id.slice(-6)}` : ''}</Outside></td><td><IconButton label={`Delete the record of ${p.title}, ${PLATFORMS[p.platform]} …${(p.post_id ?? p.url).slice(-6)}`} onClick={() => setForgetting(p)}><Trash2 /></IconButton></td></tr>))}</tbody></table></div> : <p className="muted">No post matches.</p>}<Partial more={next_cursor} /></>
         ) : <Empty title="Nothing posted yet" action={<Button onClick={() => void navigate('/signal/studio')}>Go to the Studio</Button>}>After you post a text yourself, record its address here. That is how numbers find their post later.</Empty>;
       }}</Loaded>
+      {forgetting ? <ForgetPost post={forgetting} onClose={() => setForgetting(null)} /> : null}
       {recording !== null ? <RecordPost draft={null} onClose={() => setRecording(null)} /> : null}
     </div>
   );

@@ -30,7 +30,7 @@ function Drafts() {
       <header className="page-head"><div><h1>Studio</h1><p>{NO_POSTING}</p></div><Button variant="primary" onClick={() => setStarting('1')}><Plus />Write something</Button></header>
       <Loaded query={drafts} lines={5}>{({ items, next_cursor }) => {
         const open = items.filter((d) => d.status !== 'published');
-        return open.length ? <><ul className="list sg-drafts">{open.map((d) => <li key={d.id}><button type="button" onClick={() => void navigate(`/signal/studio/${d.id}`)}><strong>{d.title}</strong><span className="muted">{FORMATS[d.format]}{d.blocks > 1 ? ` of ${d.blocks}` : ''}, changed {fromNow(d.updated_at)}</span><DraftState value={d.status} /><span className="muted">{d.status === 'editing' ? needs(d) : ''}</span></button></li>)}</ul><Partial more={next_cursor} /></>
+        return open.length ? <><ul className="list sg-drafts">{open.map((d) => <li key={d.id}><button type="button" onClick={() => void navigate(`/signal/studio/${d.id}`)}><strong>{d.title}</strong><span className="muted">{FORMATS[d.format]}{d.blocks > 1 ? ` of ${d.blocks}` : ''}, changed {fromNow(d.updated_at)}{d.is_demo ? ', synthetic' : ''}</span><DraftState value={d.status} /><span className="muted">{d.status === 'editing' ? needs(d) : ''}</span></button></li>)}</ul><Partial more={next_cursor} /></>
           : <Empty title="Nothing in progress" action={<div className="row wrap"><Button onClick={() => void navigate('/signal/ideas')}>Go to ideas</Button></div>}>Start from an idea, so that the draft keeps its sources. Or write something on your own.</Empty>;
       }}</Loaded>
       <NewDraft open={starting !== null} onClose={() => setStarting(null)} />
@@ -130,20 +130,20 @@ function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode
     } catch (error) { setAsking((a) => (a?.key === key ? { ...a, error } : a)); }
   };
   const decide = useMutation({
-    mutationFn: async ({ p, decision }: { p: Proposal; decision: 'accept' | 'reject' }) => { await text.save(); return content.decide(p.id, decision); },
-    onSuccess: (next, { p, decision }) => {
-      const key = asking!.key; const before = text.current().basis;
-      text.answer(next); setAsking(null);
+    mutationFn: async ({ p, decision }: { p: Proposal; decision: 'accept' | 'reject' }) => { await text.save(); const before = text.current().basis; return { before, next: await text.act(() => content.decide(p.id, decision)) }; },
+    onSuccess: ({ before, next }, { p, decision }) => {
+      const key = asking!.key;
+      setAsking(null);
       const start = fromPoints(next.blocks.find((b) => b.id === p.block_id)?.text ?? '', p.start);
       focusOn.current = { selector: field(key), at: [start, start + (decision === 'accept' ? p.after : p.before).length] };
       if (decision === 'accept') setUndoTo({ number: Math.max(...before.versions.map((v) => v.number)), version: next.version, text: 'Suggestion accepted.' });
     },
   });
   const restore = useMutation({
-    mutationFn: async (number: number) => { const now = await text.save(); return content.restore(d.id, { version: now.version, number }); },
-    onSuccess: (next, number) => { const before = Math.max(...text.current().basis.versions.map((v) => v.number)); text.answer(next); setUndoTo(undoTo?.number === number ? null : { number: before, version: next.version, text: `Version ${number} is back.` }); }, onError: toastError,
+    mutationFn: async (number: number) => { await text.save(); const before = Math.max(...text.current().basis.versions.map((v) => v.number)); return { before, next: await text.act((version) => content.restore(d.id, { version, number })) }; },
+    onSuccess: ({ before, next }, number) => { setUndoTo(undoTo?.number === number ? null : { number: before, version: next.version, text: `Version ${number} is back.` }); }, onError: toastError,
   });
-  const check = useMutation({ mutationFn: async () => { const now = await text.save(); return content.ready(d.id, now.version); }, onSuccess: (next) => { text.answer(next); toast('Ready. You can copy it now.'); }, onError: () => void client.invalidateQueries({ queryKey: ['content', 'draft', d.id] }) });
+  const check = useMutation({ mutationFn: async () => { await text.save(); return text.act((version) => content.ready(d.id, version)); }, onSuccess: () => toast('Ready. You can copy it now.'), onError: () => void client.invalidateQueries({ queryKey: ['content', 'draft', d.id] }) });
   const goBack = () => { if (undo && !restore.isPending) { focusOn.current = { selector: 'textarea' }; restore.mutate(undo.number); } };
   useHotkeys({ u: goBack });
   // ⌘S belongs to the text, also while you type in it.
@@ -181,7 +181,7 @@ function Composer({ draft: loaded, back }: { draft: Draft; back: React.ReactNode
         <div className="sg-column" ref={column} onBlur={(e) => { if (dirty && !text.error && !e.currentTarget.contains(e.relatedTarget)) saveNow(); }}>
           {conflict ? <Changed reload={() => void text.reload().catch(toastError)} /> : text.error ? <div className="note bad-edge row wrap spread" role="alert"><span className="grow">Not saved. {errorText(text.error)} Your text is still here.</span><Button small onClick={saveNow}>Save again</Button></div> : null}
           {check.error ? <InlineError error={check.error} /> : null}
-          {published ? <p className="note">You recorded this as posted, so the text can no longer change here.</p> : null}
+          {published ? <div className="note row wrap spread"><span className="grow">You recorded this as posted, so the text can no longer change here. If that is wrong, delete the record in the Archive.</span><Button small onClick={() => void navigate('/signal/archive')}>Open the Archive</Button></div> : null}
           <ol className="sg-blocks" data-many={blocks.length > 1 || undefined}>{blocks.map((b, i) => {
             const stored = d.blocks.find((x) => x.id === b.id); const clean = stored?.text === b.text; const mine = asking?.key === b.key ? asking : null;
             return <li key={b.key} data-dragged={dragged === b.key || undefined} data-over={over === i && dragged !== b.key ? (blocks.findIndex((x) => x.key === dragged) < i ? 'after' : 'before') : undefined} {...drop(i)}>

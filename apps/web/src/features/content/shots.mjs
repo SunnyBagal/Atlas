@@ -15,6 +15,8 @@ export const screens = [
   ['content-calendar', '/signal/calendar'], ['content-plan', '/signal/calendar?plan=slt-2'], ['content-archive', '/signal/archive'],
   ['content-analytics', '/signal/analytics', async (p) => { await p.getByRole('button', { name: /^What a holdout set is for/ }).click(); }], ['content-analytics-empty', '/signal/analytics', null, 'fresh'],
   ['content-import', '/signal/analytics?import=1', async (p) => { await p.getByRole('textbox', { name: /^Rows/ }).fill('url,date,impressions,likes,replies,reposts,clicks\nhttps://x.com/example/status/1900000000000000008,2026-12-31,900,12,,3,4\nhttps://x.com/example/status/12,2026-12-31,5,1,0,0,0'); await p.getByRole('button', { name: 'Read the rows' }).click(); await p.getByText('Not matched').waitFor(); }],
+  ['content-forget', '/signal/archive', async (p) => { await p.getByRole('button', { name: /^Delete the record of My test passed/ }).click(); await p.getByText(/does not delete the post/).waitFor(); }],
+  ['content-forget-numbers', '/signal/analytics', async (p) => { await p.getByRole('button', { name: /numbers of What a holdout/ }).click(); await p.getByRole('button', { name: 'Delete these numbers' }).click(); await p.getByText(/does not delete the post/).waitFor(); }],
   ['content-voice', '/signal/voice'], ['content-error', '/signal/calendar', null, 'errors'],
 ];
 /** For the live app: fixture id to the real id, or undefined when there is no such record. */

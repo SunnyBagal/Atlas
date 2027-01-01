@@ -94,7 +94,7 @@ function InPlace({ proposal: p, text, noun, busy, error, onDecide, onDismiss }: 
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the same actions are on the buttons inside
     <div className="sg-proposal" role="group" aria-label={`Suggested change in ${noun.toLowerCase()}`} onKeyDown={(e) => { if (busy || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'a' && !nothing) { e.preventDefault(); onDecide('accept'); } else if (k === 'r' || k === 'escape') { e.preventDefault(); onDecide('reject'); } }}>
       <p className="sg-diff">{text.slice(0, start)}<span className="sg-changed">{diff(p.before, p.after).map((x, i) => (x.kind === 'old' ? <del key={i}>{x.text}</del> : x.kind === 'new' ? <ins key={i}>{x.text}</ins> : <span key={i}>{x.text}</span>))}</span>{text.slice(end)}</p>
-      {p.new_claims.length ? <ul className="note warn-edge">{p.new_claims.map((c) => <li key={c}>{c}. Accept it only if it is true.</li>)}</ul> : null}
+      {p.new_claims.length ? <div className="note warn-edge"><p>Accept it only if this is true:</p><ul>{p.new_claims.map((c) => <li key={c}>{c}</li>)}</ul></div> : null}
       <InlineError error={error} />
       <div className="sg-foot"><div className="row wrap">
         {error ? <Button small ref={accept} onClick={onDismiss}>Close the suggestion</Button> : <><Button small ref={accept} variant="primary" why={nothing ? 'The model found nothing to change' : busy && 'Saving'} onClick={() => onDecide('accept')}>Accept <kbd>A</kbd></Button><Button small why={busy && 'Saving'} onClick={() => onDecide('reject')}>Keep mine <kbd>R</kbd></Button></>}

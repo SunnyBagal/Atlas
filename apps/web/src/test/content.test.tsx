@@ -153,7 +153,7 @@ describe('ready', () => {
     expect(await screen.findByText(/not in the source/)).toHaveTextContent(/^12 is not/); expect(stored(id).claims[0]!.status).toBe('open');
     expect(screen.getByRole('button', { name: 'Mark as ready' })).toHaveAttribute('aria-disabled', 'true');
     const area = await field('Text'); await user.clear(area); await user.type(area, '9 cases got better.'); await user.keyboard('{Meta>}s{/Meta}');
-    expect(await screen.findByText('Changed since you confirmed it')).toBeVisible();
+    expect(await screen.findByText('Changed, so check it again')).toBeVisible();
     await waitFor(() => expect(screen.queryByText(/not in the source/)).toBeNull());
     await user.click(screen.getByRole('button', { name: 'It is true, confirm' })); await waitFor(() => expect(stored(id).claims[0]!.status).toBe('confirmed'));
     await user.click(screen.getByRole('button', { name: 'Mark as ready' })); await waitFor(() => expect(stored(id).status).toBe('ready'));
@@ -161,6 +161,18 @@ describe('ready', () => {
     const dialog = await screen.findByRole('dialog'); expect(dialog).toHaveTextContent('Atlas did not post anything');
     await user.type(within(dialog).getByRole('textbox', { name: 'Address of the post' }), 'https://x.com/example/status/77'); await user.click(within(dialog).getByRole('button', { name: 'Record it' }));
     await waitFor(() => expect(publications[0]).toMatchObject({ draft_id: id, post_id: '77', approved_sha256: stored(id).ready_sha256 }));
+  });
+});
+
+describe('a save right after another change', () => {
+  it('waits for the answer about the claim and then uses the new version', async () => {
+    const user = userEvent.setup(); const id = await start(['I tested 40 files.'], 'ide-1');
+    setTransport(async (req) => { const res = await fixtureTransport(req); if (req.method === 'PATCH' && req.path.startsWith('/content/claims/')) await new Promise((r) => setTimeout(r, 400)); return res; });
+    try {
+      renderApp(`/signal/studio/${id}`); await user.selectOptions(await screen.findByRole('combobox', { name: 'What it is' }), 'experience');
+      await user.type(screen.getByRole('textbox', { name: 'Text' }), ' It took a day.'); await user.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(stored(id).blocks[0]!.text).toBe('I tested 40 files. It took a day.')); expect(screen.queryByText(/changed somewhere else/)).toBeNull(); expect(stored(id).claims[0]!.kind).toBe('experience');
+    } finally { setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
   });
 });
 
@@ -218,6 +230,29 @@ describe('calendar and numbers', () => {
     plan.focus(); await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
     await waitFor(() => expect(slots.find((s) => s.id === 'slt-4')!.date < was).toBe(true)); await waitFor(() => expect(screen.getByRole('button', { name: /^Something about seeds/ })).toHaveFocus());
     expect(screen.getByText(/Nothing will be posted/)).toBeVisible();
+  });
+  it('deletes a wrong record, says that the post stays, and opens the draft again', async () => {
+    const user = userEvent.setup(); const id = await start(['A quiet sentence about records.'], 'ide-1'); await content.ready(id, stored(id).version); const sha = stored(id).ready_sha256;
+    const p = await content.publish({ draft_id: id, platform: 'x', url: 'https://x.com/example/status/77001', published_on: '2026-12-30', text_changed: false }); expect(stored(id).status).toBe('published');
+    renderApp('/signal/archive'); await user.click(await screen.findByRole('button', { name: /^Delete the record of .*…77001$/ })); const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('This does not delete the post on X'); expect(publications).toContainEqual(p);
+    await user.click(within(dialog).getByRole('button', { name: 'Delete record' })); expect(await within(dialog).findByRole('status')).toHaveTextContent('Its draft is ready to copy again.');
+    expect(publications.some((x) => x.id === p.id)).toBe(false); expect(stored(id)).toMatchObject({ status: 'ready', ready_sha256: sha });
+    await user.click(within(dialog).getByRole('button', { name: 'Open the draft' })); expect(await screen.findByText('Ready to copy')).toBeVisible();
+  });
+  it('says that the draft must be checked when it is not ready after the record is gone', async () => {
+    const user = userEvent.setup(); const id = await start(['A second quiet sentence.'], 'ide-1'); await content.ready(id, stored(id).version);
+    const p = await content.publish({ draft_id: id, platform: 'linkedin', url: 'https://www.linkedin.com/posts/example-77002', published_on: '2026-12-30', text_changed: false }); publications.find((x) => x.id === p.id)!.approved_sha256 = 'older';
+    renderApp('/signal/archive'); await user.click(await screen.findByRole('button', { name: /^Delete the record of .*77002$/ })); const dialog = await screen.findByRole('dialog'); expect(dialog).toHaveTextContent('This does not delete the post on LinkedIn');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete record' })); expect(await within(dialog).findByRole('status')).toHaveTextContent('must be checked before you copy it'); expect(stored(id).status).toBe('editing');
+    await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!); await waitFor(() => expect(document.getElementById('main')).toHaveFocus());
+  });
+  it('deletes wrong numbers, and the earlier ones count again', async () => {
+    const user = userEvent.setup(); const { publication_id } = snapshots[1]!; const old = snapshots[1]!; const title = publications.find((p) => p.id === publication_id)!.title;
+    const saved = (await content.saveMetrics([{ publication_id, measured_on: new Intl.DateTimeFormat('sv-SE').format(new Date()), source: 'manual', impressions: 99, likes: 1, replies: 1, reposts: 1, clicks: 1 }])).items[0]!;
+    renderApp('/signal/analytics'); expect(await row(new RegExp(`^${title}`))).toHaveTextContent('4 of 99'); await user.click(screen.getByRole('button', { name: new RegExp(`numbers of ${title}`) })); await user.click(await screen.findByRole('button', { name: 'Delete these numbers' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('This does not delete the post on X'); expect(snapshots).toContainEqual(saved); await user.click(screen.getByRole('button', { name: 'Delete numbers' }));
+    await waitFor(async () => expect(await row(new RegExp(`^${title}`))).toHaveTextContent(`of ${old.impressions!.toLocaleString('en')}`)); expect(snapshots.some((s) => s.id === saved.id)).toBe(false);
   });
   it('shows an unknown number as unknown and a rate with its parts', async () => {
     renderApp('/signal/analytics');

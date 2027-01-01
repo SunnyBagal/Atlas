@@ -86,7 +86,7 @@ function settle(d: Stored): Stored {
   const waiting = claims.filter((c) => c.status === 'open' || c.status === 'stale');
   const blockers: C.Blocker[] = [
     ...(d.blocks.some((b) => b.text.trim()) ? [] : [{ kind: 'empty' as const, text: 'There is no text yet', id: null }]),
-    ...waiting.map((c) => ({ kind: 'claim' as const, text: `${c.status === 'stale' ? 'Changed since you confirmed it' : 'Not confirmed'}: ${c.text}`, id: c.id })),
+    ...waiting.map((c) => ({ kind: 'claim' as const, text: `${c.status === 'stale' ? 'Changed, so check it again' : 'Not confirmed'}: ${c.text}`, id: c.id })),
     ...flags.filter((f) => f.blocking && !f.resolved).map((f) => ({ kind: 'flag' as const, text: f.label, id: f.id })),
     ...(privacy === 'ok_to_publish' ? [] : [{ kind: 'privacy' as const, text: 'You have not said that this may be public', id: null }]),
   ];
@@ -101,7 +101,7 @@ function snapshot(d: Stored, reason: string) {
   d.updated_at = now();
 }
 function make(id: string, format: C.Format, texts: string[], patch: Partial<C.Draft> = {}): Stored {
-  const d: Stored = { id, version: 1, idea_id: null, title: '', format, status: 'editing', privacy: 'unsure', hooks: [], chosen_hook_id: null, blocks: texts.map((text, i) => ({ id: `${id}-b${i + 1}`, text, alt_text: null, count: count(text, format, voice.x_limit) })), claims: [], unlisted: [], asked: new Set(), flags: [], blockers: [], content_sha256: '', ready_sha256: null, versions: [], provider: null, model: null, is_mock: false, run_id: null, created_at: now(), updated_at: now(), history: new Map(), ...patch };
+  const d: Stored = { id, version: 1, idea_id: null, title: '', format, status: 'editing', privacy: 'unsure', hooks: [], chosen_hook_id: null, blocks: texts.map((text, i) => ({ id: `${id}-b${i + 1}`, text, alt_text: null, count: count(text, format, voice.x_limit) })), claims: [], unlisted: [], asked: new Set(), flags: [], blockers: [], content_sha256: '', ready_sha256: null, versions: [], provider: null, model: null, is_mock: false, is_demo: false, run_id: null, created_at: now(), updated_at: now(), history: new Map(), ...patch };
   settle(d); snapshot(d, 'First version'); Object.assign(d, patch.updated_at ? { updated_at: patch.updated_at } : {}); return d;
 }
 const mock = { provider: 'mock', model: 'mock-1', is_mock: true };
@@ -123,9 +123,9 @@ export const drafts: Stored[] = fresh ? [] : [
   approve(make('drf-s4', 'post', ['My test passed for the wrong reason. Both tensors were empty.'], { idea_id: 'ide-4', updated_at: ago(30 * DAY) }), 'published'),
 ];
 if (!fresh) Object.assign(drafts[0]!.claims.find((c) => c.text.startsWith('The mean'))!, { status: 'confirmed', source: { artifact_id: 'art-c2', url: null, note: null } } satisfies Partial<C.Claim>);
-for (const d of drafts) settle(d);
+for (const d of drafts) { settle(d); d.is_demo = true; }
 const visible = ({ history: _history, asked: _asked, ...d }: Stored): C.Draft => structuredClone(d);
-const summary = (d: Stored): C.DraftSummary => ({ id: d.id, version: d.version, title: d.title, idea_id: d.idea_id, format: d.format, status: d.status, ready_sha256: d.ready_sha256, is_mock: d.is_mock, updated_at: d.updated_at, blocks: d.blocks.length, open_claims: d.claims.filter((c) => c.status === 'open' || c.status === 'stale').length, blocking_flags: d.flags.filter((f) => f.blocking && !f.resolved).length });
+const summary = (d: Stored): C.DraftSummary => ({ id: d.id, version: d.version, title: d.title, idea_id: d.idea_id, format: d.format, status: d.status, ready_sha256: d.ready_sha256, is_mock: d.is_mock, is_demo: d.is_demo, updated_at: d.updated_at, blocks: d.blocks.length, open_claims: d.claims.filter((c) => c.status === 'open' || c.status === 'stale').length, blocking_flags: d.flags.filter((f) => f.blocking && !f.resolved).length });
 
 const TITLES: [string, C.Format, string, number, (number | null)[]][] = [
   ['My test passed for the wrong reason', 'post', 'PyTorch', 29, [1840, 31, 6, 4, 12]], ['How I read a confusion matrix', 'thread', 'Evaluation', 26, [3120, 74, 15, 22, 41]], ['A script of 40 lines replaced a service', 'post', 'Small tools', 23, [960, 11, 2, 1, 5]],
@@ -133,15 +133,15 @@ const TITLES: [string, C.Format, string, number, (number | null)[]][] = [
   ['The bug was in the plot', 'post', 'Small tools', 8, [1120, 24, 5, 3, 9]], ['Seeds do not make a result true', 'post', 'Evaluation', 5, [2060, 47, 11, 9, 16]], ['Small batches, large noise', 'post', 'PyTorch', 1, []],
 ];
 export const publications: C.Publication[] = fresh ? [] : TITLES.map(([title, format, topic, days], i) => ({ id: `pub-${i + 1}`, draft_id: i === 0 ? 'drf-s4' : null, title, platform: 'x', post_id: String(1900000000000000000n + BigInt(i)), url: `https://x.com/example/status/${1900000000000000000n + BigInt(i)}`, published_on: dayFrom(-days), text_changed: i === 3, approved_sha256: i === 0 ? drafts[3]!.ready_sha256 : null, format, topic, created_at: ago(days * DAY), is_demo: true }));
-const snap = (publication_id: string, measured_on: string, v: (number | null)[], from: C.Snapshot['source'] = 'csv'): C.Snapshot => ({ publication_id, measured_on, impressions: v[0] ?? null, likes: v[1] ?? null, replies: v[2] ?? null, reposts: v[3] ?? null, clicks: v[4] ?? null, source: from });
-export const snapshots: C.Snapshot[] = fresh ? [] : TITLES.flatMap(([, , , , v], i) => (v.length ? [snap(`pub-${i + 1}`, dayFrom(-2), v)] : []));
+const snap = (publication_id: string, measured_on: string, v: (number | null)[], from: C.Snapshot['source'] = 'csv'): C.Saved => ({ id: `num-${publication_id}-${measured_on}`, publication_id, measured_on, impressions: v[0] ?? null, likes: v[1] ?? null, replies: v[2] ?? null, reposts: v[3] ?? null, clicks: v[4] ?? null, source: from });
+export const snapshots: C.Saved[] = fresh ? [] : TITLES.flatMap(([, , , , v], i) => (v.length ? [snap(`pub-${i + 1}`, dayFrom(-2), v)] : []));
 export const slots: C.Slot[] = [];
 const slotOf = (id: string, date: string, patch: Partial<C.Slot>): C.Slot => {
   const d = drafts.find((x) => x.id === patch.draft_id); const i = ideas.find((x) => x.id === patch.idea_id);
   return { id, version: 1, date, draft_id: null, idea_id: null, note: '', ...patch, title: d?.title ?? i?.title ?? null, state: d ? (d.status === 'generating' || d.status === 'failed' ? 'editing' : d.status) : i ? 'idea' : 'note' };
 };
 if (!fresh) slots.push(slotOf('slt-1', dayFrom(1), { draft_id: 'drf-s2' }), slotOf('slt-2', dayFrom(4), { draft_id: 'drf-s1' }), slotOf('slt-3', dayFrom(9), { idea_id: 'ide-2' }), slotOf('slt-4', dayFrom(12), { note: 'Something about seeds' }));
-export const experiments: C.Experiment[] = fresh ? [] : [{ id: 'exp-1', version: 1, hypothesis: 'A concrete case in the first line gets more replies than a general statement', one_change: 'The first line', measure: 'Replies per impression', needed_posts: 10, status: 'running', result_note: '', created_at: ago(10 * DAY) }];
+export const experiments: C.Experiment[] = fresh ? [] : [{ id: 'exp-1', version: 1, hypothesis: 'A concrete case in the first line gets more replies than a general statement', one_change: 'The first line', measure: 'Replies per impression', needed_posts: 10, status: 'running', is_demo: true, result_note: '', created_at: ago(10 * DAY) }];
 export const proposals: C.Proposal[] = [];
 
 const median = (list: number[]) => { const s = list.toSorted((a, b) => a - b); const m = s.length / 2; return s.length ? (Number.isInteger(m) ? (s[m - 1]! + s[m]!) / 2 : s[Math.floor(m)]!) : null; };
@@ -177,7 +177,7 @@ export const hits = (): T.SearchHit[] => [
 ];
 export function register(on: On) {
   on('GET', '/content/voice', () => voice);
-  on('PUT', '/content/voice', ({ body }) => { versioned(voice, body); voice.completeness.missing = [...(voice.audience ? [] : ['audience']), ...(voice.topics.length ? [] : ['topics']), ...(samples.some((s) => s.approved) ? [] : ['samples'])]; for (const d of drafts) settle(d); return voice; });
+  on('PUT', '/content/voice', ({ body }) => { versioned(voice, body); voice.completeness.missing = [...(voice.audience ? [] : ['audience']), ...(voice.topics.length ? [] : ['topics']), ...(samples.some((s) => s.approved) ? [] : ['samples'])]; for (const d of drafts) { settle(d); d.is_demo = true; } return voice; });
   on('GET', '/content/samples', () => ({ ...page(samples), conflicts: samples.length > 1 ? [{ setting: 'tone', text: 'One sample is plain and one uses exclamation marks. The voice profile wins: plain.', sample_ids: ['smp-1', 'smp-2'] }] : [] }));
   on('POST', '/content/samples', ({ body }) => { const s = { id: uid('smp'), created_at: now(), is_demo: false, ...body } as C.Sample; samples.unshift(s); voice.completeness.missing = voice.completeness.missing.filter((m) => m !== 'samples' || !s.approved); return s; });
   on('PATCH', '/content/samples/:id', ({ params, body }) => Object.assign(find(samples, params[0], 'sample'), body));
@@ -234,8 +234,8 @@ export function register(on: On) {
     if (action === 'evidence' && !ideaOf(d)?.sources.length) throw new Fail(409, 'no_source', 'The idea has no source to take evidence from. Add one to the idea first.');
     const run = core.run(uid('run'), 'signal', 'Edit one passage', 'running', 0, { kind: 'content_edit' }); core.runs.unshift(run);
     for (const p of proposals) if (p.block_id === b.id && p.status === 'open') p.status = 'stale';
-    const p: C.Proposal = { id: uid('prp'), draft_id: d.id, block_id: b.id, action, start, end, before, after: '', new_claims: [], status: 'generating', is_mock: true }; proposals.push(p);
-    later(() => { const after = rewrite(action, before, d); Object.assign(p, { status: 'open', after, new_claims: [...new Set(numbers(after))].filter((n) => !numbers(before).includes(n)).map((n) => `The number ${n} is new`) }); Object.assign(run, { status: 'succeeded', finished_at: now(), duration_ms: 700 }); }, 900);
+    const p: C.Proposal = { id: uid('prp'), draft_id: d.id, block_id: b.id, action, start, end, before, after: '', new_claims: [], status: 'generating', provider: 'mock', model: 'mock-1', is_mock: true }; proposals.push(p);
+    later(() => { const after = rewrite(action, before, d); Object.assign(p, { status: 'open', after, new_claims: split(after).filter((x) => claimKind(x) && !split(before).includes(x)) }); Object.assign(run, { status: 'succeeded', finished_at: now(), duration_ms: 700 }); }, 900);
     return { proposal: { ...p }, run };
   });
   on('GET', '/content/proposals/:id', ({ params }) => ({ ...find(proposals, params[0], 'proposal') }));
@@ -255,10 +255,10 @@ export function register(on: On) {
       if (next.kind === 'measured' && !next.source) throw new Fail(422, 'source_needed', 'A measured result needs a source.');
       const wrong = mismatch(next); if (wrong.length && !body.confirm_mismatch) throw new Fail(422, 'number_not_in_source', `The source does not contain ${wrong.join(', ')}.`, { numbers: wrong });
     }
-    Object.assign(c, next); settle(d!); return visible(d!);
+    Object.assign(c, next); settle(d!); d!.version += 1; return visible(d!);
   });
   on('POST', '/content/drafts/:id/claims', ({ params, body }) => { const d = editable(find(drafts, params[0], 'draft')); const b = find(d.blocks, String(body.block_id), 'block'); d.asked.add(Array.from(b.text).slice(Number(body.start), Number(body.end)).join('')); settle(d); d.version += 1; return visible(d); });
-  on('PATCH', '/content/flags/:id', ({ params, body }) => { const d = drafts.find((x) => x.flags.some((f) => f.id === params[0])); const f = find(d?.flags ?? [], params[0], 'flag'); if (f.blocking) throw new Fail(409, 'invalid_state', 'This cannot be waved through.'); f.resolved = Boolean(body.resolved); settle(d!); return visible(d!); });
+  on('PATCH', '/content/flags/:id', ({ params, body }) => { const d = drafts.find((x) => x.flags.some((f) => f.id === params[0])); const f = find(d?.flags ?? [], params[0], 'flag'); if (f.blocking) throw new Fail(409, 'invalid_state', 'This cannot be waved through.'); f.resolved = Boolean(body.resolved); settle(d!); d!.version += 1; return visible(d!); });
   on('POST', '/content/drafts/:id/ready', ({ params, body }) => { const d = editable(find(drafts, params[0], 'draft')); checkVersion(d, body); settle(d); if (d.blockers.length) throw new Fail(409, 'not_ready', 'This draft is not ready yet.', { reasons: d.blockers }); d.status = 'ready'; d.ready_sha256 = d.content_sha256; d.version += 1; return visible(d); });
   on('GET', '/content/drafts/:id/export', ({ params, search }) => { const d = settle(find(drafts, params[0], 'draft')); if (!d.ready_sha256) throw new Fail(409, 'not_ready', 'Only a checked draft can be exported.'); const md = search.get('format') === 'md'; return new Response(`${md ? `# ${d.title}\n\n` : ''}${d.blocks.map((b) => b.text + (b.alt_text ? `\n\n[Image: ${b.alt_text}]` : '')).join('\n\n---\n\n')}`, { headers: { 'X-Approved-SHA256': d.ready_sha256 } }); });
 
@@ -270,6 +270,12 @@ export function register(on: On) {
     const d = body.draft_id ? find(drafts, String(body.draft_id), 'draft') : null; if (d && !d.ready_sha256) throw new Fail(409, 'not_ready', 'Check the draft before you record it as posted.');
     const p: C.Publication = { id: uid('pub'), draft_id: d?.id ?? null, title: d?.title ?? url.replace(/^https?:\/\//, ''), platform: body.platform as C.Platform, post_id, url, published_on: String(body.published_on), text_changed: Boolean(body.text_changed), approved_sha256: d?.ready_sha256 ?? null, format: d?.format ?? null, topic: d ? (ideaOf(d)?.topic ?? null) : null, created_at: now(), is_demo: false };
     publications.unshift(p); if (d) { d.status = 'published'; d.version += 1; const i = ideaOf(d); if (i) i.status = 'used'; } return p;
+  });
+  on('DELETE', '/content/publications/:id', ({ params }) => {
+    const p = find(publications, params[0], 'publication'); publications.splice(publications.indexOf(p), 1); for (const s of snapshots.filter((x) => x.publication_id === p.id)) snapshots.splice(snapshots.indexOf(s), 1);
+    const d = drafts.find((x) => x.id === p.draft_id); if (!d || publications.some((x) => x.draft_id === d.id)) return null;
+    d.status = 'editing'; d.ready_sha256 = null; settle(d); d.version += 1; if (d.content_sha256 === p.approved_sha256 && !d.blockers.length) { d.status = 'ready'; d.ready_sha256 = p.approved_sha256; }
+    const i = ideaOf(d); if (i && !drafts.some((x) => x.idea_id === i.id && x.status === 'published')) i.status = 'drafting'; return null;
   });
   on('GET', '/content/calendar', ({ search }) => {
     const [from, to] = [search.get('from')!, search.get('to')!]; const list = slots.filter((s) => s.date >= from && s.date <= to).map((s) => slotOf(s.id, s.date, s));
@@ -293,7 +299,8 @@ export function register(on: On) {
     if (['impressions', 'likes', 'replies', 'reposts', 'clicks'].some((n) => !names.includes(n))) out.warnings.push('Some columns are missing. Their values stay unknown.');
     return out;
   });
-  on('POST', '/content/metrics', ({ body }) => { const rows = body.rows as C.Snapshot[]; const old = snapshots.filter((s) => rows.some((r) => r.publication_id === s.publication_id && r.measured_on === s.measured_on)); if (old.length) throw new Fail(409, 'duplicate', 'There are already numbers for this post on this day. Nothing was saved.', { items: old }); snapshots.push(...rows); return { items: rows }; });
+  on('POST', '/content/metrics', ({ body }) => { const rows = body.rows as C.Snapshot[]; const old = snapshots.filter((s) => rows.some((r) => r.publication_id === s.publication_id && r.measured_on === s.measured_on)); if (old.length) throw new Fail(409, 'duplicate', 'There are already numbers for this post on this day. Nothing was saved.', { items: old }); const items = rows.map((r) => ({ ...r, id: uid('num') })); snapshots.push(...items); return { items }; });
+  on('DELETE', '/content/metrics/:id', ({ params }) => { snapshots.splice(snapshots.indexOf(find(snapshots, params[0], 'measurement')), 1); return null; });
   on('GET', '/content/analytics', ({ search }) => {
     const [from, to, format] = ['from', 'to', 'format'].map((k) => search.get(k));
     const posts = publications.filter((p) => (!from || p.published_on >= from) && (!to || p.published_on <= to) && (!format || p.format === format)).toSorted((a, b) => b.published_on.localeCompare(a.published_on)).map((publication) => { const latest = snapshots.filter((s) => s.publication_id === publication.id).toSorted((a, b) => b.measured_on.localeCompare(a.measured_on))[0] ?? null; return { publication, latest, engagement: engagement(latest) }; });
@@ -302,6 +309,6 @@ export function register(on: On) {
     return { posts, groups, comparison: { allowed, reason: allowed ? 'Each side has at least 5 posts.' : 'A comparison needs 5 measured posts on each side.' }, notes: posts.length ? ['This is a small sample, so one post can move the middle value a lot.', 'The posts are from different dates and were measured at different ages.'] : [] } satisfies C.Analytics;
   });
   on('GET', '/content/experiments', () => page(experiments));
-  on('POST', '/content/experiments', ({ body }) => { const e = { id: uid('exp'), version: 1, status: 'planned', result_note: '', created_at: now(), ...body } as C.Experiment; experiments.unshift(e); return e; });
+  on('POST', '/content/experiments', ({ body }) => { const e = { id: uid('exp'), version: 1, status: 'planned', is_demo: false, result_note: '', created_at: now(), ...body } as C.Experiment; experiments.unshift(e); return e; });
   on('PATCH', '/content/experiments/:id', ({ params, body }) => versioned(find(experiments, params[0], 'experiment'), body));
 }

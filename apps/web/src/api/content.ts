@@ -34,13 +34,13 @@ export type Unlisted = { block_id: string; start: number; end: number };
 export type Draft = {
   id: string; version: number; idea_id: string | null; title: string; format: Format; status: DraftStatus; privacy: Privacy; hooks: Hook[]; chosen_hook_id: string | null; blocks: Block[]; claims: Claim[]; unlisted: Unlisted[]; flags: Flag[];
   blockers: Blocker[]; content_sha256: string; ready_sha256: string | null; versions: { number: number; created_at: string; reason: string; sha256: string }[];
-  provider: string | null; model: string | null; is_mock: boolean; run_id: string | null; created_at: string; updated_at: string;
+  provider: string | null; model: string | null; is_mock: boolean; is_demo: boolean; run_id: string | null; created_at: string; updated_at: string;
 };
-export type DraftSummary = Pick<Draft, 'id' | 'version' | 'title' | 'idea_id' | 'format' | 'status' | 'ready_sha256' | 'is_mock' | 'updated_at'> & { blocks: number; open_claims: number; blocking_flags: number };
+export type DraftSummary = Pick<Draft, 'id' | 'version' | 'title' | 'idea_id' | 'format' | 'status' | 'ready_sha256' | 'is_mock' | 'is_demo' | 'updated_at'> & { blocks: number; open_claims: number; blocking_flags: number };
 export type EditAction = 'precise' | 'evidence' | 'shorten';
 export type Proposal = {
   id: string; draft_id: string; block_id: string; action: EditAction; start: number; end: number; before: string; after: string; new_claims: string[];
-  status: 'generating' | 'open' | 'accepted' | 'rejected' | 'failed' | 'stale'; is_mock: boolean;
+  status: 'generating' | 'open' | 'accepted' | 'rejected' | 'failed' | 'stale'; provider: string | null; model: string | null; is_mock: boolean;
 };
 export type Platform = 'x' | 'linkedin' | 'other';
 export type Publication = {
@@ -52,13 +52,15 @@ export type Calendar = { slots: Slot[]; publications: Publication[]; warnings: {
 export const MEASURES = ['impressions', 'likes', 'replies', 'reposts', 'clicks'] as const;
 export type Measure = (typeof MEASURES)[number];
 export type Snapshot = { publication_id: string; measured_on: string; source: 'csv' | 'manual' } & Record<Measure, number | null>;
+/** Only saved numbers have an id. Parsed rows are not saved yet. */
+export type Saved = Snapshot & { id: string };
 export type ParsedMetrics = { rows: Snapshot[]; unmatched: { line: number; text: string; reason: string }[]; warnings: string[] };
 export type Engagement = { value: number | null; numerator: number | null; denominator: number | null };
 export type Analytics = {
-  posts: { publication: Publication; latest: Snapshot | null; engagement: Engagement }[]; groups: { by: 'format' | 'topic'; name: string; n: number; median: number | null }[];
+  posts: { publication: Publication; latest: Saved | null; engagement: Engagement }[]; groups: { by: 'format' | 'topic'; name: string; n: number; median: number | null }[];
   comparison: { allowed: boolean; reason: string }; notes: string[];
 };
-export type Experiment = { id: string; version: number; hypothesis: string; one_change: string; measure: string; needed_posts: number; status: 'planned' | 'running' | 'done' | 'dropped'; result_note: string; created_at: string };
+export type Experiment = { id: string; version: number; hypothesis: string; one_change: string; measure: string; needed_posts: number; status: 'planned' | 'running' | 'done' | 'dropped'; result_note: string; created_at: string; is_demo: boolean };
 
 const read = <R>(key: readonly unknown[], path: string) => queryOptions({ queryKey: ['content', ...key], queryFn: ({ signal }) => request<R>('GET', `/content${path}`, undefined, signal) });
 const post = <R>(path: string, body: unknown = {}) => request<R>('POST', `/content${path}`, body);
@@ -114,11 +116,14 @@ export const content = {
   resolveFlag: (id: string, resolved: boolean) => patch<Draft>(`/flags/${id}`, { resolved }),
   ready: (id: string, version: number) => post<Draft>(`/drafts/${id}/ready`, { version }),
   publish: (body: { draft_id: string | null; platform: Platform; url: string; published_on: string; text_changed: boolean }) => post<Publication>('/publications', body),
+  /** Removes the owner's record and its numbers. The post itself stays where it is. */
+  forgetPost: (id: string) => remove(`/publications/${id}`),
+  deleteMetrics: (id: string) => remove(`/metrics/${id}`),
   addSlot: (body: { date: string; draft_id: string | null; idea_id: string | null; note: string }) => post<Slot>('/slots', body),
   saveSlot: (id: string, body: { version: number; date?: string; note?: string }) => patch<Slot>(`/slots/${id}`, body),
   deleteSlot: (id: string) => remove(`/slots/${id}`),
   parseMetrics: (csv: string) => post<ParsedMetrics>('/metrics/parse', { csv }),
-  saveMetrics: (rows: Snapshot[]) => post<{ items: Snapshot[] }>('/metrics', { rows }),
+  saveMetrics: (rows: Snapshot[]) => post<{ items: Saved[] }>('/metrics', { rows }),
   addExperiment: (body: Pick<Experiment, 'hypothesis' | 'one_change' | 'measure' | 'needed_posts'>) => post<Experiment>('/experiments', body),
   saveExperiment: (id: string, body: { version: number; status?: Experiment['status']; result_note?: string }) => patch<Experiment>(`/experiments/${id}`, body),
 };

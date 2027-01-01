@@ -47,6 +47,15 @@ export function useText(d: Draft) {
     catch (e) { setError(e); throw e; }
     finally { flight.current = null; setSaving(false); }
   }, [take, cache]);
+  /**
+   * Any other change to the draft: a claim, a flag, its idea. The server raises the version for these too,
+   * so they and the saves go one after the other, and each starts from the version the last one left.
+   */
+  const act = useCallback(async (run: (version: number) => Promise<Draft>): Promise<Draft> => {
+    while (flight.current) await flight.current.catch(() => null);
+    flight.current = run(live.current.basis.version).then((next) => { take(next); cache(next); return next; });
+    try { return await flight.current; } finally { flight.current = null; }
+  }, [take, cache]);
   const reload = async () => {
     const next = await client.fetchQuery({ ...sq.draft(d.id), staleTime: 0 });
     put({ basis: next, local: fromDraft(next) }); setError(null);
@@ -61,8 +70,7 @@ export function useText(d: Draft) {
   return {
     draft: view.basis, blocks: view.local, dirty, saving, error, save, reload,
     set: (next: Local[] | ((old: Local[]) => Local[])) => put({ local: typeof next === 'function' ? next(live.current.local) : next }),
-    /** An answer to another action, such as a confirmed claim. */
-    answer: (next: Draft) => { take(next); cache(next); },
+    act,
     current: () => live.current,
   };
 }

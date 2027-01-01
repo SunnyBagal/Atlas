@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '@/api/client';
-import { type Analytics, content, type Experiment, MEASURES, type Publication, type Snapshot, type Span, sq } from '@/api/content';
+import { type Analytics, content, type Experiment, MEASURES, type Publication, type Saved, type Snapshot, type Span, sq } from '@/api/content';
 import { useParam } from '@/app/hooks';
 import { integer, percent, plural, words } from '@/ui/format';
 import { Button, Empty, Field, InlineError, Loaded, Overlay, toast } from '@/ui/kit';
+import { notThePost } from './record';
 import { addDays, day, FORMATS, Outside, SaveError, shortDay, today } from './shared';
 
 const NONE = 'unknown';
@@ -16,6 +17,8 @@ export default function AnalyticsPage() {
   const navigate = useNavigate();
   const [importing, setImporting] = useParam('import');
   const [adding, setAdding] = useState<Publication | null>(null);
+  const [seen, setSeen] = useState<{ post: Publication; numbers: Saved } | null>(null);
+  const recorded = useQuery(sq.publications());
   const [days, setDays] = useState('90');
   const [format, setFormat] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -27,14 +30,15 @@ export default function AnalyticsPage() {
       <div className="row wrap sg-tools"><select className="input" aria-label="Period" value={days} onChange={(e) => setDays(e.target.value)}><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="">All time</option></select>
         <select className="input" aria-label="Format" value={format} onChange={(e) => setFormat(e.target.value)}><option value="">All formats</option>{Object.entries(FORMATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
       <Loaded query={analytics} lines={8}>{(a) => {
-        if (!a.posts.length) return <Empty title={days || format ? 'No posts in this view' : 'No posts yet'} action={<Button onClick={() => void navigate('/signal/archive?record=1')}>Record a post</Button>}>{days || format ? 'Record a post first, or choose a longer period and all formats.' : 'Record a post first. Then you can add its numbers.'}</Empty>;
+        const elsewhere = Boolean((days || format) && recorded.data?.items.length);
+        if (!a.posts.length) return <Empty title={elsewhere ? 'No posts in this view' : 'No posts yet'} action={<Button onClick={() => void navigate('/signal/archive?record=1')}>Record a post</Button>}>{elsewhere ? 'Choose a longer period or all formats.' : 'Record a post first. Then you can add its numbers.'}</Empty>;
         const known = a.posts.filter((p) => p.engagement.value !== null);
         return (
           <><section className="stack"><div className="page-head"><h2>Engagement by date</h2><span className="muted">{known.length} of {plural(a.posts.length, 'post')} measured</span></div>
             {known.length ? <Plot rows={known} picked={picked} onPick={setPicked} /> : <p className="muted">No post has all the numbers that a rate needs.</p>}
             {a.notes.length ? <ul className="sg-notes muted">{a.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}</section>
             <div className="table-wrap panel"><table className="table sg-numbers"><thead><tr><th>Post</th><th>Posted</th><th>Measured</th>{MEASURES.map((m) => <th key={m} className="num">{words(m)}</th>)}<th className="num">Engagement</th></tr></thead>
-              <tbody>{a.posts.map(({ publication: p, latest: s, engagement: e }) => <tr key={p.id} data-picked={picked === p.id || undefined}><td><Outside url={p.url}>{p.title}</Outside></td><td>{shortDay(p.published_on)}</td><td>{s ? shortDay(s.measured_on) : <Button small onClick={() => setAdding(p)}>Add numbers</Button>}</td>
+              <tbody>{a.posts.map(({ publication: p, latest: s, engagement: e }) => <tr key={p.id} data-picked={picked === p.id || undefined}><td><Outside url={p.url}>{p.title}</Outside></td><td>{shortDay(p.published_on)}</td><td>{s ? <button type="button" className="link" aria-label={`${shortDay(s.measured_on)}, numbers of ${p.title}`} onClick={() => setSeen({ post: p, numbers: s })}>{shortDay(s.measured_on)}</button> : <Button small onClick={() => setAdding(p)}>Add numbers</Button>}</td>
                 {MEASURES.map((m) => <td key={m} className="num">{s?.[m] == null ? <span className="muted">{NONE}</span> : integer(s[m])}</td>)}<td className="num">{e.value === null ? <span className="muted">{NONE}</span> : <>{rate(e.value)}<br /><span className="muted">{integer(e.numerator)} of {integer(e.denominator)}</span></>}</td></tr>)}</tbody></table></div>
             <section className="stack"><h2>By format and topic</h2><p className="muted">{a.comparison.allowed ? '' : 'Too early to compare. '}{a.comparison.reason}</p>
               <div className="sg-two">{(['format', 'topic'] as const).map((by) => <table key={by} className="table sg-groups"><thead><tr><th>{words(by)}</th><th className="num">Posts measured</th><th className="num">Middle value</th></tr></thead><tbody>{a.groups.filter((g) => g.by === by).map((g) => <tr key={g.name}><td>{named(by, g.name)}</td><td className="num">{g.n}</td><td className="num">{rate(g.median)}</td></tr>)}</tbody></table>)}</div></section></>);
@@ -42,6 +46,7 @@ export default function AnalyticsPage() {
       <Experiments />
       <Overlay kind="center wide" title="Import numbers" open={importing !== null} onClose={() => setImporting(null)}>{importing !== null ? <Import onClose={() => setImporting(null)} /> : null}</Overlay>
       <Overlay title="Add numbers" open={adding !== null} onClose={() => setAdding(null)}>{adding ? <Manual post={adding} onClose={() => setAdding(null)} /> : null}</Overlay>
+      {seen ? <Numbers {...seen} onClose={() => setSeen(null)} onAdd={() => { setSeen(null); setAdding(seen.post); }} /> : null}
     </div>
   );
 }
@@ -117,6 +122,19 @@ function Manual({ post: p, onClose }: { post: Publication; onClose: () => void }
   );
 }
 
+/** The newest saved numbers of one post: add newer ones, or delete these when they are wrong. */
+function Numbers({ post: p, numbers: s, onClose, onAdd }: { post: Publication; numbers: Saved; onClose: () => void; onAdd: () => void }) {
+  const client = useQueryClient();
+  const [sure, setSure] = useState(false);
+  const remove = useMutation({ mutationFn: () => content.deleteMetrics(s.id), onSuccess: () => { void client.invalidateQueries({ queryKey: ['content', 'analytics'] }); toast('Numbers deleted'); onClose(); } });
+  return (
+    <Overlay title={sure ? 'Delete these numbers?' : 'Saved numbers'} open onClose={onClose}><div className="stack"><p><strong>{p.title}</strong></p>
+      <p>Read on {day(s.measured_on)}, {s.source === 'csv' ? 'imported from a file' : 'typed in by you'}: {MEASURES.map((m) => `${words(m).toLowerCase()} ${s[m] === null ? NONE : integer(s[m])}`).join(', ')}.</p>
+      {sure ? <p>{notThePost(p.platform)} If you saved earlier numbers for it, those count again. Otherwise its numbers are unknown.</p> : null}<InlineError error={remove.error} />
+      <div className="row">{sure ? <><Button key="delete" variant="danger" why={remove.isPending && 'Deleting'} onClick={() => remove.mutate()}>Delete numbers</Button><Button onClick={onClose}>Keep them</Button></> : <><Button variant="primary" onClick={onAdd}>Add newer numbers</Button><Button onClick={() => setSure(true)}>Delete these numbers</Button></>}</div></div></Overlay>
+  );
+}
+
 const STATUS: Record<Experiment['status'], string> = { planned: 'Planned', running: 'Running', done: 'Done', dropped: 'Dropped' };
 function Experiments() {
   const client = useQueryClient();
@@ -137,7 +155,7 @@ function Trial({ trial: e }: { trial: Experiment }) {
   const [note, setNote] = useState(e.result_note);
   const save = useMutation({ mutationFn: (body: { status?: Experiment['status']; result_note?: string }) => content.saveExperiment(e.id, { version: e.version, ...body }), onSuccess: () => client.invalidateQueries({ queryKey: ['content', 'experiments'] }) });
   return (
-    <li className="sg-trial"><div className="grow"><strong>{e.hypothesis}</strong><p className="muted">Changes: {e.one_change}. Measures: {e.measure}. Needs {plural(e.needed_posts, 'post')}.</p></div><select className="input" aria-label={`Status of: ${e.hypothesis}`} value={e.status} disabled={save.isPending} onChange={(x) => save.mutate({ status: x.target.value as Experiment['status'] })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+    <li className="sg-trial"><div className="grow"><strong>{e.hypothesis}</strong><p className="muted">{e.is_demo ? 'Synthetic. ' : ''}Changes: {e.one_change}. Measures: {e.measure}. Needs {plural(e.needed_posts, 'post')}.</p></div><select className="input" aria-label={`Status of: ${e.hypothesis}`} value={e.status} disabled={save.isPending} onChange={(x) => save.mutate({ status: x.target.value as Experiment['status'] })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       {e.status === 'done' ? <form className="row grow sg-result" onSubmit={(x) => { x.preventDefault(); if (note !== e.result_note && !save.isPending) save.mutate({ result_note: note }); }}><input className="input" aria-label="What you saw" placeholder="What you saw" value={note} onChange={(x) => setNote(x.target.value)} /><Button type="submit" why={note === e.result_note ? 'Nothing changed' : save.isPending && 'Saving'}>Save note</Button></form> : null}
       <SaveError error={save.error} reload={() => { save.reset(); void client.invalidateQueries({ queryKey: ['content', 'experiments'] }); }} /></li>
   );

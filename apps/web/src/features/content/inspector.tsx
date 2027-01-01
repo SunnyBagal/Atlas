@@ -51,7 +51,7 @@ function CheckList({ text, current, onChoose }: Pick<Props, 'text' | 'current' |
 }
 /** What the rules passed over. It is never shown as verified. */
 function Others({ draft: d, text, locked, current, onChoose }: { draft: Draft; text: Text; locked: boolean } & Pick<Props, 'current' | 'onChoose'>) {
-  const add = useMutation({ mutationFn: (u: Unlisted) => content.addClaim(d.id, u), onSuccess: (next) => { text.answer(next); onChoose(null); } });
+  const add = useMutation({ mutationFn: (u: Unlisted) => text.act(() => content.addClaim(d.id, u)), onSuccess: () => onChoose(null) });
   const words = (u: Unlisted) => Array.from(d.blocks.find((b) => b.id === u.block_id)?.text ?? '').slice(u.start, u.end).join('');
   return (
     <section className="stack"><h2>Not checked by Atlas</h2><p className="muted">Read these yourself. The rules cannot see every statement of fact.</p>
@@ -64,15 +64,16 @@ function PublicChoice({ draft: d, text, locked }: { draft: Draft; text: Text; lo
   const idea = useQuery({ ...sq.idea(d.idea_id ?? ''), enabled: d.idea_id !== null });
   const kept = idea.data?.sources.filter((s) => s.private) ?? [];
   const save = useMutation({
-    mutationFn: async (next: { privacy: Privacy } | { open: string }): Promise<Draft | null> => {
-      if ('privacy' in next && !d.idea_id) { const now = await text.save(); return content.patchDraft(d.id, { version: now.version, privacy: next.privacy }); }
+    mutationFn: async (next: { privacy: Privacy } | { open: string }): Promise<Draft> => {
+      if ('privacy' in next && !d.idea_id) { await text.save(); return text.act((version) => content.patchDraft(d.id, { version, privacy: next.privacy })); }
       const i = idea.data!;
-      const saved = await content.saveIdea(i.id, { version: i.version, ...('privacy' in next ? { privacy: next.privacy } : { sources: i.sources.map((s) => ({ id: s.id, kind: s.kind, title: s.title, artifact_id: s.artifact_id, url: s.url, private: s.id === next.open ? false : s.private })) }) });
-      // The next choice needs the new version at once, not after a refetch.
-      client.setQueryData(sq.idea(i.id).queryKey, saved);
-      return client.fetchQuery({ ...sq.draft(d.id), staleTime: 0 });
+      return text.act(async () => {
+        const saved = await content.saveIdea(i.id, { version: i.version, ...('privacy' in next ? { privacy: next.privacy } : { sources: i.sources.map((s) => ({ id: s.id, kind: s.kind, title: s.title, artifact_id: s.artifact_id, url: s.url, private: s.id === next.open ? false : s.private })) }) });
+        // The next choice needs the new version at once, not after a refetch.
+        client.setQueryData(sq.idea(i.id).queryKey, saved);
+        return client.fetchQuery({ ...sq.draft(d.id), staleTime: 0 });
+      });
     },
-    onSuccess: (next) => { if (next) text.answer(next); },
     onSettled: () => { void client.invalidateQueries({ queryKey: ['content', 'idea'] }); void client.invalidateQueries({ queryKey: ['content', 'ideas'] }); },
   });
   const why = save.isPending || (d.idea_id !== null && !idea.data);
@@ -96,7 +97,7 @@ function ClaimItem({ claim: c, draft: d, text, locked, current, open, onChoose, 
   const title = (id: string) => artifacts.find((s) => s.artifact_id === id)?.title ?? 'A source';
   const source = (): ClaimSource | null => (from.startsWith('a:') ? { artifact_id: from.slice(2), url: null, note: null } : from === 'url' && words ? { artifact_id: null, url: words, note: null } : from === 'note' && words ? { artifact_id: null, url: null, note: words } : null);
   const save = useMutation({
-    mutationFn: (body: Parameters<typeof content.saveClaim>[1]) => content.saveClaim(c.id, body), onSuccess: (next, body) => { text.answer(next); setSurprise([]); if (body.status === 'confirmed') onDone(); },
+    mutationFn: (body: Parameters<typeof content.saveClaim>[1]) => text.act(() => content.saveClaim(c.id, body)), onSuccess: (_next, body) => { setSurprise([]); if (body.status === 'confirmed') onDone(); },
     onError: (e) => { if (e instanceof ApiError && e.code === 'number_not_in_source') setSurprise((e.details as { numbers?: string[] } | undefined)?.numbers ?? []); },
   });
   const wrong = surprise.length ? surprise : c.mismatch;
@@ -105,7 +106,7 @@ function ClaimItem({ claim: c, draft: d, text, locked, current, open, onChoose, 
   const Icon = done ? Check : c.status === 'stale' || wrong.length ? TriangleAlert : CircleHelp;
   return (
     <li aria-current={current || undefined}>
-      <button type="button" className="sg-claim" aria-expanded={done || locked ? undefined : open} onClick={onChoose}><span className={`icon-line ${done ? 'good' : c.status === 'stale' || wrong.length ? 'bad' : 'warn'}`}><Icon aria-hidden />{done ? 'Confirmed by you' : c.status === 'stale' ? 'Changed since you confirmed it' : 'Is this true?'}</span><span className="wrap-any">{c.text}</span></button>
+      <button type="button" className="sg-claim" aria-expanded={done || locked ? undefined : open} onClick={onChoose}><span className={`icon-line ${done ? 'good' : c.status === 'stale' || wrong.length ? 'bad' : 'warn'}`}><Icon aria-hidden />{done ? 'Confirmed by you' : c.status === 'stale' ? 'Changed, so check it again' : 'Is this true?'}</span><span className="wrap-any">{c.text}</span></button>
       {done ? <div className="row wrap spread"><span className="muted">{KINDS[c.kind]}{c.source?.artifact_id ? <>, from <button type="button" className="link" onClick={() => openArtifact(c.source!.artifact_id)}>{title(c.source.artifact_id)}</button></> : c.source?.url ? <>, from <Outside url={c.source.url} /></> : c.source?.note ? `: ${c.source.note}` : ''}{c.mismatch.length ? `. You accepted ${c.mismatch.join(', ')}, which the source does not contain` : ''}</span>{locked ? null : <Button small variant="plain" why={save.isPending && 'Saving'} onClick={() => save.mutate({ status: 'open' })}>Open again</Button>}</div> : locked || !open ? null : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) save.mutate({ kind: c.kind, source: source(), status: 'confirmed', ...(wrong.length ? { confirm_mismatch: true as const } : {}) }); }}>
           <Field label="What it is"><select className="input" value={c.kind} onChange={(e) => save.mutate({ kind: e.target.value as ClaimKind })}>{Object.entries(KINDS).map(([k, v]) => <option key={k} value={k} disabled={k === 'unsorted'}>{v}</option>)}</select></Field>
@@ -119,7 +120,7 @@ function ClaimItem({ claim: c, draft: d, text, locked, current, open, onChoose, 
   );
 }
 function FlagItem({ flag: f, draft: d, text, locked, onChoose }: { flag: Flag; draft: Draft; text: Text; locked: boolean; onChoose: () => void }) {
-  const save = useMutation({ mutationFn: () => content.resolveFlag(f.id, !f.resolved), onSuccess: (next) => text.answer(next), onError: toastError });
+  const save = useMutation({ mutationFn: () => text.act(() => content.resolveFlag(f.id, !f.resolved)), onError: toastError });
   const post = d.blocks.findIndex((b) => b.id === f.block_id);
   const advice = { secret: 'Delete it from the text. If it was ever public, replace the key too.', contact: 'Should people be able to reach this address?', private_path: 'It shows a name from this computer.', private_source: '', never_word: 'Your voice profile says so.', hype: 'Say what happened instead.', over_limit: 'Shorten it, or split it into two posts.', missing_alt: 'Describe the image for people who cannot see it.' }[f.kind];
   return (
@@ -131,7 +132,7 @@ function FlagItem({ flag: f, draft: d, text, locked, onChoose }: { flag: Flag; d
 const HOOKS: Record<Hook['kind'], string> = { observation: 'An observation', question: 'A question', result: 'A result' };
 function Openings({ text }: { text: Text }) {
   const d = text.draft;
-  const choose = useMutation({ mutationFn: async (id: string) => { const now = await text.save(); return content.patchDraft(d.id, { version: now.version, chosen_hook_id: id }); }, onSuccess: text.answer, onError: toastError });
+  const choose = useMutation({ mutationFn: async (id: string) => { await text.save(); return text.act((version) => content.patchDraft(d.id, { version, chosen_hook_id: id })); }, onError: toastError });
   if (!d.hooks.length) return <p className="muted">Openings are suggested when a draft is written from an idea. You wrote this one yourself.</p>;
   return (
     <div className="stack"><p className="muted">{d.hooks.length < 2 ? 'Only one opening is left. The others said almost the same, so they were removed.' : 'Choosing one puts it at the start of the text.'} {d.is_mock ? 'These come from the mock model.' : ''}</p>
