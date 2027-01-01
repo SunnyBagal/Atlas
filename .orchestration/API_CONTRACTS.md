@@ -224,3 +224,14 @@ FOUNDRY idea -> brief -> slice -> ADR -> task -> prompt -> evidence -> shipped r
 7. **Evidence** = `{id, work_item_id, criterion_ids[], kind, title, text|null, commit|null, known|null, url|null, result, attached_at, truncated:bool}`; `GET /build/evidence?work_item_id=`. The latest evidence for a criterion decides its state. A criterion whose text changes after it passed goes back to `open`.
 8. **ADR.** Accept = `PATCH {version, status:"accepted"}` and needs `choice` and `reason` (422). Superseding = `POST` with `supersedes`; the old one becomes `superseded` when the new one is accepted.
 9. **Release.** The checklist is edited with `PATCH {version, checklist:[{id?, text, state}]}`; items with source `evidence` cannot be set by hand (422). `share` answers with the Handoff.
+
+# v3.1 amendments: SIGNAL (from T-303; these win over v3)
+`.orchestration/out/T-303-contract.md` A to M is accepted as written and is part of this contract, with these additions:
+- **A.** Positions are code points of the stored text. The server stores text exactly as sent and never normalises it; NFC is used for counting only.
+- **B, D. Ready is bound to more than the text.** The hash covers the format, and the order, text and alt text of all blocks. `ready_sha256` is also cleared when a claim is reopened or loses its source, a new blocking flag appears, or privacy is no longer `ok_to_publish`. `export` checks the blockers again and never trusts the stored state alone. Choosing a hook is an edit, so its claims and flags are computed again.
+- **C.** `Idea.sources` items gain `private:bool`: true for an artifact of another agent until the owner changes it, with `PATCH /content/ideas/{id}`. `private_source` stands while the draft's idea has a private source. Setting the idea to `ok_to_publish` does not change its sources by itself. Resolving a flag lasts only while the flagged text is unchanged.
+- **E.** One open proposal per block. Any save that changes the block makes its proposal `stale`. Accepting computes claims and flags again. The selection given to a model is masked by `core.secrets`; if it contains a secret, answer 409 `secret_in_text` and call no model.
+- **F.** Deleting a draft never deletes its idea or sources.
+- **G.** Numbers compare by value: "1,000" equals "1000", "40%" equals "40 %", "forty" equals "40". A number word without a clear value is listed as a mismatch.
+- **J.** `POST /metrics` is all or nothing.
+- **M.** T-301 writes the shared examples to `apps/api/tests/counting_cases.json`: `[{text, used, certain, why}]`. Both test suites read this file. It covers URLs, emoji with joiners, skin tones and flags, CJK, combining marks, line breaks, and 279, 280 and 281.
