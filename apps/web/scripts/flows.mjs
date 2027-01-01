@@ -8,6 +8,7 @@ const server = await serveFixtures('flows');
 const { base } = server;
 const browser = await chromium.launch({ channel: 'chrome' });
 const focused = (page) => page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName);
+const off = async (button) => assert.equal(await button.getAttribute('aria-disabled'), 'true');
 const dialog = (page) => page.getByRole('dialog');
 
 const flows = {
@@ -44,12 +45,15 @@ const flows = {
     await page.getByRole('dialog', { name: 'res-029' }).waitFor();
     await page.keyboard.press('Escape');
     await dialog(page).waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'res-008', null, { timeout: 2000 }).catch(() => {});
     assert.equal(await focused(page), 'res-008');
     for (const key of ['?', 'ControlOrMeta+k']) {
       await page.keyboard.press(key);
       await dialog(page).waitFor();
       await page.keyboard.press('Escape');
       await dialog(page).waitFor({ state: 'detached' });
+      // The dialog gives the focus back just after it is gone.
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'res-008', null, { timeout: 2000 }).catch(() => {});
       assert.equal(await focused(page), 'res-008', `focus after ${key}`);
     }
   },
@@ -90,6 +94,7 @@ const flows = {
     await page.getByRole('heading', { name: 'Five-case tutorial' }).waitFor();
     await page.getByRole('link', { name: 'Contracts' }).click();
     await page.getByRole('button', { name: 'New' }).click();
+    await page.getByRole('heading', { name: 'New contract' }).waitFor();
     await page.getByLabel('Name', { exact: true }).fill('Tutorial rule');
     await page.getByLabel(/^What are you deciding/).fill('Is B safe?');
     await page.getByLabel(/^Matched cases needed/).fill('4');
@@ -170,6 +175,75 @@ const flows = {
     await page.getByRole('heading', { name: 'Exactly what will be sent' }).waitFor();
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
     await page.getByText('Approved').first().waitFor();
+  },
+  async 'shared work becomes a checked post, and its numbers come back'(page) {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const tab = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).first().click();
+    const copy = page.getByRole('button', { name: 'Copy text' });
+    const post = page.getByRole('textbox', { name: 'Text' });
+    await page.goto(`${base}/signal`);
+    await page.getByRole('button', { name: 'Make it an idea' }).click();
+    await page.getByRole('heading', { name: 'The last partial batch is noisy' }).waitFor();
+    await page.getByRole('button', { name: 'Suggest a draft' }).click();
+    await post.waitFor();
+    await post.fill('The last batch had 5 rows, and its gradient was noisy.');
+    await page.keyboard.press('ControlOrMeta+s');
+    await page.getByRole('combobox', { name: 'May it be public?' }).selectOption({ label: 'May be public' });
+    await page.getByRole('button', { name: 'I may use it publicly' }).click();
+    await page.getByRole('button', { name: 'I may use it publicly' }).waitFor({ state: 'detached' });
+    await page.getByRole('combobox', { name: 'How you know' }).selectOption({ label: 'The last partial batch is noisy' });
+    await page.getByText('is not in the source').waitFor(); // the source says 3 rows
+    await off(copy);
+    await post.fill('The last batch had 3 rows, and its gradient was noisy.');
+    await page.keyboard.press('ControlOrMeta+s');
+    await page.getByText('is not in the source').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'It is true, confirm' }).click();
+    await page.getByText('Confirmed by you').waitFor();
+    await page.getByRole('button', { name: 'Mark as ready' }).click();
+    await page.getByText('Ready to copy').waitFor();
+    await post.press('End');
+    await page.keyboard.type(' I did not expect that.');
+    await page.getByText('Changed, so it must be checked again').waitFor();
+    await off(copy);
+    await page.keyboard.press('ControlOrMeta+s');
+    await page.getByText('Saved', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mark as ready' }).click();
+    await page.getByText('Ready to copy').waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Copy text' && b.getAttribute('aria-disabled') !== 'true'));
+    await copy.click();
+    await page.getByText(/^Copied/).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'The last batch had 3 rows, and its gradient was noisy. I did not expect that.');
+    await page.getByRole('button', { name: 'I posted it' }).click();
+    await dialog(page).getByLabel('Address of the post').fill('https://x.com/example/status/4242');
+    await dialog(page).getByRole('button', { name: 'Record it' }).click();
+    await page.getByText('You recorded this as posted').waitFor();
+    await tab('Analytics');
+    await page.getByRole('button', { name: 'Import numbers' }).click();
+    const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+    await dialog(page).getByRole('textbox', { name: /^Rows/ }).fill(`url,date,impressions,likes,replies,reposts,clicks\nhttps://x.com/example/status/4242,${today},1000,20,5,5,10`);
+    await dialog(page).getByRole('button', { name: 'Read the rows' }).click();
+    await dialog(page).getByRole('button', { name: 'Save 1 row' }).click();
+    await page.getByRole('row', { name: /^The last partial batch is noisy/ }).getByText('40 of 1,000').waitFor();
+  },
+  async 'studio: drag a post, suggestion and undo by keyboard'(page) {
+    await page.goto(`${base}/signal/studio/drf-s1`);
+    const posts = () => page.locator('.sg-write textarea').evaluateAll((all) => all.map((t) => t.value.slice(0, 7)));
+    await page.getByRole('button', { name: /^Move post 1 of 3/ }).dragTo(page.getByRole('textbox', { name: 'Post 3' }));
+    await page.getByText('Saved', { exact: true }).waitFor();
+    assert.deepEqual(await posts(), ['Then I ', 'So the ', 'Version']);
+    const second = page.getByRole('textbox', { name: 'Post 2' });
+    await second.click({ position: { x: 20, y: 12 } });
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab'); // the three changes follow the text
+    assert.equal(await focused(page), 'Shorten');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /^Accept/ }).waitFor();
+    await page.keyboard.press('a');
+    await page.getByText('Suggestion accepted.').waitFor();
+    assert.match(await second.inputValue(), /^The rule is simple\./);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Post 2');
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.getByText('Suggestion accepted.').waitFor({ state: 'detached' });
+    assert.match(await second.inputValue(), /^So the rule is now simple\./);
   },
   async 'assistant: stream, stop'(page) {
     await page.goto(`${base}/forge/review`);
