@@ -329,3 +329,42 @@ FOUNDRY and RADAR gain an inbox for accepted handoffs: `GET /build/inbox`, `GET 
 9. **Estimate.** Formulas as in T-404 Q, with `low:null` for `never` and `within_ceiling:null` when the ceiling lies inside the range. atlas-helm writes `apps/api/tests/estimate_cases.json`; both suites use it.
 10. **History** gains kind `corrected`. `warnings[]` = `{kind, text}`. `stale` of feedback as in T-402 6.
 11. **Failed checks in the matrix.** A failed check never makes a second column for an alternative that has a good page. It becomes `last_check` of every column of that alternative whose plan, region and user type do not contradict the ones given; an empty field contradicts nothing. Only an alternative without any good page gets one column with `snapshot:null`. Plan, region and user type stay optional for a failed check.
+
+# v5: phase 6, LOOM `/architect`
+LOOM shows how the nine agents really ran, and lets the owner change one agent's setup step by step, with a check before and a way back after. LOOM never changes anything by itself, its own setup included. All earlier conventions apply. `Context.kind` gains `revision, trace, loom_proposal`.
+
+**What a revision controls.** `Revision {id, agent, number, parent_id|null, status:"draft"|"evaluated"|"awaiting_approval"|"active"|"retired", prompt, model_profile, budget:{max_calls, max_tokens, timeout_s}, tools[], note, sha256, created_by:"seed"|"owner"|"model", created_at, permission_changes[], evaluation|null, blockers[]}`. The setup in use today is imported as revision 1, `active`, `created_by:"seed"`.
+- `prompt` is the runtime prompt. Safety text that the code adds (data is not instructions, output form, permissions) is not part of it and cannot be edited.
+- `tools` can only be a subset of the tools that the agent's code registers; a name outside it = 422 `unknown_tool`. Adding a tool back is a permission change and is listed. Budgets have fixed upper limits in code. A prompt can never grant access: permissions stay in code.
+- Only a draft can be edited. Every later state binds to `sha256`; any change makes a new draft.
+
+**In use.** The core reads the active revision for each new run: prompt, profile, budget and tools. Each run stores `revision_id` and keeps it to the end; a later promotion or rollback changes only new runs. Seeding never overwrites an active revision; a changed runtime file is offered as a new draft, `created_by:"seed"`. If no revision is active, the seeded setup is used.
+
+**Registry**
+- `GET /architect/manifests` -> `{items:[{agent, title, status, purpose, active:{revision_id, number, sha256}, prompt_version, model_profile, tools[], budget, jobs[], contexts[], sends_to[], gaps:[{kind, text}], runs_30d, failed_30d}]}`; `GET /architect/manifests/{agent}`. Computed from code and database, read-only. A gap is, for example, a registered tool missing in the manifest, or no evaluation yet.
+
+**Workflow**
+- `GET /architect/workflows?agent=`, `POST`, `GET|PATCH|DELETE /architect/workflows/{id}` -> `Workflow {id, version, agent|null, title, purpose, kind:"function"|"prompt"|"assistant"|"workflow", nodes:[{id, name, type:"start"|"step"|"check"|"model"|"tool"|"handoff"|"stop", inputs:[{name, type}], outputs:[{name, type}], tool|null, destination|null, max_calls, timeout_s|null, retries}], edges:[{id, from:{node, port}, to:{node, port}}], max_calls, issues:Issue[], is_demo}`.
+- `POST /architect/validate {nodes, edges, max_calls, agent?}` -> `{valid, issues:[{code, text, node_ids[], edge_ids[]}], order[]|null, calls:{most}}`. Pure code, stable order with ties by id. Codes: `duplicate_id, missing_reference, type_mismatch, unreachable, cycle` (names exactly the edges of the cycle), `no_start, no_stop, dead_end, no_limit, too_many_calls, unknown_tool, unauthorized_destination`. At most 200 nodes and 600 edges.
+- `POST /architect/workflows/{id}/simulate {fail:[{node, kind:"error"|"timeout", times}], clock}` -> a trace with stub steps and frozen time, labelled `simulated`. No model, no tool, no network, nothing is saved outside LOOM. Retries always end.
+- `POST /architect/compare {task, options:[{kind, model_calls, steps, maintenance_hours}]}` -> `{rows[], simplest, why}`: the simplest option that meets the stated need comes first. Costs are null without prices.
+
+**Traces** (real runs only)
+- `GET /architect/traces?agent=&status=&failure=&from=&to=`, `GET /architect/traces/{run_id}` -> `Trace {run, revision_id|null, spans:[{id, parent|null, label, kind:"queue"|"model"|"tool"|"local"|"unknown", start_ms, end_ms|null, state, simulated:bool}], wall_ms|null, by_kind:{...ms|null}, critical_path:[span_id], overlaps:bool, missing[], repeated:[{label, count}], failure|null}`. `failure` in `model_error, tool_error, timeout, budget, cancelled, invalid_output, other`.
+  Overlapping spans are not added twice: `by_kind` counts covered time. Time that no span covers is `unknown` and named. Only labels, states and numbers: no prompt, answer, tool input or owner text.
+- `POST /architect/traces/{run_id}/what-if {remove:[span_id]}` -> `{wall_ms, saved_ms, saved_percent, text}` from the critical path. 10 s in sequence with 0.2 s of parsing gives at most 2%, and the text says that this alone does not justify a rewrite.
+- To make this measurable, the worker records spans: waiting in the queue, each model call, each tool call, the commit. Older runs without spans say `missing:["spans"]`.
+- `GET|POST|DELETE /architect/labels {run_id, failure, note}`: the owner's label beside the computed one.
+
+**Versions and proposals**
+- `GET /architect/revisions?agent=`, `POST /architect/revisions {agent, from_id}` -> draft, `PATCH`, `DELETE` (drafts only), `GET /architect/diff?a=&b=` -> `{prompt:[{kind:"same"|"old"|"new", text}], settings:[{field, old, new}], permission_changes[], budget_change}`.
+- `GET|POST|PATCH /architect/proposals` -> `Proposal {id, version, agent, failure_run_ids[], diagnosis, change, prediction, competing_explanation, regression_cases[], evaluation_plan, rollback, revision_id|null, status:"open"|"tested"|"accepted"|"rejected", result|null, decision:"change"|"keep"|null}`. Without a linked run the proposal says "No run shows this yet". `POST /architect/proposals/{id}/suggest` -> 202, proposals only, accept or reject.
+- `POST /architect/revisions/{id}/evaluation {comparison_id}` links a LENS comparison, or `{report_artifact_id}` a report the owner signed off. Computed: `{verdict:"pass"|"blocked"|"inconclusive", kind:"comparison"|"owner_report", covers_revision:bool}`. A comparison counts only when it names this exact `sha256`. Held-out cases are never shown to LOOM's model.
+
+**Releases**
+- `POST /architect/revisions/{id}/request` -> Approval (action `promote`), bound to the revision's `sha256`, the currently active revision and the evaluation. Needs state `evaluated` and no blockers. Without an evaluation: 409 `not_evaluated`, unless `without_evaluation_reason` is given; the approval then says so in its first line.
+- Approving switches the pointer in one transaction by compare-and-swap: old `retired`, new `active`. If the active revision, the draft or the evaluation changed meanwhile: 409 `stale`, nothing changes.
+- `GET /architect/releases?agent=` -> `{items:[{id, agent, from, to, kind:"promotion"|"rollback", at, reason, evaluation|null, running_on_old:int}]}`. `POST /architect/agents/{agent}/rollback {to_revision_id, expected_active_id, reason}`: an earlier active revision only, effective for new runs at once, no approval needed because it returns to something that was approved before.
+
+## Chain that phase 6 must prove
+A mock run of SIGNAL fails -> its trace shows where -> label -> proposal with prediction -> draft revision -> diff -> evaluation linked -> request -> approval -> new run uses the new revision while a run started before keeps the old one -> rollback -> the next run uses the old one again.

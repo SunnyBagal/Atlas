@@ -14,6 +14,9 @@
 | `agents/radar/`, `008_intel.py`, `tests/test_radar*` | atlas-helm (T-402) |
 | `features/research/`, `api/research.ts`, `fixtures/research.ts` | atlas-curriculum (T-403) |
 | `core/assist.py`, `core/numbers.py`, `agents/vector/`, `agents/signal/`, `agents/foundry/` | orchestrator (after T-405) |
+| `agents/loom/`, `009_architect.py`, `tests/test_loom*`, and `core/jobs.py`, `chat.py`, `settings.py`, `assist.py`, `records.py`, `worker.py`, `seed.py`, `agents/plugin.py` as named in T-501 | atlas-curriculum (T-501) |
+| `features/architect/`, `api/architect.ts`, `fixtures/architect.ts` | atlas-ui (T-502) |
+| `scripts/backup.py`, `scripts/restore.py`, `docs/BACKUP.md`, `tests/ops/` | AGY (T-601) |
 | `apps/api/src/atlas/core/secrets.py`, `agents/plugin.py` | orchestrator |
 | `apps/web/` except `features/build/`, `api/build.ts`, `fixtures/build.ts`, `test/build.test.tsx` (T-304, atlas-curriculum) | atlas-ui |
 | `curriculum/` | atlas-curriculum |

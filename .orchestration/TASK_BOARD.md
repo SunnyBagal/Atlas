@@ -27,4 +27,7 @@
 | T-404 | RADAR screens | P0 | atlas-ui t1b6 | phase 4 | features/intel | tasks/T-403.md | IN_REVIEW | - | - |
 | T-405 | Shared model helper, number rules, follow-ups | P1 | atlas-vector t1b8 | phase 4 | core/assist.py, core/numbers.py | tasks/T-405.md | COMPLETED | - | - |
 | T-406 | PRISM: PDF text, arXiv, citations | P0 | atlas-vector t1b8 | T-405 | prism/extract*, arxiv, citations | tasks/T-406.md | IN_PROGRESS | - | - |
-| T-5xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
+| T-501 | LOOM backend and active revisions in the core | P0 | atlas-curriculum t1b7 | contract v5 | agents/loom, 009, parts of core | tasks/T-501.md | IN_PROGRESS | - | - |
+| T-502 | LOOM screens | P0 | atlas-ui t1b6 | contract v5 | features/architect | tasks/T-501.md | IN_PROGRESS | - | - |
+| T-601 | Backup and restore | P0 | AGY t1b5 | - | scripts/backup.py, restore.py | tasks/T-601.md | IN_PROGRESS | - | - |
+| T-6xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
