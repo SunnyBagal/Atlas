@@ -22,6 +22,9 @@ FORMAT = {
     "architecture": '{"node":{"id":"A","name":"...","kind":"service","purpose":"...","data_contract":"...","trust":"app","x":10,"y":10}} or {"edge":{"from":"A","to":"B","label":"...","data":"...","direction":"one"}}. Use unique local node keys. Connect only proposed nodes. Kinds client, service, store, external, job. Trust owner, app, outside. Direction one or both.',
 }
 LIMIT = 20
+NOTHING_NEW = "The model proposed nothing new."
+# Valid new proposals, how many broke a rule, and how many only repeat the brief.
+Checked = tuple[list[s.Row], int, int]
 
 
 class Proposal(Input):
@@ -89,13 +92,35 @@ def edit(part: str, value: s.Row, brief: s.Row, nodes: dict[str, str]) -> s.Row:
     raise ValueError
 
 
-def validate(part: str, reply: s.Row, brief: s.Row) -> tuple[list[s.Row], int]:
+def repeats(part: str, after: s.Row, brief: s.Row) -> bool:
+    """Accepting this would change nothing. A list that adds one entry is new as a
+    whole: accepting replaces the list, so known entries must stay in it."""
+    if part == "brief":
+        edits = {after["field"]: after["value"]}
+    elif part == "alternatives":
+        edits = {"decision": after["option"], "decision_reason": after["text"]}
+    else:
+        return False
+
+    def plain(value: object) -> set[str]:
+        values = value if isinstance(value, list) else [value or ""]
+        return {" ".join(str(v).split()).casefold() for v in values}
+
+    # The model reads a cleaned copy of the brief, so it may repeat that one.
+    return any(
+        all(plain(value) <= plain(known[field]) for field, value in edits.items())
+        for known in (brief, context.clean(brief))
+    )
+
+
+def validate(part: str, reply: s.Row, brief: s.Row) -> Checked:
     raw = reply.get("items")
     if not isinstance(raw, list):
-        return [], 0
+        return [], 0, 0
     if set(reply) != {"items"}:
-        return [], len(raw)
+        return [], len(raw), 0
     valid = []
+    repeated = 0
     nodes: dict[str, str] = {}
     candidates = raw[:LIMIT]
     if part == "architecture":
@@ -117,6 +142,9 @@ def validate(part: str, reply: s.Row, brief: s.Row) -> tuple[list[s.Row], int]:
             # Reject extra actions, statuses, votes, and sensitive prose.
             proposal = Proposal.model_validate(item)
             after = edit(part, proposal.after, brief, nodes)
+            if repeats(part, after, brief):
+                repeated += 1
+                continue
             cleaned = context.clean(after)
             if cleaned != after or context.prose(proposal.reason) != proposal.reason:
                 if "node" in after:
@@ -132,7 +160,7 @@ def validate(part: str, reply: s.Row, brief: s.Row) -> tuple[list[s.Row], int]:
             )
         except (KeyError, TypeError, ValueError, RecursionError):
             continue
-    return valid, len(raw) - len(valid)
+    return valid, len(raw) - len(valid) - repeated, repeated
 
 
 async def enabled(db, provider):
@@ -178,8 +206,8 @@ async def save(db, job, usage):
 
 
 async def ask(
-    job, part: str, data: s.Row, parse: Callable[[s.Row], tuple[list[s.Row], int]]
-) -> tuple[list[s.Row], int]:
+    job, part: str, data: s.Row, parse: Callable[[s.Row], Checked]
+) -> Checked:
     profile = job["payload"]["profile"]
     messages = [
         {
@@ -244,12 +272,16 @@ async def ask(
             await save(db, job, usage)
         if used.input_tokens + used.output_tokens > remaining:
             raise Failure("The model exceeded the available token budget.")
+        repeated = 0
         try:
-            items, dropped = parse(parse_reply(raw))
+            items, dropped, repeated = parse(parse_reply(raw))
             if items:
-                return items, dropped
+                return items, dropped, repeated
         except (TypeError, ValueError, RecursionError):
             pass
+        if repeated:
+            # Asking again for valid items would not help: these were valid.
+            raise Failure(NOTHING_NEW, dropped)
         messages.append(
             {
                 "role": "user",

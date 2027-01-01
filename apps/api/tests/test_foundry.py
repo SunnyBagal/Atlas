@@ -781,6 +781,119 @@ async def test_bad_reply_repair_failure_retry(client, monkeypatch):
     assert unavailable["reason"] and "HIDDEN" not in str([error, unavailable])
 
 
+async def test_mock_brief_suggestion_drops_nothing(client):
+    c = client
+    pid = await project(c)
+    start = await call(c, f"products/{pid}/suggest", {"part": "brief"}, status=202)
+    await run_job(c, start["run"])
+    data = await call(c, "suggestions/" + start["suggestion"]["id"])
+    fields = [i["after"]["field"] for i in data["items"]]
+    assert fields == ["problem", "audience", "measure"] and data["dropped"] == 0
+    for item in data["items"]:
+        url = f"suggestions/{data['id']}/items/{item['id']}"
+        # Each vote writes a new version of the brief.
+        await call(c, url, {"decision": "accept"})
+    # With every field filled there is one last idea, and then nothing new.
+    (url, after), *more = await proposal(c, pid, "brief")
+    assert after["field"] == "decision_reason" and not more
+    await call(c, url, {"decision": "accept"})
+    start = await call(c, f"products/{pid}/suggest", {"part": "brief"}, status=202)
+    await run_job(c, start["run"], "failed")
+    data = await call(c, "suggestions/" + start["suggestion"]["id"])
+    assert data["reason"] == "The model proposed nothing new." and not data["dropped"]
+
+
+async def test_repeated_brief_text_is_left_out(client, monkeypatch):
+    c = client
+    await use_synthetic_model(c)
+    pid = await project(c)
+    await call(
+        c,
+        f"products/{pid}/brief",
+        {
+            "version": 0,
+            "problem": "Sorting cards takes an hour",
+            "workaround": "Run scripts/sort.py by hand",
+            "must": ["Sort cards", "Undo"],
+            "decision": "reuse",
+            "decision_reason": "Try a spreadsheet",
+        },
+        "PUT",
+    )
+    repeated = [
+        candidate("problem", "  sorting CARDS takes an hour\n"),
+        candidate("must", ["undo ", "SORT cards"]),
+        candidate("must", ["Undo"]),
+        candidate("decision", "reuse"),
+    ]
+    longer = candidate("must", ["Sort cards", "Undo", "Print"])
+    wrong = candidate("locked", [])
+    captured = fake_provider(
+        monkeypatch,
+        [
+            {"items": [*repeated, longer, candidate(), wrong]},
+            {"items": repeated},
+            {"items": [repeated[0], wrong]},
+            "not JSON",
+            {"items": repeated[:1]},
+        ],
+    )
+    result, data = await generated(c, pid)
+    # A longer list stays whole, because accepting it replaces the old one.
+    assert [i["after"] for i in data["items"]] == [
+        longer["after"],
+        candidate()["after"],
+    ]
+    assert data["dropped"] == 1 and data["reason"] is None
+    assert "Left out 4" in result["result"]["summary"]
+    for dropped, calls in ((0, 1), (1, 1), (0, 2)):
+        result, data = await generated(c, pid, expected="failed")
+        assert data["status"] == "failed" and not data["items"]
+        assert data["reason"] == "The model proposed nothing new."
+        assert data["dropped"] == dropped and result["usage"]["calls"] == calls
+    assert len(captured) == 5
+
+
+async def test_repeats_of_the_cleaned_brief_and_of_a_decision(client, monkeypatch):
+    """The model never sees file names, so it repeats the text without them."""
+    from atlas.agents.foundry import context
+
+    c = client
+    await use_synthetic_model(c)
+    pid = await project(c)
+    workaround = "Run scripts/sort.py by hand"
+    shown = context.clean({"workaround": workaround})["workaround"]
+    assert shown != workaround
+    await call(
+        c,
+        f"products/{pid}/brief",
+        {
+            "version": 0,
+            "workaround": workaround,
+            "decision": "reuse",
+            "decision_reason": "Try a spreadsheet",
+        },
+        "PUT",
+    )
+
+    def choice(option, text):
+        return {"after": {"option": option, "text": text}, "reason": "Cheap"}
+
+    fresh = choice("build", "Try a spreadsheet")
+    fake_provider(
+        monkeypatch,
+        [
+            {"items": [candidate("workaround", shown)]},
+            {"items": [choice("reuse", "try a spreadsheet "), fresh]},
+        ],
+    )
+    _, data = await generated(c, pid, expected="failed")
+    assert data["reason"] == "The model proposed nothing new." and not data["dropped"]
+    _, data = await generated(c, pid, "alternatives")
+    assert [i["after"] for i in data["items"]] == [fresh["after"]]
+    assert data["dropped"] == 0
+
+
 async def test_model_limits_and_enablement(client, monkeypatch):
     from atlas.core.db import execute
 

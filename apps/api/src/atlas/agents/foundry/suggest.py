@@ -48,11 +48,6 @@ def propose(part: str, brief: s.Row) -> list[s.Row]:
                 "Complete one end-to-end task without assistance.",
                 "Use an observable stopping point.",
             ),
-            (
-                "privacy",
-                "Keep pilot data on the device.",
-                "Limit exposure during validation.",
-            ),
         ):
             if not brief[field]:
                 add({"field": field, "value": value}, reason)
@@ -260,13 +255,15 @@ async def perform(job):
                     for v in propose(part, brief)
                 ]
             }
-            items, dropped = assist.validate(part, template, brief)
+            items, dropped, repeated = assist.validate(part, template, brief)
+            if not items and repeated:
+                raise assist.Failure(assist.NOTHING_NEW, dropped)
             if not items:
                 raise assist.Failure(
                     "No mock suggestions apply to the unlocked fields.", dropped
                 )
         else:
-            items, dropped = await assist.ask(
+            items, dropped, repeated = await assist.ask(
                 job,
                 part,
                 model_input,
@@ -286,6 +283,7 @@ async def perform(job):
         prefix = "Mock provider" if mock else "Model"
         return {
             "summary": f"{prefix} proposed {len(items)} items for owner review. Dropped {dropped} invalid proposals."
+            + (f" Left out {repeated} already in the brief." if repeated else "")
         }
 
     return commit
