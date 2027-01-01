@@ -15,6 +15,8 @@
 | T-305 | FOUNDRY summaries, chat and model suggestions | P1 | Codex t1b4 | T-302 | agents/foundry | tasks/T-305.md | VERIFIED | - | - |
 | T-306 | FOUNDRY text filter keeps ordinary words | P2 | Codex t1b4 | T-305 | agents/foundry | tasks/T-306.md | VERIFIED | - | - |
 | T-307 | Phase 4 review and acceptance | P0 | AGY t1b5 | T-301, T-305 | tests/acceptance_phase4 | tasks/T-307.md | IN_PROGRESS | - | - |
+| T-308 | Show the full shared text before approval | P1 | atlas-curriculum t1b7 | T-305 | ApprovalDetail in app/pages.tsx | tasks/T-308.md | IN_PROGRESS | - | - |
+| T-309 | FOUNDRY suggestions: privacy template, unchanged values | P2 | Codex t1b4 | T-306 | agents/foundry | tasks/T-309.md | IN_PROGRESS | - | - |
 | T-303 | SIGNAL screens | P0 | atlas-ui t1b6 | phase 3 | apps/web | tasks/T-303.md | VERIFIED | - | - |
 | T-304 | FOUNDRY screens | P0 | atlas-curriculum t1b7 | phase 3 | features/build | tasks/T-303.md | VERIFIED | - | - |
 | T-4xx | Phases 5-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |
