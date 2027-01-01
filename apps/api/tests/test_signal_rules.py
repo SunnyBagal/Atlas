@@ -1,7 +1,9 @@
 """SIGNAL's pure rules. All texts are synthetic. No database."""
 
 import json
+import random
 import time
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -179,6 +181,195 @@ def test_ordinary_words_are_not_unclear_numbers(text):
     assert claims.missing_numbers(text, [text]) == []
 
 
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("10%-20%", [(10, "%"), (20, "%")]),
+        ("10%\u201320%", [(10, "%"), (20, "%")]),
+        ("10%\u221220%", [(10, "%"), (20, "%")]),
+        ("5\u2030-6\u2030", [(5, "\u2030"), (6, "\u2030")]),
+        ("2 \u00d7-3 \u00d7", [(2, "x"), (3, "x")]),
+        ("\u0661\u0660\u066a-\u0662\u0660\u066a", [(10, "%"), (20, "%")]),
+        ("10\u201420%", [(10, "%"), (20, "%")]),
+        ("Built in 2026 \u2014 40% faster", [(2026, ""), (40, "%")]),
+        ("We tested 100 \u2014 50% passed", [(100, ""), (50, "%")]),
+        ("We tested 100\n- 50% passed", [(100, ""), (50, "%")]),
+        ("10% -20%", [(10, "%"), None]),
+        ("-20%--5%", [(-20, "%"), None]),
+        ("by \u201420%", [None]),
+        ("fell -forty percent", [None]),
+        ("from $50 to 100 last year", [(50, "usd"), (100, "usd")]),
+        ("$50 to 100.", [(50, "usd"), (100, "usd")]),
+        ("between \u20ac5 and 7 a day", [(5, "eur"), (7, "eur")]),
+        ("$50-100 a month", [(50, "usd"), (100, "usd")]),
+        ("$50 and 100 users", [(50, "usd"), (100, "")]),
+        ("gave $50 to 100 users", [(50, "usd"), None]),
+        ("$-50", [(-50, "usd")]),
+        ("10-$ 20", [(10, "usd"), (20, "usd")]),
+        ("a 5-day trip", [(5, "day")]),
+        ("-$-50", [None]),
+        ("forty\u034fms, 2 million\u034fms", [(40, "ms"), (2e6, "ms")]),
+        ("tens of files", [None]),
+        ("the ones that failed", []),
+        ("-$ 50", [(-50, "usd")]),
+        ("$ - 50", [None]),
+        ("In 2026 $100 was saved", [(2026, ""), (100, "usd")]),
+        ("40\u0301%", [(40, "%")]),
+        ("40\n%", [(40, "")]),
+    ],
+)
+def test_how_numbers_are_read(text, values):
+    assert [n.key for n in claims.numbers(text)] == values
+
+
+def test_no_invisible_character_hides_a_unit():
+    ignorable = [
+        c
+        for c in map(chr, range(0x110000))
+        if claims.INVISIBLE.match(c) or unicodedata.category(c) == "Zs"
+    ]
+    assert len(ignorable) > 4000
+    for c in ignorable:
+        assert [n.key for n in claims.numbers(f"40{c}%")] == [(40, "%")], hex(ord(c))
+
+
+# Generated sentences. Every form is combined with every other one at random.
+
+SPELLED = {
+    "%": ["%", "\u066a", "\uff05", "\ufe6a", "percent", "per cent", "pct"],
+    "pp": ["pp", "percentage points"],
+    "\u2030": ["\u2030", "\u0609", "per mille"],
+    "\u2031": ["\u2031", "bps", "basis points"],
+    "x": ["x", "\u00d7", "times"],
+    "ms": ["ms", "milliseconds"],
+    "s": ["s", "seconds"],
+    "min": ["min", "minutes"],
+    "h": ["h", "hours"],
+    "day": ["days"],
+    "week": ["weeks"],
+    "month": ["months"],
+    "year": ["years"],
+    "kb": ["KB"],
+    "mb": ["MB"],
+    "gb": ["GB"],
+    "tb": ["TB"],
+    "usd": ["$", "USD", "dollars"],
+    "inr": ["\u20b9", "rupees"],
+    "eur": ["\u20ac", "euros"],
+    "": [""],
+}
+FRONT = {"$": "usd", "\u20b9": "inr", "\u20ac": "eur", "%": "%", "\u066a": "%"}
+DIGITS = {
+    "3": 3,
+    "12": 12,
+    "2.5": 2.5,
+    "1,000": 1000,
+    "12,50,000": 1250000,
+    "\u0664\u0660": 40,
+    "\uff19\uff19": 99,
+    "7k": 7000,
+    "2 million": 2e6,
+}
+WORDS = {"forty": 40, "twenty-five": 25, "two hundred and six": 206}
+SPACE = [" ", "  ", "     ", "\u00a0", "\u202f", "\t", "\u034f", " \u200b ", "\u2063"]
+TIGHT = ["-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2212", "\u2014", "~"]
+JOIN = [*TIGHT, *(f" {d} " for d in TIGHT if d != "\u2014"), "- ", " to ", " \u2192 "]
+START = ["", "Latency changed by ", "We saw ", "It fell (", "Now "]
+END = ["", ".", " in May.", ", then stopped", ")"]
+MINUS = ["-", "\u2212", "\u2013", "minus ", "negative "]
+# The forms that our own rule calls ambiguous, so they are always a mismatch.
+AMBIGUOUS = [
+    "{a} -{b}",  # a range or a negative number
+    "{a} \u2212{b}",
+    "{a}--{b}",  # a range, or a range to a negative number
+    "changed by - {b}",  # a minus or a dash
+    "= \u2013 {b}",
+    "changed by \u2014{b}",
+    "$ - 3",
+    "$5 to 7 users",  # a price range, or money for 7 users
+    "fell -forty percent",
+    "five-ten percent",  # a range or a wrong number word
+    "\u216b",  # numerals without a certain value
+    "\u56db\u5341%",
+    "10\u00b2",
+    "\u00bd",
+    "dozens",
+    "tens",
+    "forty\u2063s",
+    "2 millions",
+]
+
+
+def amount(rng, value, unit, minus=""):
+    """One way to write the value with its unit."""
+    spelled = rng.choice(SPELLED[unit])
+    space = rng.choice(["", *SPACE])
+    if spelled in FRONT and value in DIGITS and rng.random() < 0.5:
+        if minus.strip() == minus and minus and spelled not in "%\u066a":
+            return rng.choice([minus + spelled + value, spelled + minus + value])
+        return minus + spelled + rng.choice(["", " ", "\u00a0"]) + value
+    if spelled[:1].isascii() and spelled[:1].isalpha() and value == "7k":
+        space = " "  # "7kms" is read as a name
+    if spelled == "s" and value[-1].isalpha():
+        space = " "  # "fortys" and "2 millions" are in AMBIGUOUS
+    return minus + value + (space + spelled if spelled else "")
+
+
+def generated(rng, unit, minus=""):
+    """A sentence with one amount or a range, and the values that it states."""
+    values = list(DIGITS) if minus[-1:] != " " and minus else [*DIGITS, *WORDS]
+    first, second = rng.choice(values), rng.choice(list(DIGITS))
+    start, end = rng.choice(START), rng.choice(END)
+    if rng.random() < 0.5:
+        return start + amount(rng, first, unit, minus) + end
+    join = rng.choice(JOIN)
+    if first in WORDS and join == "-":  # "forty-12" is a name
+        join = " to "
+    left = first if minus == "" and rng.random() < 0.3 else None
+    return (
+        start
+        + (left or amount(rng, first, unit, minus))
+        + join
+        + amount(rng, second, unit)
+        + end
+    )
+
+
+def test_every_sentence_matches_itself():
+    rng = random.Random(312)
+    for _ in range(6000):
+        unit, minus = rng.choice(list(SPELLED)), rng.choice(["", "", *MINUS])
+        text = generated(rng, unit, minus)
+        found = claims.numbers(text)
+        assert found, ascii(text)
+        assert claims.missing_numbers(text, [text]) == [], ascii(text)
+        assert {n.key and n.key[1] for n in found} == {unit}, ascii(text)
+
+
+@pytest.mark.parametrize("form", AMBIGUOUS, ids=ascii)
+def test_ambiguous_forms_never_match(form):
+    rng = random.Random(312)
+    for _ in range(50):
+        a, b = (rng.choice(["3", "12", "2.5", "1,000"]) + "%" for _ in "ab")
+        text = form.format(a=a, b=b)
+        assert claims.missing_numbers(text, [text]), ascii(text)
+
+
+def test_another_unit_or_sign_never_matches():
+    rng = random.Random(313)
+    for _ in range(6000):
+        value = rng.choice([*DIGITS, *WORDS])
+        one, other = rng.sample(list(SPELLED), 2)
+        start, end = rng.choice(START), rng.choice(END)
+        text = start + amount(rng, value, one) + end
+        source = start + amount(rng, value, other) + end
+        assert claims.missing_numbers(text, [source]), ascii((text, source))
+        minus = rng.choice(MINUS if value in DIGITS else MINUS[3:])
+        below = start + amount(rng, value, one, minus) + end
+        assert claims.missing_numbers(text, [below]), ascii((text, below))
+        assert claims.missing_numbers(below, [text]), ascii((below, text))
+
+
 def test_sentence_positions_are_code_points():
     text = "\U0001f600 Hi there! We got 3.5 points, e.g. on set B.\nNext line"
     found = claims.sentences(text)
@@ -252,8 +443,11 @@ def test_unlisted_sentences():
     ["!" * 25000 + "a", "a-" * 12500, "a." * 12500, "1.\n" * 8000, "1," * 12500]
     + ["one" + " " * 24000 + "x", "![" * 12500, "just " * 5000, "'" * 25000]
     + ["\u5341" * 25000, "\u56db" * 25000, "\u56db\u5341" * 12500, "\u00bd" * 25000]
-    + ["1,\u00bd" * 8000, "10 - " * 5000, "40" + "  " * 12000 + "%", "minus " * 4000],
-    ids=range(17),
+    + ["1,\u00bd" * 8000, "10 - " * 5000, "40" + "  " * 12000 + "%", "minus " * 4000]
+    + ["10%-" * 6000, "$" * 25000, "$-" * 12500, "$5 to " * 4000, "40" + " " * 24000]
+    + ["4\u0301" * 12500, "\u034f" * 25000, "\u2014 1" * 8000, "5 -" * 8000]
+    + ["40" + "\u034f " * 12000 + "%"],
+    ids=range(27),
 )
 def test_hostile_text_is_fast(text):
     begin = time.perf_counter()

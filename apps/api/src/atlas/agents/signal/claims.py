@@ -137,13 +137,14 @@ MAGNITUDE = {"k": 1e3, "m": 1e6, "bn": 1e9, "b": 1e9}
 _UNIT = "|".join(sorted(map(re.escape, UNITS), key=len, reverse=True))
 _WORD = "|".join([*ONES, *TENS, *SCALES, "dozen"])
 _DASH = "-\u2010\u2012\u2013\u2212"
+_DASHES = tuple(_DASH)
 # Chinese and Japanese numerals are also parts of ordinary words, such as 一般, 万一
 # and 十分. They count as a number only with a unit, a counter or several digits.
 _ONE = "一二三四五六七八九〇零两兩壹贰貳叁參肆伍陆陸柒捌玖弐"
 _TEN = "十百千万萬亿億兆拾佰仟廿卅"
 _HAN = rf"""(?<![{_ONE}{_TEN}])(?!万一|萬一|五十嵐|八百屋|万年筆)(?:
     百分之\s?[{_ONE}{_TEN}]+
-    |[{_ONE}{_TEN}]+(?=[^\S\n]{{0,3}}(?:(?:{_UNIT})(?![a-z])|\d))
+    |[{_ONE}{_TEN}]+(?=[^\S\n]?(?:(?:{_UNIT})(?![a-z])|\d))
     |[{_ONE}{_TEN}]+(?=[个個件人倍次名台円元块]|分[钟鐘間间]|小[时時]|ヶ月|か月|公)
     |(?![一百千万萬亿億兆]+(?![{_ONE}{_TEN}]))[{_ONE}{_TEN}]+(?=[年天秒周週歳岁])
     |(?=[{_TEN}]*[{_ONE}])(?=[{_ONE}]*[{_TEN}])[{_ONE}{_TEN}]{{2,}}
@@ -152,26 +153,34 @@ IDENTIFIER = re.compile(
     r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b[0-9a-f]{32,}\b", re.IGNORECASE
 )
 LINK = re.compile(r"https?://\S+", re.IGNORECASE)
+# "fortyms", also when an invisible character stood between. "tens" is vague, like "dozens".
+_GLUED = rf"(?=(?:{_UNIT})(?![a-z]))(?!s\b|fold)"
 UNCLEAR = "\ue000"  # stands for a numeral whose value is not certain
 TOKEN = re.compile(
     rf"""(?P<name>(?<![\w.])(?=[\w.-]{{0,60}}\d)[^\W\d_][\w]*(?:[-.]?\w+)*)
     |(?P<version>(?<![\w.])\d+(?:\.\d+){{2,}}(?!\w))
     |(?P<ordinal>(?<![\w.])\d+(?:st|nd|rd|th)\b)
-    |(?P<sign>(?<![\w.)])[{_DASH}](?=[$\u20b9\u20ac%\u066a]?[\d.]))?(?P<money>[$\u20b9\u20ac%\u066a])?\s?
+    |(?P<sign>(?<![\w.)])[{_DASH}](?=(?:[$\u20b9\u20ac%\u066a]\s?)?[\d.]))?(?P<money>[$\u20b9\u20ac%\u066a])?\s?
+      (?(money)(?P<minus>(?:(?<=[$\u20b9\u20ac])|(?<=[$\u20b9\u20ac]\s))[{_DASH}]\s?(?=[\d.]))?)
       (?P<digits>\d{{1,3}}(?:,\d{{2,3}})*,\d{{3}}(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?|(?<!\w)\.\d+)
       (?:(?P<size>bn|[kmb])(?![a-z]))?
-      (?:[\s-]?(?P<scale>{"|".join(SCALES)})\b)?
-      (?:(?:-|[^\S\n]{{0,3}})(?P<unit>{_UNIT})(?![a-z]))?
+      (?:[\s-]?(?P<scale>{"|".join(SCALES)})(?:\b|{_GLUED}))?
+      (?:(?:-(?=[a-z])|[^\S\n]?)(?P<unit>{_UNIT})(?![a-z])(?<![$\u20b9\u20ac](?=\d)))?
       (?P<tail>\w+)?
-    |\b(?P<words>(?:{_WORD})(?:(?:-|\s+(?:and\s+)?)(?:{_WORD}))*)\b(?:(?:-|[^\S\n]{{0,3}})(?P<wunit>{_UNIT})(?![a-z]))?
+    |\b(?P<words>(?:{_WORD})(?:(?:-|\s+(?:and\s+)?)(?:{_WORD}))*)(?:\b|{_GLUED})(?:(?:-(?=[a-z])|[^\S\n]?)(?P<wunit>{_UNIT})(?![a-z]))?
     |\b(?P<times>{"|".join(TIMES)})\b
-    |\b(?P<vague>{"|".join(VAGUE)})\b
+    |\b(?P<vague>{"|".join(VAGUE)}|(?!one|zero)(?:{_WORD})s)\b
     |(?P<unclear>{UNCLEAR}|{_HAN})""",
     re.IGNORECASE | re.VERBOSE,
 )
+# A spaced em dash separates clauses: "Built in 2026 \u2014 40% faster" is no range.
+# A dash that starts a line is a list item.
 RANGE = re.compile(
-    rf"\s*(?:[{_DASH}\u2014~]|to|and|or|vs\.?|versus|from|\u2192|->)\s*", re.IGNORECASE
+    rf"(?P<dash> ?(?:[{_DASH}~\u2192]|->) ?|[\u2014\u2015])"
+    r"|\s*(?P<word>to|and|or|vs\.?|versus|from)\s*",
+    re.IGNORECASE,
 )
+SPAN = re.compile(r"\b(?:from|between)\s+$", re.IGNORECASE)
 
 
 def _words_value(text: str) -> float | None:
@@ -200,14 +209,22 @@ def _words_value(text: str) -> float | None:
     return total + current
 
 
-# A dash here may be a minus or only a dash: "changed by - 20%".
+# A dash here may be a minus or only a dash: "changed by - 20%", "fell -forty percent".
 MAYBE_MINUS = re.compile(
-    rf"(?:(?:\b(?:by|of|to|from|at|is|was)|=)\s+[{_DASH}]|\u2212)\s+$", re.IGNORECASE
+    rf"(?:\b(?:by|of|to|from|at|is|was)|=)\s+(?:[{_DASH}]\s+|[\u2014\u2015])$"
+    rf"|\u2212\s+$|(?<![\w.)])[{_DASH}]$|[{_DASH}]{{2}}$",
+    re.IGNORECASE,
 )
 MINUS_WORD = re.compile(r"\b(?:minus|negative)\s+$", re.IGNORECASE)
+# Unicode's whole Default_Ignorable_Code_Point property, then control characters that
+# are no space, the keycap mark and our own stand-in.
 INVISIBLE = re.compile(
-    "[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\u20e3\ue000]"
+    "[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3"
+    "\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
+    "\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u20e3\ue000]"
 )
+SPACES = re.compile(r"[^\S\n\r\v\f\x85\u2028\u2029]+")
 
 
 def _readable(text: str) -> tuple[str, list[str]]:
@@ -226,7 +243,12 @@ def _readable(text: str) -> tuple[str, list[str]]:
         unclear = re.findall(pattern, text)
         text = re.sub(pattern, UNCLEAR, text)
     text = unicodedata.normalize("NFKC", text.replace("\u2044", "/"))
-    return text.translate({0x2044: "/", 0x066B: ".", 0x066C: ","}), unclear
+    text = text.translate({0x2044: "/", 0x066B: ".", 0x066C: ","})
+    # An accent on a digit must not part it from its unit.
+    marks = "".join(c for c in set(text) if unicodedata.category(c) in ("Mn", "Me"))
+    if marks:
+        text = re.sub(rf"(?<=\d)[{re.escape(marks)}]+", "", text)
+    return SPACES.sub(" ", text), unclear
 
 
 def numbers(text: str) -> list[Number]:
@@ -234,9 +256,15 @@ def numbers(text: str) -> list[Number]:
     text, unclear = _readable(text)
     marks = iter(unclear)
     found: list[tuple[Number, int, int]] = []
+    before_it: set[int] = set()  # numbers with the unit in front: "$50"
     for m in TOKEN.finditer(text):
         shown = next(marks) if m[0] == UNCLEAR else m[0].strip()
         key: Key | None = None
+        start = m.end() - len(m[0].lstrip())
+        sign = m["sign"]
+        if sign and found and found[-1][2] == start:
+            # "10%-20%": a dash directly between two numbers is a range.
+            sign, start, shown = None, start + 1, shown[1:]
         if m["name"] or m["version"]:
             key = (shown.lower(), "name")
         elif m["ordinal"]:
@@ -250,7 +278,7 @@ def numbers(text: str) -> list[Number]:
                 value *= MAGNITUDE.get((m["size"] or "").lower(), 1)
                 value *= SCALES.get((m["scale"] or "").lower(), 1)
                 unit = UNITS.get((m["money"] or m["unit"] or "").lower(), "")
-                key = (round(-value if m["sign"] else value, 9), unit)
+                key = (round(-value if sign or m["minus"] else value, 9), unit)
         elif m["words"]:
             clear = _words_value(m["words"])
             if clear is not None:
@@ -259,17 +287,37 @@ def numbers(text: str) -> list[Number]:
             key = (float(TIMES[m["times"].lower()]), "x")
         amount = key[0] if key else None
         if key and isinstance(amount, (int, float)) and key[1] != "ordinal":
-            start = m.end() - len(m[0].lstrip())
             before = text[max(0, start - 16) : start]
             gap = text[found[-1][2] : start] if found else "start"
             # "10 -20" may be a range or a negative number.
-            if (m["sign"] and not gap.strip()) or (
-                MAYBE_MINUS.search(before) and not RANGE.fullmatch(gap)
+            unsure = before[-1:] in _DASHES if sign else (m["minus"] or "")[-1:] == " "
+            if (
+                unsure
+                or (sign and not gap.strip())
+                or (MAYBE_MINUS.search(before) and not RANGE.fullmatch(gap))
             ):
                 key = None
             elif MINUS_WORD.search(before):
                 key = (-amount, key[1])
-        found.append((Number(shown, key), m.start(), m.end()))
+        if m["money"]:
+            before_it.add(len(found))
+        found.append((Number(shown, key), start, m.end()))
+    # "$50 to 100": the second number has the unit in front of the first.
+    for i in range(len(found) - 1):
+        (a, first, end), (b, start, stop) = found[i], found[i + 1]
+        link = RANGE.fullmatch(text[end:start])
+        if not (i in before_it and link and a.key and b.key and b.key[1] == ""):
+            continue
+        if (
+            link["dash"]
+            or SPAN.search(text[max(0, first - 16) : first])
+            or not re.match(r"[\s-]*\w", text[stop : stop + 9])
+        ):
+            found[i + 1] = (Number(b.text, (b.key[0], a.key[1])), start, stop)
+            before_it.add(i + 1)
+        elif link["word"].lower() == "to":
+            # "$50 to 100 users" is a price range or a gift to 100 users.
+            found[i + 1] = (Number(b.text, None), start, stop)
     # "from 120 to 40 ms": the first number has the unit of the second.
     for i in range(len(found) - 2, -1, -1):
         (a, _, end), (b, start, _) = found[i], found[i + 1]
