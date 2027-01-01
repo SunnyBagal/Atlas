@@ -1,5 +1,7 @@
 """End-to-end synthetic FOUNDRY acceptance checks using real transactions and worker leases."""
 
+import asyncio
+
 import pytest
 
 from atlas import worker
@@ -1308,10 +1310,10 @@ async def test_inbox_shows_only_work_approved_for_foundry(client):
     c = client
     assert (await call(c, "inbox"))["items"] == []
     first = await share("foundry", "approve", "one")
-    await share("foundry", "reject", "two")
-    await share("signal", "approve", "three")
+    rejected = await share("foundry", "reject", "two")
+    wrong = await share("signal", "approve", "three")
     second = await share("foundry", "approve", "four")
-    await share("foundry", None, "waiting")
+    pending = await share("foundry", None, "waiting")
     items = (await call(c, "inbox"))["items"]
     assert [(i["handoff_id"], i["artifacts"][0]["id"]) for i in items] == [
         second,
@@ -1330,3 +1332,42 @@ async def test_inbox_shows_only_work_approved_for_foundry(client):
             await execute(db, sql, i=(second if left else first)[0])
         items = (await call(c, "inbox"))["items"]
         assert [(i["handoff_id"], i["artifacts"][0]["id"]) for i in items] == left
+
+    for handoff in [first, second, rejected, wrong, pending]:
+        await call(c, f"inbox/{handoff[0]}/done", {}, status=404)
+    put_away = await share("foundry", "approve", "Synthetic note")
+    product = await share("foundry", "approve", "Synthetic product")
+    work = await share("foundry", "approve", "Synthetic task")
+    pid = await project(c)
+    task = await call(c, "work", {"title": "Synthetic task", "product_id": pid})
+    path = f"inbox/{product[0]}/done"
+    await call(c, path, {"product_id": pid, "work_item_id": task["id"]}, status=422)
+    await call(c, path, {"product_id": task["id"]}, status=404)
+    await call(c, path, {"work_item_id": pid}, status=404)
+    done = await call(c, path, {"product_id": pid})
+    assert (
+        done["product_id"] == pid
+        and done["handled_at"]
+        and done["work_item_id"] is None
+    )
+    assert await call(c, path, {}) == done
+    assert [i["handoff_id"] for i in (await call(c, "inbox?limit=2"))["items"]] == [
+        work[0],
+        put_away[0],
+    ]
+    linked = await call(c, f"inbox/{work[0]}/done", {"work_item_id": task["id"]})
+    assert linked["work_item_id"] == task["id"] and linked["product_id"] is None
+    path = f"inbox/{put_away[0]}/done"
+    result = await call(c, path, method="POST")
+    assert result["product_id"] is result["work_item_id"] is None
+    assert await call(c, path, {"product_id": pid}) == result
+    assert (await call(c, "inbox"))["items"] == []
+
+    simultaneous = await share("foundry", "approve", "Synthetic concurrent request")
+    path = f"inbox/{simultaneous[0]}/done"
+    a, b = await asyncio.gather(
+        call(c, path, {"product_id": pid}),
+        call(c, path, {"work_item_id": task["id"]}),
+    )
+    assert a == b and a["handoff_id"] == simultaneous[0]
+    assert (a["product_id"], a["work_item_id"]) in [(pid, None), (None, task["id"])]

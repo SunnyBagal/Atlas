@@ -800,12 +800,13 @@ async def test_private_records_stay_private(client):
         assert seen[-1]["depends_on"] == [shown_id(shown)]
         manifest = await one(db, "select manifest from core.agents where slug='helm'")
         for name in PLUGIN.tools:
-            request = ToolRequest(tool=name)
+            request = ToolRequest(tool=name, query="")
             seen.append(await tool_call(db, "helm", manifest["manifest"], request))
         for name, id in (("read_tasks", secret["id"]), ("read_tasks", done["id"])):
             with pytest.raises(HTTPException) as error:
                 await PLUGIN.tools[name][1](id, db)
             assert error.value.status_code == 403
+        assert PLUGIN.next_actions is not None
         seen.append(await PLUGIN.next_actions(db))
         seen.append(await rows(db, "select summary from core.activity"))
         seen.append(await rows(db, "select title from core.artifacts"))
@@ -1026,3 +1027,34 @@ async def test_an_evening_hour_from_now(client, monkeypatch):
         {"date": str(today + timedelta(days=1)), "from_now": True, "minutes": 60},
     ):
         await fails(client.post(url, json=wrong), 422)
+
+
+@pytest.mark.parametrize(
+    ("instant", "minutes", "count", "zone"),
+    [
+        ("2027-06-07T03:30:00+00:00", 60, 1, "Asia/Kolkata"),
+        ("2027-06-07T03:30:00+00:00", 0, 0, "Asia/Kolkata"),
+        ("2027-06-07T04:30:00+00:00", 60, 0, "Asia/Kolkata"),
+        ("2027-06-07T18:45:00+00:00", 60, 1, "Asia/Kolkata"),
+        ("2027-06-07T16:15:00+00:00", 60, 1, "America/Los_Angeles"),
+    ],
+)
+async def test_home_working_window(client, monkeypatch, instant, minutes, count, zone):
+    moment = datetime.fromisoformat(instant)
+    monkeypatch.setattr(store, "now", lambda: moment)
+    await ok(client.patch("preferences", json={"version": 1, "time_zone": zone}))
+    await available(client, 0)
+    day = moment.astimezone(ZoneInfo(zone)).date()
+    await ok(client.put(f"chief/availability/{day}", json={"minutes": minutes}))
+    await add(client, "One synthetic task")
+
+    async def plans():
+        return [
+            a["detail"]
+            for a in (await ok(client.get("home")))["next_actions"]
+            if a["title"] == "Plan today"
+        ]
+
+    assert await plans() == (["1 open task to choose from"] if count else [])
+    await add(client, "Another synthetic task")
+    assert await plans() == (["2 open tasks to choose from"] if count else [])

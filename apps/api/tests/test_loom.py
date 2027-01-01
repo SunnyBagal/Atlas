@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import timedelta
+from typing import get_args
 from uuid import uuid4
 
 import pytest
@@ -866,7 +867,7 @@ def test_the_paths_name_only_what_exists():
         ("radar", IntelShare),
     ):
         assert set(paths.SENDS[agent]) == set(
-            body.model_fields["to"].annotation.__args__
+            get_args(body.model_fields["to"].annotation)
         )
     every = {"chat"}
     for agent, path in paths.PATHS.items():
@@ -1051,12 +1052,12 @@ async def test_the_chat_reads_loom_records(client, monkeypatch):
     )
     r = await draft(c, prompt="Mine")
     async with engine.connect() as db:
-        for kind, id in (
-            ("trace", run["id"]),
-            ("loom_proposal", p["id"]),
-            ("revision", r["id"]),
+        for reference in (
+            chat.Context(kind="trace", id=run["id"]),
+            chat.Context(kind="loom_proposal", id=p["id"]),
+            chat.Context(kind="revision", id=r["id"]),
         ):
-            assert await chat.context(db, "loom", chat.Context(kind=kind, id=id))
+            assert await chat.context(db, "loom", reference)
     with pytest.raises(chat.HTTPException):
         async with engine.connect() as db:
             await chat.context(db, "signal", chat.Context(kind="trace", id=run["id"]))
@@ -1127,3 +1128,21 @@ async def test_broken_characters_are_refused(client, odd):
         headers = {"content-type": "application/json"}
         url = A + f"revisions/{r['id']}"
         await fails(c.patch(url, content=body, headers=headers), 422)
+
+
+async def test_chat_measures_preparation_once(client, monkeypatch):
+    model(monkeypatch, "bad", GOOD)
+    run = await talk(client)
+    await work(run)
+    trace = await trace_of(client, run)
+    spans = trace["spans"]
+    prepare = [x for x in spans if x["label"] == "Prepare the question"]
+    assert len(prepare) == 1 and prepare[0]["kind"] == "local"
+    assert prepare[0]["start_ms"] == next(
+        x["end_ms"] for x in spans if x["kind"] == "queue"
+    )
+    assert prepare[0]["end_ms"] == next(
+        x["start_ms"] for x in spans if x["kind"] == "model"
+    )
+    assert sum(x["end_ms"] - x["start_ms"] for x in spans) <= trace["wall_ms"]
+    assert not trace["overlaps"]

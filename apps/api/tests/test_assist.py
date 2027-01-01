@@ -1,5 +1,7 @@
 """The shared model helper, with a fake provider."""
 
+import itertools
+
 import pytest
 
 from atlas.core import assist
@@ -173,3 +175,24 @@ async def test_manifests_have_a_budget_for_every_agent(client):
             assert (await agent(slug, db))["budget"]["max_calls"] >= 1
     assert assist.hosted({"provider": "anthropic"})
     assert not assist.hosted({"provider": "ollama"})
+
+
+async def test_suggestion_prepares_once_across_repair(client, monkeypatch):
+    from atlas.core.db import rows
+
+    j = await job()
+    replies(monkeypatch, ("bad", 0), ('{"ok":1}', 0))
+    assert await assist.ask(j, "signal", "Question", DATA, good) == 1
+    async with engine.begin() as db:
+        steps = await rows(
+            db,
+            "select kind,label,started_at,ended_at from architect.spans where run_id=:r order by started_at",
+            r=j["run_id"],
+        )
+    prep = [x for x in steps if x["label"] == "Prepare the question"]
+    assert len(prep) == 1
+    assert prep[0]["started_at"] == j["clock"][0]
+    assert prep[0]["ended_at"] == next(
+        s["started_at"] for s in steps if s["kind"] == "model"
+    )
+    assert all(a["ended_at"] <= b["started_at"] for a, b in itertools.pairwise(steps))

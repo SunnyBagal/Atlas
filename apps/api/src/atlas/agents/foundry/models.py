@@ -496,3 +496,23 @@ class BuildInboxItem(BaseModel):
     sender: Slug = Field(alias="from")
     note: str
     artifacts: list[Artifact]
+
+
+class BuildHandle(Input):
+    """Choose an existing product or work item. Leave both out to put the handoff away."""
+
+    product_id: UUID | None = None
+    work_item_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def single_destination(self) -> Self:
+        if self.product_id and self.work_item_id:
+            raise ValueError("Choose one destination for this handoff.")
+        return self
+
+
+class BuildHandled(BaseModel):
+    handoff_id: UUID
+    handled_at: datetime
+    product_id: UUID | None
+    work_item_id: UUID | None

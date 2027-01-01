@@ -4,16 +4,16 @@ Plan texts that can quote other titles (conflicts, assumptions, diff) are never
 passed on, because one of those titles may be private.
 """
 
-from datetime import timedelta
+from datetime import time, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
 
 from atlas.core.db import first, one, rows
 
+from . import planner, store
 from .journal import get_decision, get_review
-from .plans import availability as weekly_availability
-from .plans import is_new, monday, pending, plan
+from .plans import capacity, commitment, fixed, is_new, monday, pending, plan
 from .store import LIVE, get_task, today
 from .work import get_goal
 
@@ -130,13 +130,17 @@ async def next_actions(db) -> list[dict]:
     def action(title, detail, href="/helm"):
         return {"agent": "helm", "title": title, "detail": detail, "href": href}
 
-    if await is_new(db, await weekly_availability(db)):
+    tz = await store.zone(db)
+    now = store.now()
+    day = store.local(now, tz)
+    known, weekly = await capacity(db, [day])
+    if await is_new(db, weekly):
         return [action("Set up your week", "Add your available time and one goal")]
-    day = await today(db)
     n = await one(
         db,
         f"""select count(*) filter(where due_on<:d) late,count(*) filter(where due_on=:d) due,
       count(*) filter(where status='open') open,
+      (select coalesce(sum(minutes),0) from chief.time_entries where day=:d) spent,
       exists(select 1 from chief.day_plans where day=:d and status='accepted') planned
       from chief.tasks where status in {LIVE}""",
         d=day,
@@ -147,7 +151,30 @@ async def next_actions(db) -> list[dict]:
             action("Check deadlines", f"{n['due']} due today, {n['late']} overdue")
         )
     if n["open"] and not n["planned"]:
-        out.append(action("Plan today", f"{n['open']} open tasks to choose from"))
+        start = weekly["day_start"]
+        schedule = planner.Day(
+            day,
+            tz,
+            known[day]["minutes"],
+            time.fromisoformat(start) if start else None,
+            weekly["buffer_percent"],
+            n["spent"],
+            now,
+        )
+        meetings = await fixed(db, *planner.bounds(day, tz))
+        # Let the planner account for overrides, elapsed time and overlapping commitments.
+        draft = planner.propose(schedule, [], [commitment(row) for row in meetings])
+        reserved = planner.committed_minutes(draft.blocks)
+        if (
+            draft.capacity_minutes is None
+            or draft.capacity_minutes > n["spent"] + reserved + draft.buffer_minutes
+        ):
+            out.append(
+                action(
+                    "Plan today",
+                    planner.plural(n["open"], "open task") + " to choose from",
+                )
+            )
     if waiting := await pending(db):
         out.append(action("Sort handoffs", f"{waiting} waiting", "/helm/handoffs"))
     week = monday(day - timedelta(days=day.weekday() + 7))

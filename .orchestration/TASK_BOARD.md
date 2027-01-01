@@ -38,5 +38,5 @@
 | T-803 | Evaluation cases for 5 agents, axe checks on real pages | P1 | AGY t1b5 | T-801 | tests/evals, tests/e2e/specs/05, intel.test.tsx | tasks/T-803.md | COMPLETED | Page checks accepted; scoring passed 4 of 6 wrong answers of the orchestrator, see T-804 | - |
 | T-804 | Evaluation scoring that tells good from bad answers, 93 cases | P1 | AGY t1b5 | T-803 | tests/evals, scripts/agent-evals.py | tasks/T-804.md | COMPLETED | 93 cases; wrong answers refused, good ones in other words need a reader | - |
 | T-802 | Use ATLAS like its owner on the real API | P0 | atlas-walk | T-702 | apps/web small fixes | tasks/T-802.md | COMPLETED | Whole day on the real API; 15 faults fixed, backend ones to T-805. 330 web tests, 17 flows | - |
-| T-805 | Backend faults found by a day of use | P0 | Codex t1b4 | T-802 | apps/api/src, migration 010 | tasks/T-805.md | IN_PROGRESS | - | - |
+| T-805 | Backend faults found by a day of use | P0 | Codex t1b4 | T-802 | apps/api/src, migration 010 | tasks/T-805.md | COMPLETED | 2,169 backend tests, 331 web tests, 17 flows; owner choices in the roadmap kept | - |
 | T-6xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |

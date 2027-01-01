@@ -64,7 +64,7 @@ async def skills(db: DB):
         db,
         """select s.slug,s.state,s.confidence,count(a.id) attempts,max(a.created_at) last_attempt_at,
     (select min(due_at) from learn.review_items r where r.skill_id=s.id) next_review_at
-    from learn.skills s left join learn.exercise_versions e on e.skill_id=s.id left join learn.attempts a on a.version_id=e.id group by s.id""",
+    from learn.skills s left join learn.exercise_versions e on e.skill_id=s.id left join learn.attempts a on a.version_id=e.id and a.mode='submit' group by s.id""",
     )
     by_slug = {s["slug"]: s for s in stats}
     for slug in d["order"]:
@@ -90,12 +90,58 @@ class Roadmap(Input):
     items: list[Item]
 
 
+def advance(items: list[dict], shown: set[str], preferred: set[str]) -> None:
+    """Apply current evidence without moving rows or changing the owner's choices.
+
+    A lock keeps a skill's place in the order, so a locked skill can be next too.
+    A skill does not lose a pass, so any other "done" was set by the owner and stays.
+    """
+    eligible = []
+    for item in items:
+        if item["reason"] == "Revisit diagnostic":
+            item["reason"] = (
+                "An earlier answer left this skill uncertain. Try it in an exercise."
+            )
+        if item["skill_id"] in shown:
+            item["status"] = "done"
+            item["reason"] = "You passed an exercise in this skill without help."
+            continue
+        if item["status"] != "done":
+            eligible.append(item)
+    if not eligible:
+        return
+    # Prefer a selected next item, then a skill in progress, then the owner's order.
+    priority = {"next": 0, "in_progress": 1, "later": 2}
+    chosen = min(
+        eligible,
+        key=lambda i: (
+            i["skill_id"] not in preferred,
+            priority[i["status"]],
+            i["position"],
+        ),
+    )
+    for item in eligible:
+        if item is chosen:
+            item["status"] = "next"
+        elif item["status"] == "next":
+            item["status"] = "later"
+
+
+async def refresh_items(db, items, preferred=None):
+    shown = await rows(
+        db, "select id from learn.skills where state in ('independent','retained')"
+    )
+    advance(items, {str(row["id"]) for row in shown}, preferred or set())
+
+
 @router.get("/roadmap", response_model=Roadmap)
 async def roadmap(db: DB):
-    return await first(db, "select version,items from learn.roadmaps") or {
-        "version": 0,
-        "items": [],
-    }
+    road = await first(db, "select version,items from learn.roadmaps")
+    if road is None:
+        return {"version": 0, "items": []}
+    # Also reflects progress made before the roadmap began tracking passes.
+    await refresh_items(db, road["items"])
+    return road
 
 
 @router.put("/roadmap", response_model=Roadmap)
@@ -106,10 +152,15 @@ async def save_roadmap(body: Roadmap, db: DB):
         x["skill_id"] for x in old["items"]
     ):
         conflict("Keep all planned skills")
+    items = body.model_dump(mode="json")["items"]
+    # Changing a single selector leaves the old "next" on the submitted list.
+    prior = {i["skill_id"] for i in old["items"] if i["status"] == "next"}
+    selected = {i["skill_id"] for i in items if i["status"] == "next"}
+    await refresh_items(db, items, selected - prior)
     await execute(
         db,
         "update learn.roadmaps set items=:items,version=version+1",
-        items=encode(body.model_dump()["items"]),
+        items=encode(items),
     )
     return await roadmap(db)
 
@@ -187,12 +238,24 @@ class Answers(Input):
 async def submit_diagnostic(body: Answers, db: DB):
     d = await active(db)
     results = []
-    priority = set()
+    priority: dict[str, str] = {}
     for r in body.answers:
         q = find(d["diagnostic"], r.question_id)
         correct = None if q.get("answer") is None else str(q["answer"]) == r.answer
-        if not correct or r.confidence < 2:
-            priority.add(q["skill_id"])
+        if correct is False:
+            priority[q["skill_id"]] = (
+                "An answer on this skill was incorrect. Practise it before moving on."
+            )
+        elif correct is None:
+            priority.setdefault(
+                q["skill_id"],
+                "This answer could not be graded. Try the exercise to check your understanding.",
+            )
+        elif r.confidence < 2:
+            priority.setdefault(
+                q["skill_id"],
+                "Your answer was right, but you felt unsure. Practise it to build confidence.",
+            )
         results.append(
             {
                 "question_id": q["id"],
@@ -213,24 +276,29 @@ async def submit_diagnostic(body: Answers, db: DB):
         v=body.model_dump_json(),
     )
     taught = [d["skills"][s] for s in d["order"] if d["skills"][s]["lesson_ids"]]
-    items = []
-    next_id = next(
-        (s["id"] for s in taught if s["id"] in priority),
-        taught[0]["id"] if taught else None,
-    )
-    for pos, s in enumerate(taught, 1):
-        items.append(
-            {
-                "id": key("roadmap", s["slug"]),
-                "skill_id": s["id"],
-                "position": pos,
-                "status": "next" if s["id"] == next_id else "later",
-                "reason": "Revisit diagnostic"
-                if s["id"] in priority
-                else "Prerequisite order",
-                "locked": False,
-            }
+    previous = await first(db, "select items from learn.roadmaps for update")
+    by_id = {s["id"]: s for s in taught}
+    items = [i for i in previous["items"] if i["skill_id"] in by_id] if previous else []
+    planned = {i["skill_id"] for i in items}
+    position = max((i["position"] for i in items), default=0)
+    for skill in taught:
+        if skill["id"] not in planned:
+            position += 1
+            items.append(
+                {
+                    "id": key("roadmap", skill["slug"]),
+                    "skill_id": skill["id"],
+                    "position": position,
+                    "locked": False,
+                    "status": "later",
+                }
+            )
+    for item in items:
+        item["reason"] = priority.get(
+            item["skill_id"],
+            "Follow the course order so you learn each skill before using it in later lessons.",
         )
+    await refresh_items(db, items, set(priority) if not previous else None)
     await execute(
         db,
         "insert into learn.roadmaps(items) values(:v) on conflict(workspace_id) do update set version=learn.roadmaps.version+1,items=excluded.items",
@@ -342,6 +410,16 @@ async def record(db, attempt, status):
                 "update learn.skills set state='independent',independent_at=coalesce(independent_at,now()) where id=:s and state<>'retained'",
                 s=sid,
             )
+            road = await first(db, "select items from learn.roadmaps for update")
+            if road:
+                items = [dict(item) for item in road["items"]]
+                await refresh_items(db, items)
+                if items != road["items"]:
+                    await execute(
+                        db,
+                        "update learn.roadmaps set items=:items,version=version+1",
+                        items=encode(items),
+                    )
     for review in (await active(db))["reviews"].values():
         if review["skill_id"] == str(sid):
             await execute(

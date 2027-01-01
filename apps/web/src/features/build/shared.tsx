@@ -65,7 +65,7 @@ export function Frame({ owner, titled, children }: { /** The page itself shows t
   const asked = owner ?? params.get('product') ?? localStorage.getItem(LAST);
   return <Loaded query={products} lines={9}>{({ items }) => {
     const current = items.find((p) => p.id === asked) ?? items.find((p) => p.status === 'active') ?? items[0];
-    if (!current) return <><div className="shared-first"><SharedWithFoundry hint="Use its words for the answers below. It stays here afterwards." /></div><First done={(p) => { localStorage.setItem(LAST, p.id); setParams({ product: p.id }); }} /></>;
+    if (!current) return <><div className="shared-first"><SharedWithFoundry hint="Use its words for the answers below. It stays here until you are done with it." /></div><First done={(p) => { localStorage.setItem(LAST, p.id); setParams({ product: p.id }); }} /></>;
     return <Inside key={current.id} product={current} all={items} choose={(id) => { localStorage.setItem(LAST, id); setParams({ product: id }); }} locked={Boolean(owner)} titled={titled}>{children(current)}</Inside>;
   }}</Loaded>;
 }

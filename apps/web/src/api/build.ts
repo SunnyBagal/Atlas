@@ -95,6 +95,8 @@ export const buildQ = {
   releases: (id: string) => read<Page<Release>>(['releases', id], `/products/${id}/releases?limit=100`),
 };
 export const build = {
+  /** Takes shared work out of the inbox. The approval and the work itself stay. */
+  putAway: (handoff: string) => post<{ handoff_id: string; handled_at: string }>(`/inbox/${handoff}/done`),
   createProduct: (body: { name: string; outcome: string | null }) => post<Product>('/products', body),
   saveProduct: (id: string, body: Partial<Product>) => patch<Product>(`/products/${id}`, body),
   saveBrief: (id: string, body: Partial<Brief>) => request<Brief>('PUT', `/build/products/${id}/brief`, body),

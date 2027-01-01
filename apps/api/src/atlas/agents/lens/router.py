@@ -29,6 +29,7 @@ from atlas.core.records import artifact
 from atlas.core.settings import preferences
 
 from . import datasets, scoring
+from .report import markdown
 
 router = APIRouter(prefix="/eval")
 router.include_router(datasets.router)
@@ -588,10 +589,20 @@ async def report(id: UUID, body: Format, db: DB):
     )
     title = r["contract"]["name"]
     r["configuration_hash"] = datasets.digest(encode(e["manifest"]))
-    content = encode(r)
     md = body.format == "markdown"
     if md:
-        content = f"# {title}\n\nDecision: {r['gate']['decision']}\n\nMatched: {r['matched']} / {r['eligible']}\n\n{chr(96) * 3}json\n{content}\n{chr(96) * 3}"
+        worse = await rows(
+            db,
+            """select c.case_id, g.transition, c.body->>'b_status' as b_status
+            from eval.grades g join eval.cases c on c.id=g.case_pk
+            where g.comparison_id=:id and (g.transition='regressed' or
+            (g.transition='unmatched' and c.body->>'a'=c.body->>'expected'
+                and c.body->>'b' is null)) order by c.position""",
+            id=id,
+        )
+        content = markdown(r, await contract(r["contract"]["id"], db), e, worse)
+    else:
+        content = encode(r)
     return await artifact(
         db,
         "lens",

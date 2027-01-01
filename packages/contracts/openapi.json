@@ -5705,6 +5705,84 @@
         "title": "BuildGeneration",
         "type": "object"
       },
+      "BuildHandle": {
+        "additionalProperties": false,
+        "description": "Choose an existing product or work item. Leave both out to put the handoff away.",
+        "properties": {
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "work_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Item Id"
+          }
+        },
+        "title": "BuildHandle",
+        "type": "object"
+      },
+      "BuildHandled": {
+        "properties": {
+          "handled_at": {
+            "format": "date-time",
+            "title": "Handled At",
+            "type": "string"
+          },
+          "handoff_id": {
+            "format": "uuid",
+            "title": "Handoff Id",
+            "type": "string"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "work_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Item Id"
+          }
+        },
+        "required": [
+          "handoff_id",
+          "handled_at",
+          "product_id",
+          "work_item_id"
+        ],
+        "title": "BuildHandled",
+        "type": "object"
+      },
       "BuildHistory": {
         "properties": {
           "changed": {
@@ -35103,6 +35181,70 @@
           }
         },
         "summary": "Inbox",
+        "tags": [
+          "build"
+        ]
+      }
+    },
+    "/api/build/inbox/{handoff_id}/done": {
+      "post": {
+        "description": "Mark a handoff as handled. Repeated requests return the first result.",
+        "operationId": "handle_api_build_inbox__handoff_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "handoff_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Handoff Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BuildHandle"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildHandled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No approved FOUNDRY handoff or no such destination."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Handle",
         "tags": [
           "build"
         ]

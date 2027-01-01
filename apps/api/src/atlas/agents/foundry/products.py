@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from atlas.core.auth import Once
-from atlas.core.db import DB, Page, check, conflict, encode, execute, one, rows
+from atlas.core.db import DB, Page, check, conflict, encode, execute, first, one, rows
 from atlas.core.models import ListPage
 from atlas.core.records import ART
 
@@ -250,15 +250,51 @@ async def amend_decision(id: UUID, body: m.BuildAdrPatch, db: DB, once: Once):
     return await once.save(await s.update(db, "adrs", id, data.model_dump()))
 
 
+APPROVED = """h.recipient='foundry' and h.status in ('accepted','completed')
+    and h.hop_count=1 and p.status='approved'"""
+
+
+@router.post(
+    "/inbox/{handoff_id}/done",
+    response_model=m.BuildHandled,
+    responses={
+        404: {"description": "No approved FOUNDRY handoff or no such destination."}
+    },
+)
+async def handle(handoff_id: UUID, db: DB, body: m.BuildHandle | None = None):
+    """Mark a handoff as handled. Repeated requests return the first result."""
+    await one(
+        db,
+        f"""select h.id from core.handoffs h join core.approvals p on p.id=h.approval_id
+        where h.id=:id and {APPROVED} for update of h""",
+        id=handoff_id,
+    )
+    previous = await first(
+        db, "select * from build.handled_handoffs where handoff_id=:id", id=handoff_id
+    )
+    if previous:
+        return previous
+    target = body or m.BuildHandle()
+    if target.product_id:
+        await s.record(db, "products", target.product_id)
+    if target.work_item_id:
+        await s.record(db, "work_items", target.work_item_id)
+    item = await s.insert(
+        db, "handled_handoffs", {"handoff_id": handoff_id, **target.model_dump()}
+    )
+    await s.log(db, "handled", "handoff", handoff_id)
+    return item
+
+
 @router.get("/inbox", response_model=ListPage[m.BuildInboxItem])
 async def inbox(db: DB, page: Page):
     """Work of other agents that the owner approved for FOUNDRY, the newest first."""
     found = await page.query(
         db,
-        """select h.id handoff_id,h.sender as "from",h.note,array_agg(x.artifact_id order by x.artifact_id) ids
-    from core.handoffs h join core.approvals p on p.id=h.approval_id and p.status='approved'
+        f"""select h.id handoff_id,h.sender as "from",h.note,array_agg(x.artifact_id order by x.artifact_id) ids
+    from core.handoffs h join core.approvals p on p.id=h.approval_id
     join core.handoff_artifacts x on x.handoff_id=h.id
-    where h.recipient='foundry' and h.status in ('accepted','completed') and h.hop_count=1
+    where {APPROVED} and not exists(select from build.handled_handoffs used where used.handoff_id=h.id)
     group by h.id order by h.created_at desc,h.id""",
     )
     ids = [i for item in found["items"] for i in item["ids"]]

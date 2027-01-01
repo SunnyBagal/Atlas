@@ -249,8 +249,14 @@ export const hits = (): T.SearchHit[] => [
   ...work.map((w) => ({ kind: 'work_item', id: w.id, title: w.title, snippet: w.detail, agent: 'foundry' as const, href: `/foundry/work/${w.id}` })),
   ...adrs.map((a) => ({ kind: 'adr', id: a.id, title: a.title, snippet: a.choice ?? '', agent: 'foundry' as const, href: `/foundry/decisions/${a.id}` })),
 ];
+const handled = new Map<string, string>();
 export function register(route: On) {
-  route('GET', '/build/inbox', () => page(core.handoffs.filter((h) => h.to === 'foundry' && ['accepted', 'completed'].includes(h.status)).map((h): B.InboxItem => ({ handoff_id: h.id, from: h.from, note: h.note, artifacts: core.artifacts.filter((a) => h.artifact_ids.includes(a.id)) }))));
+  route('POST', '/build/inbox/:id/done', ({ params }) => {
+    const { id } = find(core.handoffs.filter((h) => h.to === 'foundry' && ['accepted', 'completed'].includes(h.status)), params[0], 'handoff');
+    if (!handled.has(id)) handled.set(id, new Date().toISOString());
+    return { handoff_id: id, handled_at: handled.get(id), product_id: null, work_item_id: null };
+  });
+  route('GET', '/build/inbox', () => page(core.handoffs.filter((h) => h.to === 'foundry' && !handled.has(h.id) && ['accepted', 'completed'].includes(h.status)).map((h): B.InboxItem => ({ handoff_id: h.id, from: h.from, note: h.note, artifacts: core.artifacts.filter((a) => h.artifact_ids.includes(a.id)) }))));
   route('GET', '/build/products', () => page(products.map(product)));
   route('POST', '/build/products', ({ body }) => { const p = { id: uid('prod'), version: 1, name: '', outcome: null, status: 'idea', is_demo: false, ...body } as Base; products.unshift(p); briefs[p.id] = { ...emptyBrief(), version: 1, locked: [], versions: [] }; return product(p); });
   route('GET', '/build/products/:id', ({ params }) => product(find(products, params[0], 'product')));

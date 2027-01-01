@@ -10,7 +10,7 @@ Part E (The chain of phase 6, v5 & v5.2):
 - Run the entire chain TWICE sequentially in the same database without resets.
 
 Part F (Upgrade from 008 to 009 + seed):
-- Create a fresh isolated database `atlas_test_agy6_up` at migration `008`.
+- Create a fresh isolated database `<ATLAS_TEST_DB>_up` at migration `008`.
 - Populate rows across EVERY agent & schema (`core`, `learn`, `eval`, `career`, `chief`,
   `content`, `build`, `research`, `intel`, plus an old pre-009 `core.runs` row).
 - Snapshot exact row counts of every pre-009 table.
@@ -19,7 +19,7 @@ Part F (Upgrade from 008 to 009 + seed):
   what 009/LOOM seed adds in `core.agents`, `core.prompt_versions`, `core.providers`,
   `core.model_profiles`, `learn.curricula`, `learn.skills`), and every agent answers 200
   with its pre-upgrade records intact (plus old pre-009 run readable in LOOM traces).
-- Drop `atlas_test_agy6_up` in teardown.
+- Drop `<ATLAS_TEST_DB>_up` in teardown.
 """
 
 import json
@@ -313,12 +313,13 @@ async def test_phase6_chain_runs_twice_and_budget_change_reaches_signal_draft(
 
 
 # ---------------------------------------------------------------------------
-# F. Upgrade from 008 -> 009 + seed preserves every table's row counts & API reads
+# F. Upgrade from 008 to the newest version + seed preserves every table's row counts & API reads
 # ---------------------------------------------------------------------------
 
 
-async def test_upgrade_from_008_to_009_and_seed_preserves_all_agents(monkeypatch):
-    up_db = "atlas_test_agy6_up"
+async def test_upgrade_from_008_to_newest_and_seed_preserves_all_agents(monkeypatch):
+    up_db = os.environ["ATLAS_TEST_DB"] + "_up"
+    assert up_db.startswith("atlas_test")
     pw = (REPO_ROOT / ".data" / "db-password").read_text().strip()
     pg_env = dict(os.environ)
     pg_env.update(
@@ -393,6 +394,9 @@ async def test_upgrade_from_008_to_009_and_seed_preserves_all_agents(monkeypatch
         f"postgresql+asyncpg://atlas:{pw}@127.0.0.1:5433/{up_db}"
     )
     try:
+        newest = max(
+            f.name[:3] for f in (API_DIR / "migrations/versions").glob("[0-9]*.py")
+        )
         # 1. Create fresh DB at 008
         psql("postgres", f"DROP DATABASE IF EXISTS {up_db} WITH (FORCE);")
         createdb(up_db)
@@ -441,7 +445,7 @@ async def test_upgrade_from_008_to_009_and_seed_preserves_all_agents(monkeypatch
 
         # 3. Upgrade 008 -> 009 (head) and seed!
         run_alembic("upgrade", "head")
-        assert psql(up_db, "SELECT version_num FROM public.alembic_version;") == "009"
+        assert psql(up_db, "SELECT version_num FROM public.alembic_version;") == newest
 
         async with up_engine.begin() as db:
             await seed(db)

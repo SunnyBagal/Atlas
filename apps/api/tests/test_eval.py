@@ -82,9 +82,12 @@ async def test_golden(client):
             await client.post("eval/reviews/" + blind["id"], json={"verdict": "tie"})
         ).json()
     )
-    assert (
-        await client.post(base + "/report", json={"format": "markdown"})
-    ).status_code == 200
+    report = await client.post(base + "/report", json={"format": "markdown"})
+    assert report.status_code == 200
+    md = (await client.get("artifacts/" + report.json()["id"] + "/content")).text
+    assert "Interval** — not measured" in md and cmp["ci_unavailable_reason"] in md
+    assert "original grades" in md and "Case c1 — regressed" in md
+    assert "0 percentage points" in md
 
 
 async def test_splits(client):
@@ -206,3 +209,84 @@ async def test_demo_preserves_import(client):
     datasets = (await client.get("eval/datasets")).json()["items"]
     assert len(datasets) == 2 and sum(d["is_demo"] for d in datasets) == 1
     assert any(d["id"] == saved["id"] for d in datasets)
+
+
+async def test_markdown_report_readable_and_exact(client, tmp_path, monkeypatch):
+    from atlas.core import records
+
+    monkeypatch.setattr(records, "DATA", tmp_path)
+    case = "[bad](https://example.org) | <tag>\n# title"
+    cases = [
+        {"id": case, "expected": 1, "a": 1, "b": 0, "input": "Private input"},
+        {"id": "lost", "expected": 1, "a": 1, "b": None, "b_status": "timeout"},
+        *[{"id": f"same-{i}", "expected": 1, "a": 1, "b": 1} for i in range(19)],
+    ]
+    data = {
+        "name": "Synthetic checks",
+        "origin": "synthetic",
+        "format": "jsonl",
+        "content": "\n".join(map(json.dumps, cases)),
+    }
+    d = (await client.post("eval/datasets", json=data)).json()
+    v = d["versions"][0]
+    c = (
+        await client.post(
+            "eval/contracts",
+            json={
+                "name": "Synthetic evaluation",
+                "decision": "Is B ready?",
+                "max_regressions": 0,
+                "decision_rule": "Allow no regression.",
+            },
+        )
+    ).json()
+    await client.post(f"eval/contracts/{c['id']}/lock")
+    queued = (
+        await client.post(
+            "eval/runs",
+            json={
+                "contract_id": c["id"],
+                "dataset_version_id": v["id"],
+                "a": {"label": "Original", "config": {}},
+                "b": {"label": "Candidate", "config": {}},
+                "kind": "replay",
+            },
+        )
+    ).json()
+    async with engine.begin() as db:
+        j = await claim(db)
+    await process(j)
+    run = (await client.get("eval/runs/" + queued["id"])).json()
+    url = "eval/comparisons/" + run["comparison_id"]
+
+    async def download(fmt):
+        response = await client.post(url + "/report", json={"format": fmt})
+        return (
+            await client.get("artifacts/" + response.json()["id"] + "/content")
+        ).text
+
+    raw = json.loads(await download("json"))
+    assert raw["gate"]["decision"] == "block" and raw["matched_delta_pp"] == -5
+    md = await download("markdown")
+    assert "Is B ready?" in md and md.index("Is B ready?") < md.index(
+        "block"
+    ) < md.index("Original")
+    assert raw["gate"]["reasons"][0] in md
+    assert "Candidate" in md and "21" in md and "20" in md
+    assert "-5" in md and "percentage points" in md
+    assert str(raw["delta_ci"]["low"]) in md and str(raw["delta_ci"]["high"]) in md
+    assert (
+        "lost" in md
+        and r"\[bad\]" in md
+        and "<tag>" not in md
+        and "\n# title" not in md
+    )
+    assert (
+        "Private input" not in md
+        and "not measured" in md
+        and "Allow no regression." in md
+    )
+    assert "Synthetic checks" in md and v["sha256"] in md and "replay" in md.lower()
+    assert (
+        raw["configuration_hash"] in md and "~~~" not in md and '"variants":' not in md
+    )

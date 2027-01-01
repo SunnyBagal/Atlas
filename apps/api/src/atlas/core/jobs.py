@@ -92,6 +92,27 @@ async def open_span(db, job, kind, label):
     )
 
 
+async def open_model_span(db, job, label):
+    """One preparation interval per lease. Share its endpoint with the first call."""
+    await flush_spans(db, job)
+    at = moment(job)
+    if not job.get("prepared"):
+        await _span(
+            db,
+            job["run_id"],
+            job["attempts"],
+            "local",
+            "Prepare the question",
+            job["clock"][0],
+            at,
+            "done",
+        )
+        job["prepared"] = True
+    return await _span(
+        db, job["run_id"], job["attempts"], "model", label, at, None, "running"
+    )
+
+
 async def close_span(db, job, id, state="done"):
     await execute(
         db,

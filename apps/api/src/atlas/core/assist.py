@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from .db import conflict, encode, engine, execute, one
-from .jobs import blame, close_span, moment, note_span, open_span
+from .jobs import blame, close_span, moment, note_span, open_model_span
 from .models import Usage
 from .providers import complete, parse_reply
 from .settings import (
@@ -162,7 +162,7 @@ async def ask[T](
             usage.calls += 1
             usage.cost_usd = None  # until this call has reported its own
             await _save(db, job, usage)
-            span = await open_span(db, job, "model", CALL)
+            span = await open_model_span(db, job, CALL)
         try:
             raw, used = await complete(profile, messages, maximum)
         except Exception as exc:

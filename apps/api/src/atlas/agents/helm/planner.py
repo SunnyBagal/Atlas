@@ -222,17 +222,22 @@ def rounded(now: datetime) -> datetime:
     return datetime.fromtimestamp(-(-now.timestamp() // step) * step, UTC)
 
 
-def totals(
-    blocks: Sequence[Block], capacity: int | None, buffer: int
-) -> dict[str, int]:
-    """Totals shown on a plan. Overlapping commitments count once."""
-    committed = minutes(
+def committed_minutes(blocks: Sequence[Block]) -> int:
+    """Overlapping commitments count once."""
+    return minutes(
         merged(
             (b.start_at, b.end_at)
             for b in blocks
             if b.kind == "commitment" and b.start_at and b.end_at
         )
     )
+
+
+def totals(
+    blocks: Sequence[Block], capacity: int | None, buffer: int
+) -> dict[str, int]:
+    """Totals shown on a plan."""
+    committed = committed_minutes(blocks)
     scheduled = sum(b.minutes for b in blocks if b.kind in ("task", "break"))
     left = 0 if capacity is None else capacity - committed - scheduled
     return {

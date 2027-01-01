@@ -21,7 +21,7 @@ from atlas.core.jobs import (
     event,
     moment,
     note_span,
-    open_span,
+    open_model_span,
 )
 from atlas.core.models import Input, ListPage, Message, RunResult, Turn, Usage
 from atlas.core.providers import complete, parse_reply
@@ -341,7 +341,7 @@ async def perform(job):
                 r=run,
                 u=usage.model_dump_json(),
             )
-            span = await open_span(db, job, "model", CALL)
+            span = await open_model_span(db, job, CALL)
         try:
             raw, spent_now = await complete(profile, msgs, maximum)
         except Exception as exc:
