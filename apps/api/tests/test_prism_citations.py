@@ -5,6 +5,7 @@ import io
 import random
 import re
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -13,7 +14,7 @@ from atlas.agents.prism.citations import Citation, bibtex, csv_text, markdown
 
 
 def paper(n=1, **fields):
-    base = {
+    base: dict[str, Any] = {
         "title": "A Synthetic Paper",
         "authors": ["Ada Example", "Sample, Bo"],
         "year": 2024,
@@ -86,7 +87,7 @@ def test_state_is_said_in_every_format(status, identifiers, note):
     p = paper(publication_status=status, identifiers=identifiers)
     (e,) = fields(bibtex([p]))
     assert e.get("note") == note
-    (row,) = csv.DictReader(io.StringIO(csv_text([p])))
+    (row,) = list(csv.DictReader(io.StringIO(csv_text([p]))))
     assert row["status"] == status
     assert (row["identifiers"] == "verified") is (identifiers == "verified")
     text = markdown([p])
@@ -188,10 +189,14 @@ def test_csv_has_no_formula_cells():
         year=None,
         published_on=date(2024, 1, 2),
     )
-    (row,) = csv.DictReader(io.StringIO(csv_text([p])))
-    assert row["title"] == 'Commas, "quotes" and lines'
-    assert row["authors"] == "Ada Example; Sample, Bo"
-    assert (row["year"], row["doi"], row["published_on"]) == ("", "", "2024-01-02")
+    (cells,) = list(csv.DictReader(io.StringIO(csv_text([p]))))
+    assert cells["title"] == 'Commas, "quotes" and lines'
+    assert cells["authors"] == "Ada Example; Sample, Bo"
+    assert (cells["year"], cells["doi"], cells["published_on"]) == (
+        "",
+        "",
+        "2024-01-02",
+    )
 
 
 def test_markdown():

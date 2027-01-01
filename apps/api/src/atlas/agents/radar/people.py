@@ -19,6 +19,11 @@ HANDLE = re.compile(r"(?<![\w/.@])@\w[\w.-]{0,60}\w|(?<![\w/])/?u/[\w-]{2,40}")
 PHONE = re.compile(
     r"(?<![\w.,/:-])\(?\d{2,5}\)?(?:[ .-]{0,2}\(?\d{2,5}\)?){2,4}(?![\w-])"
 )
+# With the country first, or right after a word such as "Phone:".
+PHONE_FULL = re.compile(
+    r"(?<![\w/.-])\+?\d{1,3}[ .-]\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}(?![\w-])"
+    r"|(?<=[A-Za-z]:)\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}(?![\w-])"
+)
 NOT_PHONE = re.compile(r"\d{1,3}(?:[ .]\d{3})+$|\d{4}-\d\d-\d\d|\d\d[-.]\d\d[-.]\d{4}")
 _NAME = r"[^\W\d_a-z][\w'\u2019-]*(?:[ ][^\W\d_a-z][\w'\u2019-]*){0,2}"
 NAMED = re.compile(
@@ -192,7 +197,7 @@ def without_people(
         piece = text[at : m.start() if m else len(text)]
         count += len(scan(piece))
         piece = HANDLE.sub(gone, mask(piece))
-        piece = PHONE.sub(phone, piece)
+        piece = PHONE.sub(phone, PHONE_FULL.sub(phone, piece))
         if known := _names(names):
             piece = known.sub(gone, piece)
         piece = SIGNED_LINE.sub(gone, NAMED.sub(gone, piece))

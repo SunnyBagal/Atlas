@@ -117,9 +117,38 @@ DOUBTS = re.compile(
     re.IGNORECASE,
 )
 SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?](?!\s|$)[^.!?\n]*)*[.!?\n]*")
+# What people are ready to spend is money. "They spend less time" is no such claim.
+SPENDS = re.compile(
+    rf"\b(?:would|will|'ll|ready\sto|wants?\sto|going\sto|happily|gladly|willing\sto)\s(?:\w+\s){{0,2}}spend\s(?:\w+\s){{0,2}}(?:{_MONEY}|money\b)",
+    re.IGNORECASE,
+)
+# A new statement after "and": the "no" before it does not deny it.
+AND = re.compile(r"\b(?:and|so|because|therefore|while)\b", re.IGNORECASE)
+# These deny or doubt everything that follows: "no evidence that they want it and would pay".
+OPEN = re.compile(
+    r"\b(?:no|not|without|cannot|little|lacks?|missing)\b(?:\s\w+){0,3}?\s(?:evidence|proof|know\w*|sure|clear|data|signs?|signal"
+    r"|show\w*|claim\w*|prove\w*|support\w*|believe|think|tell|assume|say)\b"
+    r"|n't\b(?:\s\w+){0,2}?\s?(?:know|show|claim|prove|support|believe|think|tell|assume|say|sure|clear)\b"
+    r"|\b(?:nobody|none|neither|nor|unknown|unclear|unproven|untested|unsure|uncertain|doubt\w*)\b|\bno one\b",
+    re.IGNORECASE,
+)
 CLAUSE = re.compile(
     r"[;:,\u2014]\s|\s-\s|\b(?:but|however|yet|though|although|still)\b", re.IGNORECASE
 )
+
+
+def _claims(clause: str, question: bool) -> bool:
+    """Whether a part of the clause states demand that nothing in it denies or doubts."""
+    denied = doubted = False
+    for part in AND.split(clause):
+        denied = denied or bool(OPEN.search(part))
+        doubted = doubted or question or bool(DOUBTS.search(part))
+        if not (DEMAND.search(part) or SPENDS.search(part)):
+            continue
+        if denied or DENIES.search(part) or doubted and not numbers(part):
+            continue
+        return True
+    return False
 
 
 def unsupported_demand(text: str) -> list[str]:
@@ -133,14 +162,9 @@ def unsupported_demand(text: str) -> list[str]:
     for sentence in (m[0].strip() for m in SENTENCE.finditer(text)):
         question = sentence.endswith("?")
         for clause in CLAUSE.split(sentence):
-            clause = _SURE.sub(" ", clause)
-            hit = DEMAND.search(clause)
-            if not hit or DENIES.search(clause):
-                continue
-            if (question or DOUBTS.search(clause)) and not numbers(clause):
-                continue
-            found.append(sentence)
-            break
+            if _claims(_SURE.sub(" ", clause), question):
+                found.append(sentence)
+                break
     return found
 
 
@@ -160,11 +184,21 @@ PRAISE = re.compile(
 )
 
 
+# A page that leaves something out has not said that it is absent.
+SILENT = re.compile(
+    r"\b(?:not|never|cannot|n't)\s(?:\w+\s){0,2}?(?:stated?|mention(?:ed)?|list(?:ed)?|specif(?:y|ied)|document(?:ed)?|describe[ds]?"
+    r"|disclosed?|indicated?|say|said|clear|known|shown|tell|explain(?:ed)?|find|found)\b"
+    r"|n't\s(?:\w+\s){0,2}?(?:state|mention|list|specify|document|describe|disclose|indicate|say|tell|explain|find)\b"
+    r"|\b(?:no|without|missing|lacks?)\s(?:\w+\s)?(?:mention|information|info|details?|word|data|documentation|statement|answer)\b",
+    re.IGNORECASE,
+)
+
+
 def states_absence(quote: str) -> bool:
     """ "Not available" needs words that say so. Silence in a page says nothing."""
     # A question states nothing: "No internet? No problem."
     said = re.sub(r"[^.!?\n]*\?", " ", quote)
-    return bool(ABSENT.search(PRAISE.sub(" ", said)))
+    return bool(ABSENT.search(PRAISE.sub(" ", SILENT.sub(" ", said))))
 
 
 # Warnings

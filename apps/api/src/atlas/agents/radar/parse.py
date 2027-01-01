@@ -24,8 +24,17 @@ class Parsed:
     masked: int = 0
 
 
-def _problem(out: Parsed, secret: str, line: int, text: str, reason: str) -> None:
-    clean, n = without_people(secret, text[:200])
+def _problem(
+    out: Parsed,
+    secret: str,
+    line: int,
+    text: str,
+    reason: str,
+    names: Iterable[str] = (),
+) -> None:
+    # Masked before it is cut: half an address would not be recognised.
+    clean, n = without_people(secret, text[: 2 * MOST_TEXT], names)
+    clean = clean[:200]
     out.masked += n
     out.problems.append({"line": line, "text": clean, "reason": reason})
 
@@ -39,7 +48,14 @@ def _add(
     keep: Iterable[str] = (),
 ) -> None:
     def bad(reason: str) -> None:
-        _problem(out, secret, line, raw.get("text") or "", reason)
+        _problem(
+            out,
+            secret,
+            line,
+            raw.get("text") or "",
+            reason,
+            [*names, (raw.get("author") or "").strip()],
+        )
 
     text = (raw.get("text") or "").strip()
     if not text:

@@ -321,6 +321,24 @@ def active(reader: Any) -> bool:
         return False
 
 
+def active_page(page: Any) -> bool:
+    """Whether a page has scripts of its own, or a file attached to it."""
+    try:
+        if "/AA" in page:
+            return True
+        notes = page.get("/Annots")
+        notes = notes.get_object() if notes is not None else []
+        return any(
+            n.get("/Subtype") == "/FileAttachment"
+            or "/AA" in n
+            or n.get("/A", {}).get_object().get("/S") in ("/JavaScript", "/Launch")
+            for n in (x.get_object() for x in notes[:5000])
+            if isinstance(n, dict)
+        )
+    except Exception:  # noqa: BLE001 - hostile page, only a warning is lost
+        return False
+
+
 def listed(pages: list[int]) -> str:
     shown = ", ".join(map(str, pages[:10])) + (" and others" if pages[10:] else "")
     return f"Page {shown}" if len(pages) == 1 else f"Pages {shown}"
@@ -352,10 +370,11 @@ def read(data: bytes) -> dict[str, Any]:
     if not count:
         raise Stop("broken")
     lines: list[Line] = []
-    empty, failed, large, size = [], [], False, 0
+    empty, failed, large, size, acts = [], [], False, 0, False
     for number in range(1, count + 1):
         try:
             page = reader.pages[number - 1]
+            acts = acts or active_page(page)
             its = page_lines(page, number)
             if not its and damaged(page):
                 failed.append(number)
@@ -378,7 +397,7 @@ def read(data: bytes) -> dict[str, Any]:
     warnings = []
     if failed:
         warnings.append(f"{listed(failed)} could not be read.")
-    if active(reader):
+    if acts or active(reader):
         warnings.append("The PDF contains scripts or attachments. They were ignored.")
     unknown = sorted({p["page"] for p in found if "\ufffd" in p["text"]})
     if unknown:

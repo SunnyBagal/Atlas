@@ -6,6 +6,8 @@ write access and with limits for time, memory and output. Its answer is checked 
 
 import asyncio
 import json
+import os
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,9 +61,18 @@ class Extracted:
     warnings: list[str]
 
 
+def read_only(work: Path) -> str:
+    """FORGE's sandbox without its one writable folder: not even an empty file."""
+    return policy(work, writes=False)
+
+
 def _load(path: Path) -> bytes:
     try:
-        with open(path, "rb") as file:
+        # Not through a link, and without waiting for a pipe that nobody writes to.
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(handle, "rb") as file:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                raise Unreadable("missing")
             data = file.read(MOST_BYTES + 1)
     except OSError:
         raise Unreadable("missing") from None
@@ -112,7 +123,7 @@ async def extract(path: Path) -> Extracted:
         (work / "tmp").mkdir(mode=0o700)
         child = work / "extract_child.py"
         child.write_bytes(Path(__file__).with_name("extract_child.py").read_bytes())
-        command = [str(SANDBOX), "-p", policy(work), str(PYTHON), "-I", "-B", "-S"]
+        command = [str(SANDBOX), "-p", read_only(work), str(PYTHON), "-I", "-B", "-S"]
         try:
             code, out, err = await limited(
                 [*command, str(child), str(LIB), str(TIMEOUT)],

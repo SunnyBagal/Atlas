@@ -213,6 +213,7 @@ def test_three_copies_and_one_report_are_two_origins():
         (rec("1", url=U), rec("2", url=V)),
         (rec("1", url="https://forum.example"), rec("2", url="https://forum.example/")),
         (rec("1", "It is slow", "anna", U), rec("2", "It is fast", "bob", U)),
+        (rec("1", "Me too", "anna", U), rec("2", "Me too", "bob", U)),
         (rec("1", f"It is slow {U}"), rec("2", f"It is not slow {U}")),
         (rec("1", f"I need C {U}"), rec("2", f"I need C++ {U}")),
     ],
@@ -222,6 +223,7 @@ def test_three_copies_and_one_report_are_two_origins():
         "two posts",
         "home page",
         "two comments",
+        "me too",
         "opposite",
         "signs",
     ],
@@ -750,3 +752,66 @@ def test_a_signature_on_its_own_line_goes(text):
 def test_a_question_states_no_absence():
     assert not rules.states_absence("No internet? No problem.")
     assert rules.states_absence("Offline? Not available.")
+
+
+# Found by AGY in T-407
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SSO support is not stated on this page.",
+        "Limits are not mentioned here",
+        "No information about offline mode",
+        "It doesn't say whether it works offline",
+        "There is no API documentation",
+    ],
+)
+def test_silence_is_no_absence(text):
+    assert not rules.states_absence(text)
+    assert rules.states_absence(text + " Export is not available.")
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("There is no competitor and the TAM is $5B.", True),
+        ("Users have no alternative and will pay $50/month.", True),
+        ("Customers are ready to spend $50/month on this.", True),
+        ("It is not tested and people will pay for it", True),
+        ("Users will spend less time on this", False),
+        ("There is no evidence that users want it and would pay.", False),
+        ("We do not know if people want this and would pay", False),
+        ("There is no demand and no market", False),
+    ],
+)
+def test_an_unrelated_no_does_not_excuse_a_demand_claim(text, found):
+    assert bool(rules.unsupported_demand(text)) is found
+
+
+@pytest.mark.parametrize(
+    ("text", "gone"),
+    [
+        ("1-800-555-0199", True),
+        ("+1.555.867.5309", True),
+        ("Phone:555-867-5309", True),
+        ("10.0.0.1 and v1.2.3.4", False),
+        ("1 000 000 000 users", False),
+        ("2026-12-31 10:20", False),
+    ],
+)
+def test_more_phone_numbers(text, gone):
+    clean, n = people.without_people("k", text)
+    assert (clean != text, n) == (gone, int(gone))
+
+
+def test_a_problem_is_masked_before_it_is_cut():
+    text = "x" * 190 + " secretperson@example.org Morgan Vance"
+    found = parse.parse_csv(
+        "k",
+        f'text,author,date\n"{text}",Morgan Vance,never\n"Morgan Vance said so",,never\n',
+    )
+    assert len(found.problems) == 2
+    assert not any(
+        "secret" in p["text"] or "Morgan" in p["text"] for p in found.problems
+    )

@@ -39,16 +39,25 @@ class _Group:
     origin: str
     people: dict[str, set[str]] = field(default_factory=dict)  # author -> texts
     texts: set[str] = field(default_factory=set)
+    here: dict[str, set[str]] = field(default_factory=dict)  # address -> authors
 
     def add(self, r: Record) -> None:
         self.texts.add(r.text_key)
         if r.author:
             self.people.setdefault(r.author, set()).add(r.text_key)
+            if r.url_key:
+                self.here.setdefault(r.url_key, set()).add(r.author)
 
     def other_person(self, r: Record) -> bool:
-        """Whether somebody else wrote something else here: two voices, one page."""
-        return bool(r.author) and any(
-            a != r.author and texts != {r.text_key} for a, texts in self.people.items()
+        """Whether somebody else wrote here: two voices, one page.
+
+        "Me too" twice in one thread is two people. A copy of the post somewhere else
+        has another address and stays a copy.
+        """
+        if not r.author or r.author in self.people:
+            return False
+        return bool(self.here.get(r.url_key or "")) or any(
+            texts != {r.text_key} for texts in self.people.values()
         )
 
 
@@ -75,7 +84,10 @@ def assign(new: Iterable[Record], stored: Iterable[Record] = ()) -> dict[str, st
     result: dict[str, str] = {}
     for r in new:
         same_post = [
-            o for p in sorted(r.post_keys) for o in by_post.get((r.text_key, p), ())
+            o
+            for p in sorted(r.post_keys)
+            for o in by_post.get((r.text_key, p), ())
+            if p != r.url_key or not groups[o].other_person(r)
         ]
         same_url = by_url.get(r.url_key, ()) if r.url_key else ()
         origin = same_post[0] if same_post else None

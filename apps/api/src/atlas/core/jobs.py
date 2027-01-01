@@ -190,6 +190,11 @@ async def retry(id: UUID, db: DB):
         from atlas.agents.lens.router import retry_eval
 
         return await retry_eval(db, id)
+    from atlas.agents.plugin import plugins
+
+    owner = plugins().get(old["agent"])
+    if owner and old["kind"] in owner.retries:
+        return await owner.retries[old["kind"]](db, old, payload, j["timeout_s"])
     run = await enqueue(
         db, old["agent"], old["kind"], old["title"], payload, j["timeout_s"], id, old
     )

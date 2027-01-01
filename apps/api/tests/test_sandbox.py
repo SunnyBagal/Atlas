@@ -1,5 +1,8 @@
+import subprocess
+
 import pytest
 
+from atlas.agents.forge import sandbox
 from atlas.agents.forge.curriculum import key, load
 from atlas.agents.forge.sandbox import SANDBOX, run_code
 from atlas.core.db import ROOT
@@ -155,3 +158,28 @@ async def test_errors_help_the_learner():
     for text in (r["stderr"], r2["stderr"]):
         assert "harness.py" not in text and "atlas-lab-" not in text
         assert not any(p in text for p in ("/Users/", "/private/", "/Library/")), text
+
+
+@pytest.mark.parametrize("writes", [True, False])
+def test_a_read_only_sandbox_creates_nothing(tmp_path, writes):
+    work = tmp_path.resolve()
+    code = """
+import os
+for make in (lambda: os.mkdir("tmp"), lambda: open("tmp/a", "w").close(), lambda: open("b", "w").close()):
+    try:
+        make()
+        print("made")
+    except OSError:
+        print("refused")
+"""
+    done = subprocess.run(
+        [str(sandbox.SANDBOX), "-p", sandbox.policy(work, writes=writes)]
+        + [str(sandbox.PYTHON), "-I", "-B", "-S", "-c", code],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    allowed = "made" if writes else "refused"
+    assert done.stdout.split() == [allowed, allowed, "refused"]

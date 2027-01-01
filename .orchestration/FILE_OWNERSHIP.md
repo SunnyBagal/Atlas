@@ -14,6 +14,7 @@
 | `agents/radar/`, `008_intel.py`, `tests/test_radar*` | orchestrator (after T-402) |
 | `features/intel/`, `api/intel.ts`, `fixtures/intel.ts` | atlas-radar-live (T-404) |
 | `tests/acceptance_phase5/` | AGY (T-407) |
+| `apps/web/src/styles/`, `src/ui/`, `app/shell.*`, `palette.tsx`, `features/home/`, `features/chief/` | atlas-design (T-701) |
 | `features/research/`, `api/research.ts`, `fixtures/research.ts` | atlas-curriculum (T-403) |
 | `core/assist.py`, `core/numbers.py`, `agents/vector/`, `agents/signal/`, `agents/foundry/` | orchestrator (after T-405) |
 | `agents/loom/`, `009_architect.py`, `tests/test_loom*`, and `core/jobs.py`, `chat.py`, `settings.py`, `assist.py`, `records.py`, `worker.py`, `seed.py`, `agents/plugin.py` as named in T-501 | atlas-loom (T-501) |

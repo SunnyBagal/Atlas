@@ -31,4 +31,6 @@
 | T-501 | LOOM backend and active revisions in the core | P0 | atlas-loom t1bp | contract v5 | agents/loom, 009, parts of core | tasks/T-501.md | IN_PROGRESS | Rules and migration 009 ready; core in a private copy | - |
 | T-502 | LOOM screens | P0 | atlas-loom-ui t1bq | contract v5 | features/architect | tasks/T-501.md | IN_PROGRESS | - | - |
 | T-601 | Backup and restore | P0 | AGY t1b5 | - | scripts/backup.py, restore.py | tasks/T-601.md | COMPLETED | Orchestrator: 2 faults fixed, tests pass, live database backed up and checked. Restore of the real data: phase 7 | - |
+| T-701 | Redesign, part 1: design system, app frame, Home, HELM | P0 | atlas-design | owner request 2027-01-01 | styles, ui, shell, features/home, features/chief | tasks/T-701.md | IN_PROGRESS | - | - |
+| T-702 | Redesign, part 2: all other workspaces | P0 | tbd | T-701 | features/* | same | BACKLOG | - | - |
 | T-6xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |

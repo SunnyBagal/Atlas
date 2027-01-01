@@ -330,7 +330,7 @@ async def test_fetch_refuses(quick):
         "https://[",
         "",
     ):
-        seen = []
+        seen: list[str] = []
 
         def once(request, place=place, seen=seen):
             seen.append(request)
@@ -402,7 +402,7 @@ asyncio.run(main())
         await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE)
         for _ in range(2)
     ]
-    turns = []
+    turns: list[tuple[float, float]] = []
     for run in runs:
         out, _ = await asyncio.wait_for(run.communicate(), 30)
         assert run.returncode == 0

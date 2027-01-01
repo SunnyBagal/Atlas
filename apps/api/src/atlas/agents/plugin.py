@@ -24,6 +24,9 @@ class Plugin:
     active: bool = False
     # kind -> perform(job) returning commit(db); kinds must be unique in the app.
     jobs: dict[str, Callable] = field(default_factory=dict)
+    # kind -> retry(db, old_run, payload, timeout_s) returning the new Run, for jobs
+    # whose own records name their run. Without one the core queues the payload again.
+    retries: dict[str, Callable] = field(default_factory=dict)
     # context kind -> read(id, db). Must return only what the agent may see.
     contexts: dict[str, Read] = field(default_factory=dict)
     # Read-only chat tools: (definition, read). `id` is None for list tools.

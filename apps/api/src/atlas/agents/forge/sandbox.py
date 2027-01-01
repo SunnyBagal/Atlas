@@ -18,7 +18,8 @@ LIB = Path(sysconfig.get_path("purelib")).resolve()
 MANUAL = "Code Lab isolation is not configured. Run the visible tests manually in an isolated environment and paste your output."
 
 
-def policy(work):
+def policy(work, writes=True):
+    """`writes=False` leaves the rule out: a later general deny does not beat it."""
     paths = [
         sys.base_prefix,
         str(LIB),
@@ -31,6 +32,8 @@ def policy(work):
         "/usr/share/zoneinfo",
     ]
     reads = " ".join(f"(subpath {json.dumps(p)})" for p in paths)
+    tmp = f"(subpath {json.dumps(str(work / 'tmp'))})" if writes else ""
+    write = f'(allow file-write* {tmp} (literal "/dev/null"))'
     return f"""(version 1)
     (deny default)
     (import "dyld-support.sb")
@@ -39,7 +42,7 @@ def policy(work):
     (allow file-read-metadata (path-ancestors {json.dumps(sys.base_prefix)}) (path-ancestors {json.dumps(str(work))}) (path-ancestors {json.dumps(str(LIB))}))
     (allow file-map-executable {reads})
     (allow file-read* (subpath {json.dumps(str(work))}) {reads} (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
-    (allow file-write* (subpath {json.dumps(str(work / "tmp"))}) (literal "/dev/null"))
+    {write}
     (deny file-map-executable (subpath {json.dumps(str(work / "tmp"))}))
     """
 

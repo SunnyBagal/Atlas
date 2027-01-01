@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import os
 import random
 import socket
 import time
@@ -226,7 +227,8 @@ def test_nothing_is_lost_and_long_paragraphs_are_cut_at_sentences():
     rng = random.Random(406)
     for _ in range(300):
         words = [f"w{n}" for n in range(rng.randint(1, 60))]
-        lines, y = [], 700.0
+        lines: list[child.Line] = []
+        y = 700.0
         for w in words:
             y -= rng.choice([0, 5, 12, 12, 12, 30, -300])
             text = w + rng.choice(["", ".", ",", ":"])
@@ -549,3 +551,20 @@ async def test_files_that_are_never_opened(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "limited", None)
     with pytest.raises(Unreadable, match="safely"):
         await read(tmp_path, document([ONE]))
+
+
+@pytest.mark.parametrize("kind", ["link", "device", "pipe", "folder"])
+async def test_only_a_regular_file_is_opened(tmp_path, kind):
+    path = tmp_path / "paper.pdf"
+    if kind == "link":
+        (tmp_path / "other.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
+        path.symlink_to(tmp_path / "other.pdf")
+    elif kind == "device":
+        path.symlink_to("/dev/zero")
+    elif kind == "pipe":
+        os.mkfifo(path)
+    else:
+        path.mkdir()
+    with pytest.raises(Unreadable) as error:
+        await asyncio.wait_for(extract(path), 5)
+    assert error.value.reason == reader.REASONS["missing"]
