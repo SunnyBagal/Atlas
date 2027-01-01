@@ -362,6 +362,9 @@ describe('repo, decisions and releases', () => {
     await waitFor(() => expect(JSON.parse(writes('POST', /releases\/.*\/share/)[0]!.body!)).toEqual({ to: 'signal', note: 'Mention the offline search' }));
     expect(await screen.findByText(/Nothing is shared yet/)).toBeVisible();
     expect(core.handoffs[0]).toMatchObject({ from: 'foundry', to: 'signal', status: 'needs_approval' });
+    const text = core.contents[core.handoffs[0]!.artifact_ids[0]!]!;
+    expect(text).toMatch(/Owner recorded shipment[\s\S]*Store books on the device — [\s\S]*Owner note — Mention the offline search/);
+    expect(text).not.toContain('Search while offline');
   });
 });
 

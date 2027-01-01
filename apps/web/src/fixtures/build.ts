@@ -226,10 +226,23 @@ function writeBrief(id: string, body: Body) {
 }
 const own = <R extends { product_id: string }>(list: R[], search: URLSearchParams) => list.filter((x) => !search.get('product_id') || x.product_id === search.get('product_id'));
 
-const share = (title: string, ready: boolean, body: Body) => {
+/** The summary the backend writes: approved fields only, never paths, code, output or the notes of a task. */
+function share(kind: 'work_item' | 'release', record: { name: string; product_id: string; milestone_id: string | null }, tasks: B.WorkItem[], state: string, ready: boolean, body: Body) {
   if (!ready && (body.to === 'signal' || body.to === 'vector')) throw new Fail(409, 'not_shipped', 'Only a shipped release can go to Signal or Vector.');
-  return core.askToShare({ from: 'foundry', to: body.to as T.AgentSlug, title, note: String(body.note ?? ''), artifact_ids: [] });
-};
+  const product = find(products, record.product_id, 'product');
+  const milestone = milestones.find((m) => m.id === record.milestone_id);
+  const note = String(body.note ?? '');
+  const content = [
+    `Product — ${product.name}`, `Outcome — ${product.outcome ?? 'Unspecified'}`, state, ...(milestone ? [`Milestone — ${milestone.title}`] : []),
+    ...tasks.flatMap((w) => [`\n${w.title} — ${w.criteria.filter((c) => c.state === 'passed').length} of ${w.criteria.length} acceptance criteria passed according to owner evidence.`, ...w.criteria.map((c) => `- ${c.state}: ${c.text}`)]),
+    ...adrs.filter((a) => a.product_id === product.id && a.status === 'accepted').map((a) => `\nDecision — ${a.title}\nChoice — ${a.choice ?? 'Unspecified'}\nReason — ${a.reason || 'Unspecified'}`),
+    ...(note ? [`\nOwner note — ${note}`] : []),
+  ].join('\n');
+  const title = `${product.name} — ${record.name}`;
+  const artifact: T.Artifact = { id: uid('art'), agent: 'foundry', kind, title, mime: 'text/markdown', size: new TextEncoder().encode(content).length, sha256: fakeHash(content), is_demo: true, created_at: now(), run_id: null };
+  core.artifacts.unshift(artifact); core.contents[artifact.id] = content;
+  return core.askToShare({ from: 'foundry', to: body.to as T.AgentSlug, title, note, intent: title, expected_output: 'Review the recorded outcome and identify any follow-up questions.', artifact_ids: [artifact.id] });
+}
 
 export const hits = (): T.SearchHit[] => [
   ...products.map((p) => ({ kind: 'product', id: p.id, title: p.name, snippet: p.outcome ?? '', agent: 'foundry' as const, href: `/foundry/brief?product=${p.id}` })),
@@ -334,6 +347,10 @@ export function register(route: On) {
     return release(bump(r, { ...body, ...(body.checklist ? { checklist: (body.checklist as B.Check[]).map((c) => ({ id: c.id ?? uid('chk'), text: c.text, state: c.state, source: 'owner', ref: null })) } : {}) }));
   });
   route('POST', '/build/releases/:id/ship', ({ params }) => { const r = find(releases, params[0], 'release'); const full = release(r); if (!full.ready) throw new Fail(409, 'not_ready', `Not ready: ${full.blockers[0]}`, { blockers: full.blockers }); return release(Object.assign(r, { checklist: full.checklist, shipped_on: day(now()), version: r.version + 1 })); });
-  route('POST', '/build/work/:id/share', ({ params, body }) => share(find(work, params[0], 'task').title, false, body));
-  route('POST', '/build/releases/:id/share', ({ params, body }) => { const r = find(releases, params[0], 'release'); return share(r.name, Boolean(r.shipped_on), body); });
+  route('POST', '/build/work/:id/share', ({ params, body }) => { const w = find(work, params[0], 'task'); return share('work_item', { ...w, name: w.title }, [w], `Status — ${w.status}.${w.status === 'done' ? '' : ' This item is not done.'}`, false, body); });
+  route('POST', '/build/releases/:id/share', ({ params, body }) => {
+    const r = find(releases, params[0], 'release');
+    const proven = new Set(r.checklist.filter((c) => c.source === 'evidence').map((c) => c.id));
+    return share('release', r, r.shipped_on ? work.filter((w) => w.criteria.some((c) => proven.has(c.id))) : [], `Release — ${r.name}\n${r.shipped_on ? `Owner recorded shipment on ${r.shipped_on}.` : 'Shipment has not been recorded.'}`, Boolean(r.shipped_on), body);
+  });
 }

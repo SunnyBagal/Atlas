@@ -61,6 +61,7 @@ it('sends an approval once, however often Enter is pressed', async () => {
   use((req) => (req.path.endsWith('/decision') ? never() : fixtureTransport(req)));
   renderApp('/approvals');
   const form = (await screen.findByRole('button', { name: 'Approve' })).closest('form')!;
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).not.toHaveAttribute('aria-disabled', 'true'));
   fireEvent.submit(form);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-disabled', 'true'));
   fireEvent.submit(form);

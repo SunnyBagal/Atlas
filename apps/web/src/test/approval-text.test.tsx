@@ -116,3 +116,20 @@ it.each(['approved', 'rejected', 'expired'] as const)('shows the text of a reque
   expect(await screen.findByRole('region', { name: 'Text of First' })).toHaveTextContent('Hello');
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
 });
+it('has sample requests in the format of the API', () => {
+  const all = [...kept.approvals, (core.askToShare({ from: 'forge', to: 'vector', title: 'Two', note: 'n', artifact_ids: ['art-2', 'art-0', 'art-2'] }), core.approvals[0]!)];
+  for (const a of all) {
+    expect(Object.keys(a.preview).toSorted()).toEqual(['artifact_ids', 'expected_output', 'from', 'hashes', 'hop_count', 'intent', 'note', 'to']);
+    const ids = a.preview.artifact_ids as string[];
+    expect(a).toMatchObject({ action: 'handoff', affected: ids, preview: { from: a.agent, hashes: ids.map((id) => core.artifacts.find((x) => x.id === id)!.sha256) } });
+    expect(ids.every((id) => core.contents[id])).toBe(true);
+  }
+  expect(all.at(-1)!.preview.artifact_ids).toEqual(['art-0', 'art-2']);
+  expect(() => core.askToShare({ from: 'forge', to: 'vector', title: 'None', note: '', artifact_ids: [] })).toThrow();
+  core.handoffs.shift();
+});
+it('shows the text of a sample request, and it can be approved', async () => {
+  renderApp('/approvals');
+  expect(await screen.findByRole('region', { name: 'Text of Centre the columns, unaided pass' })).toHaveTextContent('Passed 4 of 4 tests');
+  await waitFor(() => expect(approve()).not.toHaveAttribute('aria-disabled', 'true'));
+});

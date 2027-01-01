@@ -29,9 +29,11 @@ export const runs: T.Run[] = [
   run('run-4', 'forge', 'Explain gradient accumulation', 'failed', 700, { error: { code: 'provider_timeout', message: 'The model did not answer within 60 s.' } }),
   run('run-2', 'lens', 'Replay: saved-output tutorial', 'succeeded', 12 * DAY, { kind: 'eval_replay', usage: usage() }),
 ];
+/** What the API stores with a request to share. `hashes` stand in the order of `artifact_ids`, and the page checks them. */
+const preview = (ask: { from: T.AgentSlug; to: T.AgentSlug; intent: string; note: string; expected_output: string }, artifact_ids: string[], hashes: string[]): T.Approval['preview'] => ({ ...ask, artifact_ids, hashes, hop_count: 1 });
 export const approvals: T.Approval[] = [
-  { id: 'apr-1', agent: 'forge', action: 'handoff.send', title: 'Share "Centre the columns" with VECTOR', risk: 'low', preview: { to: 'vector', intent: 'Use as evidence of tensor debugging', artifacts: ['Centre the columns, unaided pass'], note: 'Includes code and test results. No review history.' }, affected: ['1 artifact becomes readable by VECTOR'], payload_hash: fakeHash('apr-1'), status: 'pending', expires_at: ahead(22 * 60), created_at: ago(95), run_id: null },
-  { id: 'apr-0', agent: 'forge', action: 'handoff.send', title: 'Share an early draft with SIGNAL', risk: 'medium', preview: { to: 'signal' }, affected: ['1 artifact'], payload_hash: fakeHash('apr-0'), status: 'expired', expires_at: ago(2 * DAY), created_at: ago(3 * DAY), run_id: null },
+  { id: 'apr-1', agent: 'forge', action: 'handoff', title: 'Share "Centre the columns" with VECTOR', risk: 'medium', preview: preview({ from: 'forge', to: 'vector', intent: 'Use as evidence of tensor debugging', note: 'Includes code and test results.', expected_output: 'Evidence entry' }, ['art-2'], [fakeHash('art-2')]), affected: ['art-2'], payload_hash: fakeHash('apr-1'), status: 'pending', expires_at: ahead(22 * 60), created_at: ago(95), run_id: null },
+  { id: 'apr-0', agent: 'forge', action: 'handoff', title: 'Share "Broadcasting, early draft" with SIGNAL', risk: 'medium', preview: preview({ from: 'forge', to: 'signal', intent: 'Use for a post', note: '', expected_output: 'Idea' }, ['art-0'], [fakeHash('art-0')]), affected: ['art-0'], payload_hash: fakeHash('apr-0'), status: 'expired', expires_at: ago(2 * DAY), created_at: ago(3 * DAY), run_id: null },
 ];
 export const handoffs: T.Handoff[] = [
   { id: 'hand-1', from: 'forge', to: 'vector', intent: 'Use as evidence of tensor debugging', note: 'Includes code and test results.', expected_output: 'Evidence entry', artifact_ids: ['art-2'], status: 'needs_approval', created_at: ago(95), approval_id: 'apr-1', parent_run_id: null, hop_count: 1 },
@@ -47,10 +49,12 @@ export const memories: T.Memory[] = [
 export const artifacts: T.Artifact[] = [
   { id: 'art-1', agent: 'lens', kind: 'eval_report', title: 'Edit-prompt v3 and v4', mime: 'text/markdown', size: 412, sha256: fakeHash('art-1'), is_demo: true, created_at: ago(170), run_id: 'run-1' },
   { id: 'art-2', agent: 'forge', kind: 'learning_work', title: 'Centre the columns, unaided pass', mime: 'text/markdown', size: 366, sha256: fakeHash('art-2'), is_demo: true, created_at: ago(2 * DAY), run_id: null },
+  { id: 'art-0', agent: 'forge', kind: 'learning_work', title: 'Broadcasting, early draft', mime: 'text/markdown', size: 118, sha256: fakeHash('art-0'), is_demo: true, created_at: ago(3 * DAY), run_id: null },
 ];
 export const contents: Record<string, string> = {
   'art-1': '# Edit-prompt v3 and v4\n\nSynthetic data. The gate **blocks** version 4: critical case `res-008` passed on A and did not pass on B.\n\nThe candidate improved more cases than it lost, and the declared rule still blocks it.',
   'art-2': '# Centre the columns\n\nPassed 4 of 4 tests without hints.\n\n```python\ndef center_columns(x):\n    return x - x.mean(dim=0, keepdim=True)\n```',
+  'art-0': '# Broadcasting\n\nSynthetic data. A first draft: sizes are compared from the last dimension, and a size of 1 is stretched.',
 };
 export const activity: T.Activity[] = [
   { id: 'act-3', at: ago(95), actor: 'forge', action: 'approval.requested', entity_kind: 'approval', entity_id: 'apr-1', summary: 'Asked to share one artifact with VECTOR' },
@@ -71,10 +75,14 @@ export const profiles: T.ModelProfile[] = (['fast', 'balanced', 'reasoning', 'lo
 /** A request to share work, as the approvals page shows it. Approving it makes the handoff `accepted`. */
 export function askToShare(ask: { from: T.AgentSlug; to: T.AgentSlug; title: string; note: string; artifact_ids: string[]; intent?: string; expected_output?: string }): T.Handoff {
   const at = new Date().toISOString();
-  const named = ask.artifact_ids.map((id) => artifacts.find((a) => a.id === id)?.title ?? id);
-  const approval: T.Approval = { id: uid('apr'), agent: ask.from, action: 'handoff.send', title: `Share "${ask.title}" with ${ask.to.toUpperCase()}`, risk: 'low', preview: { to: ask.to, artifacts: named, note: ask.note }, affected: ask.artifact_ids, payload_hash: fakeHash(uid('p')), status: 'pending', created_at: at, expires_at: ahead(DAY), run_id: null };
+  // The API refuses a request without an artifact, and sorts the ids.
+  const ids = [...new Set(ask.artifact_ids)].toSorted();
+  const shared = ids.map((id) => artifacts.find((a) => a.id === id));
+  if (!ids.length || shared.some((a) => !a)) throw new Error('A request to share names artifacts that exist');
+  const words = { from: ask.from, to: ask.to, intent: ask.intent ?? 'Use as evidence', note: ask.note, expected_output: ask.expected_output ?? 'Evidence entry' };
+  const approval: T.Approval = { id: uid('apr'), agent: ask.from, action: 'handoff', title: `Share "${ask.title}" with ${ask.to.toUpperCase()}`, risk: 'medium', preview: preview(words, ids, shared.map((a) => a!.sha256)), affected: ids, payload_hash: fakeHash(uid('p')), status: 'pending', created_at: at, expires_at: ahead(DAY), run_id: null };
   approvals.unshift(approval);
-  const handoff: T.Handoff = { id: uid('hand'), from: ask.from, to: ask.to, intent: ask.intent ?? 'Use as evidence', note: ask.note, expected_output: ask.expected_output ?? 'Evidence entry', artifact_ids: ask.artifact_ids, status: 'needs_approval', created_at: at, approval_id: approval.id, parent_run_id: null, hop_count: 1 };
+  const handoff: T.Handoff = { id: uid('hand'), ...words, artifact_ids: ids, status: 'needs_approval', created_at: at, approval_id: approval.id, parent_run_id: null, hop_count: 1 };
   handoffs.unshift(handoff);
   return handoff;
 }
