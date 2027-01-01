@@ -2,10 +2,11 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Annotation } from '@/api/research';
+import type { Annotation, Claim } from '@/api/research';
 import { setTransport, type WireRequest } from '@/api/client';
 import { pieces, selectedIn, toggleSentence } from '@/features/research/passage';
-import { readObservations } from '@/features/research/lab';
+import { readObservations, toWrite } from '@/features/research/lab';
+import { openPoint } from '@/features/research/review';
 import { readNumber, readSpot, writeSpot } from '@/features/research/shared';
 import * as core from '@/fixtures/core';
 import { annotations, experiments, notes, papers, passages, reviews, sources } from '@/fixtures/research';
@@ -125,7 +126,7 @@ describe('discover', () => {
     renderApp('/prism/discover');
     await user.type(await screen.findByLabelText('Search words'), 'fail please');
     await user.click(within(document.querySelector('main')!).getByRole('button', { name: 'Search' }));
-    expect(await screen.findByText(/did not answer within 20 seconds\.$/, { selector: '[role=alert]' }, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByText(/did not answer in time\.$/, { selector: '[role=alert]' }, { timeout: 4000 })).toBeVisible();
   });
 });
 
@@ -220,15 +221,14 @@ describe('reader', () => {
   it('reads a PDF, shows its text when it is ready, and explains one without text', async () => {
     const user = userEvent.setup();
     renderApp('/prism/library/pap-5?view=text');
-    expect(await screen.findByRole('alert')).toHaveTextContent('The pages are images without text');
-    expect(await screen.findByRole('button', { name: 'Page 1, no text' })).toBeDisabled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The PDF holds no readable text.');
     await user.click(screen.getAllByRole('button', { name: 'Add PDF' })[0]!);
     const form = await screen.findByRole('dialog', { name: 'Add PDF' });
     await user.upload(within(form).getByLabelText(/^PDF/), new File(['%PDF-1.4\nFirst page text\nSecond page text'], 'paper.pdf', { type: 'application/pdf' }));
     await user.click(within(form).getByRole('button', { name: 'Add PDF' }));
     expect(await screen.findByText(/^Reading the PDF\. /)).toBeVisible();
     expect(await screen.findByText('Second page text', {}, { timeout: 5000 })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Page 2' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Page 2' })).toBeEnabled();
   });
   it('remembers the light page without touching the rest of Atlas', async () => {
     const user = userEvent.setup();
@@ -243,7 +243,7 @@ describe('reader', () => {
     renderApp('/prism/library/pap-2?review=rev-2');
     await user.click(await screen.findByRole('button', { name: 'Share' }));
     await user.click(await screen.findByRole('button', { name: 'Ask for approval' }));
-    expect(await screen.findByRole('link', { name: 'Review the request' })).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Review the request' })).toHaveAttribute('href', expect.stringMatching(/^\/approvals\?id=.+/));
     expect(body(writes('POST', /rev-2\/share$/)[0])).toEqual({ to: 'radar', note: '' });
     const made = core.artifacts[0]!;
     expect(core.contents[made.id]).toContain('"The paired test finds the difference with 180 cases, the unpaired one needs 620."');
@@ -251,12 +251,99 @@ describe('reader', () => {
   });
 });
 
+const upload = async (user: ReturnType<typeof userEvent.setup>, content: string) => {
+  await user.click((await screen.findAllByRole('button', { name: 'Add PDF' }))[0]!);
+  const form = await screen.findByRole('dialog', { name: 'Add PDF' });
+  await user.upload(within(form).getByLabelText(/^PDF/), new File([content], 'paper.pdf', { type: 'application/pdf' }));
+  await user.click(within(form).getByRole('button', { name: 'Add PDF' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+};
+const answer = async (...args: Parameters<typeof call>) => (await call(...args)).body as unknown as { id: string; version: number; items: { id: string; text: string }[]; claims: { missing_numbers: string[] }[] };
+describe('what the live API does differently from a guess', () => {
+  it('tells why a PDF failed although there is an abstract, also later, and that a file is already stored', async () => {
+    const user = userEvent.setup();
+    const first = renderApp('/prism/library/pap-3');
+    await upload(user, '%PDF-1.4\n/Encrypt');
+    expect(await screen.findByText(/The PDF is encrypted/, {}, { timeout: 4000 })).toBeVisible();
+    first.unmount();
+    renderApp('/prism/library/pap-3');
+    expect(await screen.findByText(/The newest PDF could not be read\. The PDF is encrypted.* You see Abstract instead\./)).toBeVisible();
+    expect(await screen.findByText(/^Accuracy rises with more context/, { selector: '.rs-passage .rs-words' })).toBeVisible();
+    await upload(user, '%PDF-1.4\nReadable words');
+    expect(await screen.findByText('Readable words', {}, { timeout: 4000 })).toBeVisible();
+    await upload(user, '%PDF-1.4\nReadable words');
+    expect(await screen.findByText('This PDF is already stored and read')).toBeVisible();
+  });
+  it('shows a passage that was added by hand, which the API puts in a version of its own', async () => {
+    const user = userEvent.setup();
+    renderApp('/prism/library/pap-1');
+    await user.click(await screen.findByRole('button', { name: 'Add a passage by hand' }));
+    const form = await screen.findByRole('dialog', { name: 'Add a passage' });
+    await user.type(within(form).getByLabelText(/^Text/), 'Typed from the appendix');
+    await user.click(within(form).getByRole('button', { name: 'Add passage' }));
+    expect(await screen.findByText('Typed from the appendix')).toBeVisible();
+  });
+  it('saves an edit anyway when the title looks like another paper', async () => {
+    const user = userEvent.setup();
+    const made = await call('POST', '/papers', { title: 'Something else', authors: ['G. Fictional'] });
+    renderApp(`/prism/library/${(made.body as unknown as { id: string }).id}?view=paper`);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit paper' });
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Prompt order does not matter' } });
+    await user.click(within(form).getByRole('button', { name: 'Save paper' }));
+    await user.click(await within(form).findByRole('button', { name: 'Save it anyway' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Prompt order does not matter' })).toBeVisible();
+  });
+  it('says what keeps a paper', async () => {
+    const user = userEvent.setup();
+    renderApp('/prism/library/pap-2?view=paper');
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete paper' }));
+    expect(await screen.findByText(/still in use: 1 final review, \d+ saved quotes, 1 experiment\./)).toBeVisible();
+  });
+  it('does not take "Table 2" or "[12]" in a quote as proof of a number', async () => {
+    const paper = await answer('POST', '/papers', { title: 'References are not numbers', authors: ['G. Fictional'], abstract: 'Table 2 shows the gain [12]. Accuracy rose to 70%.' });
+    let review = await answer('POST', `/papers/${paper.id}/reviews`, {});
+    const quote = (await answer('GET', `/papers/${paper.id}/passages`)).items[0]!;
+    for (const text of ['The gain was 2 points', 'The gain was 12 points', 'Accuracy rose to 70%']) review = await answer('POST', '/claims', { review_id: review.id, version: review.version, text, by: 'authors', kind: 'claim', stance: 'supported', evidence: [{ passage_id: quote.id, start: 0, end: quote.text.length, relation: 'supports' }] });
+    expect(review.claims.map((c) => c.missing_numbers)).toEqual([['2'], ['12'], []]);
+  });
+  it('shares only a locked plan, and names open points by their words', async () => {
+    renderApp('/prism/lab/exp-2');
+    await screen.findByRole('button', { name: 'Edit plan' });
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(toWrite('Add falsified by.')).toBe('Fill in "Wrong if".');
+    const claims = [{ text: 'A' }, { text: 'It rose to 75%', missing_numbers: ['75%'] }] as Claim[];
+    expect(openPoint('Claim 2 has numbers missing from its evidence.', { claims, results: [] })).toBe('"It rose to 75%" has numbers missing from its evidence: 75%.');
+    expect(openPoint('Write a review before marking it final.', { claims, results: [] })).toBe('Write a review before marking it final.');
+  });
+  it('does not start a second review while the list of reviews is still loading', async () => {
+    const user = userEvent.setup();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    setTransport(async (req) => { sent.push(req); if (/reviews\?status=draft/.test(req.path)) await gate; return fixtureTransport(req); });
+    try {
+      renderApp('/prism/library/pap-1');
+      await user.click((await screen.findAllByRole('button', { name: /^Quote from/ }))[0]!);
+      const form = await screen.findByRole('dialog');
+      await user.selectOptions(within(form).getByLabelText(/^Use it as/), 'claim');
+      await user.type(within(form).getByLabelText(/^Claim/), 'A new claim');
+      const save = within(form).getByRole('button', { name: 'Save' });
+      expect(save).toHaveAttribute('aria-disabled', 'true');
+      await user.click(save);
+      release();
+      await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'));
+      await user.click(save);
+      await waitFor(() => expect(writes('POST', /\/claims$/)).toHaveLength(1));
+      expect(writes('POST', /\/papers\/pap-1\/reviews$/)).toHaveLength(0);
+    } finally { release(); setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
+  });
+});
 describe('compare', () => {
   it('shows values with their conditions, and never ranks what is not comparable', async () => {
     renderApp('/prism/compare?reviews=rev-1,rev-2');
     const row = await screen.findByRole('row', { name: /^Accuracy/ });
     expect(row).toHaveTextContent('Not comparable');
-    expect(row).toHaveTextContent('The data set is not known for every paper');
+    expect(row).toHaveTextContent('Unknown dataset.');
     expect(row).toHaveTextContent('data set unknown, test split, n = 200');
     expect(screen.queryByText(/best|winner/i)).toBeNull();
   });
@@ -286,7 +373,7 @@ describe('lab', () => {
   it('shows "not run" before the plan is locked, and what is missing', async () => {
     renderApp('/prism/lab/exp-2');
     expect(await screen.findByText(/^Not run\./)).toBeVisible();
-    expect(screen.getByText('Write the metric.')).toBeVisible();
+    expect(screen.getByText('Fill in "Metric".')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Lock plan' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByRole('button', { name: 'Record a run' })).toBeNull();
   });

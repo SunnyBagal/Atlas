@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setTransport, type WireRequest } from '@/api/client';
@@ -42,7 +42,7 @@ describe('the RADAR fixtures keep the rules of the contract', () => {
     expect(cell(m, 'Undo a rewrite', 'Clearline').state).toBe('unknown');
     expect(m.columns.find((c) => c.alternative.kind === 'built_in')).toMatchObject({ snapshot: null, last_check: { check: 'failed' } });
     expect(m.columns.filter((c) => c.alternative.name === 'Redraft Studio').map((c) => c.snapshot!.plan)).toEqual(['Personal', 'Team']);
-    expect(m.prices.find((p) => p.shown.includes('a year'))).toMatchObject({ per_month: 8, shown: 'USD 96 a year per user, 8 a month' });
+    expect(m.prices.find((p) => p.shown.includes('a year'))).toMatchObject({ per_month: 8, shown: 'USD 96 a year for each user, that is 8.00 a month when paid yearly' });
   });
   it('keeps a failed check without a plan in the columns that exist', async () => {
     const d = await open(); const a = await call<I.Alternative>('POST', '/alternatives', { decision_id: d.id, name: 'Sample tool', aliases: [], kind: 'direct', url: null }); const scope = { plan: null, region: null, user_type: null }; const base = { alternative_id: a.id, ...scope, page_version: null, url: null, price: null };
@@ -63,7 +63,7 @@ describe('the RADAR fixtures keep the rules of the contract', () => {
   it('stops a claim about demand, but not a doubt', async () => {
     const d = await open({ objective: { personal: 50, learning: 0, market: 50 } }); const memo = { recommendation: 'investigate', best_for: 'Most people would pay for it.', best_against: 'a', decisive_reason: 'b', wrong_if: 'c', learning_artifact: null, demand_behaviour: 'Two people ask for access again', stop_rule: 'Nobody asks in two weeks', unresolved: [], evidence_ids: [] };
     const save = (more: object) => call<I.Memo>('POST', `/decisions/${d.id}/memos`, { ...memo, ...more });
-    await expect(save({})).rejects.toMatchObject({ code: 'unsupported_demand', details: { field: 'best_for' } }); await expect(save({ best_for: 'x', stop_rule: null })).rejects.toMatchObject({ code: 'validation_error' });
+    await expect(save({})).rejects.toMatchObject({ code: 'unsupported_demand', details: { items: [{ field: 'best_for' }] } }); await expect(save({ best_for: 'x', stop_rule: null })).rejects.toMatchObject({ code: 'validation_error' });
     expect(await save({ best_for: 'We do not know if anyone would pay.' })).toMatchObject({ leads_with: 'No credible evidence yet', unsupported: [] }); expect((await save({ confirm_unsupported: true })).unsupported).toHaveLength(1);
   });
 });
@@ -102,7 +102,7 @@ describe('the RADAR screens', () => {
   });
   it('marks a change, and warns on the decision', async () => {
     const user = userEvent.setup(); const view = renderApp('/radar/changes?decision=dec-1'); await user.click(await button('Changes my decision: Clearline, price')); expect(await screen.findByRole('heading', { level: 1, name: '1 change to look at' })).toBeInTheDocument(); view.unmount();
-    renderApp('/radar/decisions/dec-1'); expect(await screen.findByText(/Clearline changed its price/)).toBeInTheDocument();
+    renderApp('/radar/decisions/dec-1'); expect(await screen.findByText(/You marked a change that affects this decision/)).toBeInTheDocument();
   });
   it('does not start a trial with an empty rule', async () => {
     await call('POST', '/trials', { decision_id: 'dec-1', claim: 'Half a plan', unit: '', hours_cap: null, success_if: '', stop_if: '', if_success: '', if_failure: '', prediction: '' });
@@ -111,6 +111,53 @@ describe('the RADAR screens', () => {
   it('saves a claim about demand only as not supported', async () => {
     const user = userEvent.setup(); renderApp('/radar/decisions/dec-1?form=memo'); const box = within(await screen.findByRole('dialog', { name: 'Write a memo' }));
     for (const [name, text] of [['Strongest support', 'People would pay for it.'], ['Strongest objection', 'It exists.'], ['What decides it', 'Time.'], ['Wrong if', 'It is slow.'], [/^Behaviour that would show demand/, 'Somebody asks twice'], ['Stop if', 'Nobody asks']] as const) await user.type(box.getByRole('textbox', { name }), text);
-    await user.click(box.getByRole('button', { name: 'Save the memo' })); await user.click(await box.findByRole('button', { name: 'Save it as not supported' })); const memo = within(await screen.findByRole('article', { name: 'Memo 1' })); expect(memo.getByText('"People would pay for it."')).toBeInTheDocument();
+    await user.click(box.getByRole('button', { name: 'Save the memo' })); await user.click(await box.findByRole('button', { name: 'Save as not supported' })); const memo = within(await screen.findByRole('article', { name: 'Memo 1' })); expect(memo.getByText('"People would pay for it."')).toBeInTheDocument();
+  });
+  it('keeps copies inside one paste, and names the line they repeat', async () => {
+    const user = userEvent.setup(); renderApp('/radar/feedback?decision=dec-1&form=import'); const box = within(await screen.findByRole('dialog', { name: 'Import feedback' })); await user.click(box.getByRole('radio', { name: 'CSV' }));
+    fireEvent.change(box.getByRole('textbox', { name: /^Rows/ }), { target: { value: 'text,source,url\nIt lost a date.,Forum,https://forum.example/t/77\nIt lost a date.,News,https://forum.example/t/77' } }); await user.click(box.getByRole('button', { name: 'Show the list' }));
+    expect(await box.findByText(/A copy of line 2, counted once/)).toBeInTheDocument(); expect(box.getByRole('button', { name: 'Import 2 records' })).toBeInTheDocument();
+  });
+  it('joins the last two groups', async () => {
+    const d = await open(); const parsed = await call<I.ParsedFeedback>('POST', '/feedback/parse', { decision_id: d.id, text: 'One.\n\nTwo.' }); const { items } = await call<{ items: I.FeedbackItem[] }>('POST', '/feedback', { import_id: parsed.import_id, decision_id: d.id, asked: null, items: parsed.items.map(({ line: _line, duplicate_of: _twin, same_origin_as: _same, ...item }) => item) });
+    for (const [i, task] of ['First task', 'Second task'].entries()) await call('POST', '/clusters', { decision_id: d.id, task, trigger: '', friction: '', consequence: '', item_ids: [items[i]!.id] });
+    const user = userEvent.setup(); renderApp(`/radar/feedback?decision=${d.id}`); await user.click(await button('Join with another group: First task')); await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Join' }));
+    expect(await button('Undo the last group change')).toBeInTheDocument(); expect(screen.queryByRole('region', { name: 'Second task' })).not.toBeInTheDocument();
+  });
+  it('says what happened in the history', async () => {
+    const user = userEvent.setup(); renderApp('/radar/decisions/dec-2'); await user.click(await screen.findByText('History')); expect(await screen.findByText('What you expected was locked')).toBeInTheDocument(); expect(screen.getByText('Decided: use what exists')).toBeInTheDocument();
+  });
+});
+
+describe('a slow answer', () => {
+  it('does not replace words that were typed while a suggestion was accepted', async () => {
+    const d = await open(); const user = userEvent.setup(); const held: { go?: () => void } = {};
+    setTransport(async (req) => { if (/\/suggestions\/.+\/items\//.test(req.path)) await new Promise<void>((done) => { held.go = done; }); return fixtureTransport(req); });
+    try {
+      renderApp(`/radar/decisions/${d.id}?form=memo`); await user.click(await button('Suggest text')); await user.click(await screen.findByRole('button', { name: 'Accept suggestion 1' }, { timeout: 8000 }));
+      const s = (await call<{ items: I.Suggestion[] }>('GET', `/decisions/${d.id}/suggestions`)).items[0]!; const { field: key, value } = s.items[0]!.after as { field: string; value: string };
+      const field = screen.getByRole('textbox', { name: { best_for: 'Strongest support', best_against: 'Strongest objection', decisive_reason: 'What decides it', wrong_if: 'Wrong if' }[key]! }); await user.type(field, 'My own words'); expect(field).not.toHaveValue(value); held.go!();
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^Accept suggestion/ })).toHaveLength(s.items.length - 1)); expect(field).toHaveValue('My own words');
+    } finally { setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
+  }, 15_000);
+  it('offers the saved version only when it has arrived', async () => {
+    const d = await open(); const t = await call<I.Trial>('POST', '/trials', { decision_id: d.id, claim: 'Trial X', unit: 'u', hours_cap: 1, success_if: 's', stop_if: 's', if_success: 's', if_failure: 's', prediction: 'p' }); const user = userEvent.setup();
+    renderApp(`/radar/trials?decision=${d.id}`); await user.click(await button('Edit: Trial X')); await user.type(screen.getByRole('textbox', { name: 'It holds if' }), ' and more');
+    await call('PATCH', `/trials/${t.id}`, { version: t.version, status: 'running' });
+    setTransport(async (req) => { if (req.method === 'GET' && /\/intel\/trials/.test(req.path)) await new Promise((done) => { setTimeout(done, 400); }); return fixtureTransport(req); });
+    try {
+      await user.click(await button('Save the trial')); await user.click(await button('Load the saved version'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); expect(await button('Close with a result: Trial X')).toBeInTheDocument();
+    } finally { setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
+  });
+  it('does not close the form that was opened after it', async () => {
+    const d = await open(); const user = userEvent.setup(); await call('POST', `/decisions/${d.id}/decide`, { recommendation: 'stop', reason: 'r', wrong_if: 'w' });
+    renderApp(`/radar/decisions/${d.id}?form=reopen`); await user.type(await screen.findByRole('textbox', { name: 'What changed' }), 'A new test');
+    setTransport(async (req) => { if (req.method === 'GET' && /\/notifications/.test(req.path)) await new Promise((done) => { setTimeout(done, 700); }); return fixtureTransport(req); });
+    try {
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Open again' })); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(await button('Decide')); expect(screen.getByRole('dialog', { name: 'Decide' })).toBeInTheDocument();
+      await screen.findByText('The decision is open again', {}, { timeout: 4000 }); await new Promise((done) => { setTimeout(done, 150); }); expect(screen.getByRole('dialog', { name: 'Decide' })).toBeInTheDocument();
+    } finally { setTransport((req) => { sent.push(req); return fixtureTransport(req); }); }
   });
 });

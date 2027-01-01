@@ -61,7 +61,7 @@ export function MarkForm({ paper, draft, close, made }: { paper: string; draft: 
   const [result, setResult] = useState(emptyResult);
   const [fine, setFine] = useState(true);
   const reviews = useQuery(researchQ.reviews({ status: 'draft' }));
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   const drafts = reviews.data?.items ?? [];
   const own = drafts.find((r) => r.paper_id === paper) ?? null;
   const evidence: EvidenceInput = { passage_id: passage.id, ...range, relation };
@@ -69,7 +69,7 @@ export function MarkForm({ paper, draft, close, made }: { paper: string; draft: 
   const act = useAct(async (): Promise<Review | null> => {
     if (use === 'mark') { await research.annotate({ passage_id: passage.id, ...range, note: note.trim(), colour }); return null; }
     if (use === 'claim' || use === 'result') {
-      const r = own ?? await research.addReview(paper);
+      const r = own ?? await research.addReview(paper, passage.version_id);
       return use === 'claim' ? research.addClaim(r, { ...claim, text: claim.text.trim(), stance: 'unclear', evidence: [evidence] })
         : research.saveReview(r.id, { version: r.version, results: [...r.results.map(resultIn), { ...result, evidence: { ...evidence, relation: 'supports' } }] });
     }
@@ -77,7 +77,8 @@ export function MarkForm({ paper, draft, close, made }: { paper: string; draft: 
     if (what === 'c') { const c = claimIn(r.claims.find((x) => x.id === id)!); return research.saveClaim(r, id, { ...c, evidence: [...c.evidence, evidence] }); }
     return research.saveReview(r.id, { version: r.version, results: r.results.map((x) => (x.id === id ? { ...resultIn(x), evidence: { ...evidence, relation: 'supports' } } : resultIn(x))) });
   }, { quiet: true, done: use === 'mark' ? 'Highlight saved' : 'Quote saved in the review', after: (r) => { made(r); close(); } });
-  const why = use === 'claim' && !claim.text.trim() ? 'Write the claim' : use === 'result' && !result.metric.trim() ? 'Name the metric' : use === 'result' && !fine ? 'Correct the numbers' : act.isPending && 'Saving';
+  // An old list does not know a review that was just started, and a second one would be created.
+  const why = use !== 'mark' && reviews.isFetching ? 'Loading your reviews' : use !== 'mark' && reviews.error ? 'Your reviews could not be loaded' : use === 'claim' && !claim.text.trim() ? 'Write the claim' : use === 'result' && !result.metric.trim() ? 'Name the metric' : use === 'result' && !fine ? 'Correct the numbers' : act.isPending && 'Saving';
   return (
     <Overlay open onClose={close} title={`Quote, ${place(passage)}`} kind="sheet">
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}>

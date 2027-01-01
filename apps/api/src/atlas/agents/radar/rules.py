@@ -251,9 +251,9 @@ def feedback_notes(
     old = sum(i["stale"] is True for i in items)
     undated = sum(i["stale"] is None for i in items)
     if old:
-        notes.append(f"{old} are older than a year.")
+        notes.append(f"{old} {'is' if old == 1 else 'are'} older than a year.")
     if undated:
-        notes.append(f"{undated} have no date.")
+        notes.append(f"{undated} {'has' if undated == 1 else 'have'} no date.")
     if not known_group:
         notes.append("It is not known how many people were asked.")
     return notes

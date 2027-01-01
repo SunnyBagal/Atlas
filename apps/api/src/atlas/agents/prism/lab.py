@@ -133,8 +133,8 @@ async def finish(id: UUID, body: m.PrismFinish, db: DB, once: Once):
     runs = (await experiment(id, db))["runs"]
     if not body.finding.strip():
         s.invalid("Enter a finding.")
-    if not any(r["outcome"] for r in runs):
-        conflict("Record at least one outcome.")
+    if not any(r["outcome"] not in (None, "not_run") for r in runs):
+        conflict("Record the outcome of at least one run.")
     if any(s.state(r["status"]) == "running" for r in runs):
         conflict("Wait for the run to end.")
     return await once.save(await bump(db, p, status="finished", finding=body.finding))

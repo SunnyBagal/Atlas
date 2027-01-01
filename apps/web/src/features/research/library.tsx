@@ -17,7 +17,7 @@ export default function Library() {
   const q = useDeferredValue(typed.trim());
   const filter = { q: q || undefined, read: params.get('read') ?? undefined, collection_id: params.get('in') ?? undefined, topic: params.get('topic') ?? undefined };
   const papers = useQuery({ ...researchQ.papers(filter), placeholderData: keepPreviousData });
-  const everything = useQuery(researchQ.papers());
+  const everything = useQuery(researchQ.allPapers());
   const collections = useQuery(researchQ.collections());
   const [chosen, choose] = useState<string[]>([]);
   const form = params.get('form');
@@ -37,7 +37,7 @@ export default function Library() {
       <div className="page rs-page">
         <div className="page-head"><h1>{current?.name ?? 'Library'}</h1><div className="row wrap">{current ? <IconButton label="Edit collection" onClick={() => go({ form: 'rename' })}><Pencil /></IconButton> : null}<input className="input rs-search" type="search" aria-label="Search the library" placeholder="Title, author or abstract" value={typed} onChange={(e) => setTyped(e.target.value)} /><Button variant="primary" onClick={() => go({ form: 'new' })}><Plus />Paper</Button></div></div>
         <Loaded query={papers} lines={8}>{({ items, next_cursor }) => items.length ? <>
-          <div className="row spread wrap rs-bar"><label className="check"><input type="checkbox" checked={items.every((p) => chosen.includes(p.id))} onChange={(e) => choose(e.target.checked ? items.map((p) => p.id) : [])} />{chosen.length ? `${chosen.length} chosen` : plural(items.length, 'paper')}</label>
+          <div className="row spread wrap rs-bar"><label className="check"><input type="checkbox" checked={items.every((p) => chosen.includes(p.id))} onChange={(e) => choose(e.target.checked ? items.map((p) => p.id) : [])} />{chosen.length ? `${chosen.length} chosen` : next_cursor ? `First ${plural(items.length, 'paper')}` : plural(items.length, 'paper')}</label>
             <div className="row wrap"><Button small why={!chosen.length && 'Choose papers first'} onClick={() => go({ form: 'collect' })}>Collections</Button><Button small why={!chosen.length && 'Choose papers first'} onClick={() => go({ form: 'export' })}>Export citations</Button></div></div>
           <ul className="rs-rows">{items.map((p) => <Row key={p.id} paper={p} chosen={chosen.includes(p.id)} choose={(on) => choose(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</ul><Partial more={next_cursor} />
         </> : filtered ? <Empty title="No paper matches" action={<Button onClick={() => { setTyped(''); go({ read: null, in: null, topic: null }); }}>Show all papers</Button>}>Change the words or the filters.</Empty> : <Empty title="No papers yet" action={<div className="row wrap"><Button variant="primary" onClick={() => go({ form: 'new' })}>Add a paper</Button><Link className="btn" to="/prism/discover">Search for papers</Link></div>}>Add one you want to read. You can attach its PDF afterwards.</Empty>}</Loaded>
@@ -64,11 +64,12 @@ const blank = { title: '', authors: [] as string[], year: null as number | null,
 export function PaperForm({ paper, done }: { paper?: Paper; done: (p: Paper) => void }) {
   const edit = useEdit<typeof blank>(paper ?? blank);
   const f = edit.form;
-  const [year, setYear] = useState(f.year ? String(f.year) : '');
+  const [written, setYear] = useState<string | null>(null);
+  const year = written ?? (f.year ? String(f.year) : '');
   const typedYear = readNumber(year);
   const badYear = typedYear === undefined || (typedYear !== null && (!Number.isInteger(typedYear) || typedYear < 1000 || typedYear > 2100));
-  const act = useAct((allow: boolean) => { const body: PaperInput = { ...(edit.changes as PaperInput), year: typedYear ?? null }; return paper ? research.savePaper(paper.id, { ...body, version: edit.base.version }) : research.addPaper({ ...body, kind: f.kind, title: f.title.trim(), ...(allow ? { allow_similar: true } : {}) }); }, { quiet: true, done: paper ? 'Paper saved' : 'Paper added', after: done });
-  const known = act.error instanceof ApiError && (act.error.code === 'duplicate' || act.error.code === 'similar') ? { similar: act.error.code === 'similar', text: act.error.message, id: (act.error.details as { id?: string } | undefined)?.id } : null;
+  const act = useAct((allow: boolean) => { const body: PaperInput = { ...(edit.changes as PaperInput), year: typedYear ?? null }; const more = allow ? { allow_similar: true } : {}; return paper ? research.savePaper(paper.id, { ...body, version: edit.base.version, ...more }) : research.addPaper({ ...body, kind: f.kind, title: f.title.trim(), ...more }); }, { quiet: true, done: paper ? 'Paper saved' : 'Paper added', after: done });
+  const known = act.error instanceof ApiError && (act.error.code === 'duplicate' || act.error.code === 'similar') ? { similar: act.error.code === 'similar', id: (act.error.details as { id?: string } | undefined)?.id } : null;
   const text = (key: 'doi' | 'arxiv_id' | 'url' | 'venue' | 'published_on') => ({ className: 'input', value: f[key] ?? '', onChange: (e: React.ChangeEvent<HTMLInputElement>) => edit.change({ [key]: e.target.value.trim() ? e.target.value : null }) });
   return (
     <form key={edit.base.version} className="stack" onSubmit={(e) => { e.preventDefault(); if (f.title.trim() && !badYear && !act.isPending) act.mutate(false); }}>
@@ -81,7 +82,7 @@ export function PaperForm({ paper, done }: { paper?: Paper; done: (p: Paper) => 
       <div className="rs-pair"><Field label="Published in"><input {...text('venue')} /></Field><Field label="Published on"><input {...text('published_on')} type="date" /></Field></div>
       <Field label="Abstract"><textarea className="input" rows={4} value={f.abstract ?? ''} onChange={(e) => edit.change({ abstract: e.target.value || null })} /></Field>
       <Field label="Topics" hint="One per line"><Lines value={f.topics} onChange={(topics) => edit.change({ topics })} /></Field>
-      {known ? <div className="note warn-edge stack" role="alert"><p>{known.text}</p><div className="row wrap">{known.id ? <Link className="btn sm" to={`/prism/library/${known.id}`}>Open that paper</Link> : null}{known.similar ? <Button small onClick={() => act.mutate(true)}>Add it anyway</Button> : null}</div></div> : <SaveError error={act.error} reload={() => { edit.reset(); act.reset(); setYear(paper?.year ? String(paper.year) : ''); }} />}
+      {known ? <div className="note warn-edge stack" role="alert"><p>{known.similar ? 'Your library has a paper with a similar title and the same first author. Check that it is not the same one.' : 'This paper is already in your library. It has the same DOI or arXiv ID.'}</p><div className="row wrap">{known.id ? <Link className="btn sm" to={`/prism/library/${known.id}`}>Open that paper</Link> : null}{known.similar ? <Button small onClick={() => act.mutate(true)}>{paper ? 'Save it anyway' : 'Add it anyway'}</Button> : null}</div></div> : <SaveError error={act.error} reload={() => { edit.reset(); act.reset(); setYear(null); }} />}
       <div><Button type="submit" variant="primary" why={!f.title.trim() ? 'Enter a title' : badYear ? 'Correct the year' : act.isPending && 'Saving'}>{paper ? 'Save paper' : 'Add paper'}</Button></div>
     </form>
   );

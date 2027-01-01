@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { type Alternative, type AlternativeKind, type Cell, type CellSource, type Column, type Decision, type FeatureState, intel, intelQ, type Matrix, type MatrixRow, type Price, type Snapshot, type SnapshotInput } from '@/api/intel';
 import { useHotkeys, useMedia, useParam } from '@/app/hooks';
 import { date, plural } from '@/ui/format';
 import { Button, Field, InlineError, Loaded, Overlay, SaveError } from '@/ui/kit';
-import { AddButton, badUrl, Confirm, Frame, Line, readNumber, scope, Source, today, useAct, useForm } from './shared';
+import { AddButton, badUrl, Confirm, Frame, Line, readNumber, scope, Source, STATE, today, useAct, useForm, Steps } from './shared';
 
 const KIND: Record<AlternativeKind, string> = { manual: 'What you do today', nothing: 'Do nothing', direct: 'Same purpose', substitute: 'Another way', built_in: 'Built into a tool you have' };
-const STATE: Record<FeatureState, string> = { observed: 'Does it', vendor_claimed: 'Says it does', contradicted: 'Sources disagree', unavailable: 'Does not', unknown: 'Unknown' };
 const OPTION: Record<FeatureState, string> = { observed: 'Does it, and I saw it', vendor_claimed: 'The vendor says it does', unavailable: 'Does not do it', contradicted: 'This page contradicts itself', unknown: 'Unknown, clear the cell' };
 /** Why a cell is empty. Nobody looked, the look failed, and nothing was written down are three different things. */
 const gap = (c: Column) => (c.snapshot ? 'Nothing recorded' : c.last_check?.check === 'failed' ? 'Could not be checked' : 'Not checked');
@@ -33,10 +32,10 @@ function Desk({ decision: d }: { decision: Decision }) {
         <div className="row"><Button small onClick={() => setForm('alternative')}>Add an alternative</Button><AddButton onClick={() => setForm('page')}>Save a page</AddButton></div></div>
       <Loaded query={matrix} lines={9}>{(m) => { const at = (key: string) => m.columns.find((c) => c.key === key); const fresh = made ? m.columns.find((c) => c.snapshot?.id === made) : undefined; const row = open && 'task' in open ? m.rows.find((r) => r.task === open.task) : undefined; const column = open && 'column' in open ? at(open.column) : undefined; const cell = row && column ? row.cells[m.columns.indexOf(column)] : undefined;
         return <>
-          {m.rows.length ? null : <p className="note rd-first">No task is compared yet. Save the text of a page, then mark the words that say what it can do.</p>}
+          {m.rows.length ? null : <Start matrix={m} open={setOpen} form={setForm} />}
           {phone ? <Pair matrix={m} open={setOpen} /> : <Wide matrix={m} open={setOpen} />}
           {column && cell && open?.kind === 'cell' ? <SourceCard column={column} cell={cell} task={open.task} change={() => setOpen({ ...open, kind: 'record' })} close={close} /> : null}
-          {column?.snapshot && open?.kind === 'record' ? <Overlay open onClose={close} kind="center wide" title={`${column.alternative.name}: ${open.task}`}><Record column={column} task={open.task} tasks={m.rows.map((r) => r.task)} old={cell} close={close} /></Overlay> : null}
+          {column?.snapshot && open?.kind === 'record' ? <Overlay open onClose={close} kind="center wide" title={open.task ? `${column.alternative.name}: ${open.task}` : `What ${column.alternative.name} can do`}><Record column={column} task={open.task} tasks={m.rows.map((r) => r.task)} old={cell} close={close} /></Overlay> : null}
           {fresh ? <Overlay open onClose={() => setMade(null)} kind="center wide" title={`What ${fresh.alternative.name} can do`}><Record column={fresh} task="" tasks={m.rows.map((r) => r.task)} old={undefined} close={() => setMade(null)} /></Overlay> : null}
           <Overlay open={form === 'page' || open?.kind === 'page'} onClose={close} kind="center wide" title="Save a page"><PageForm list={unique(m)} first={open?.kind === 'page' ? open.alternative : undefined} close={(s) => { close(); if (s?.check === 'ok') setMade(s.id); }} /></Overlay>
           <Overlay open={form === 'alternative'} onClose={close} title="Add an alternative"><AlternativeForm decision={d.id} alternative={null} close={close} /></Overlay>
@@ -46,12 +45,24 @@ function Desk({ decision: d }: { decision: Decision }) {
     </div>
   );
 }
+/** The way to the first row. The step that comes next has the button. */
+function Start({ matrix: m, open, form }: { matrix: Matrix; open: (next: Open) => void; form: (next: string) => void }) {
+  const others = m.columns.filter((c) => !['manual', 'nothing'].includes(c.alternative.kind));
+  const read = m.columns.find((c) => c.snapshot);
+  const next = read ? 2 : others.length ? 1 : 0;
+  const steps = [
+    ['Add an alternative', 'A tool with the same purpose, or a feature in a tool that you have.', <Button key="a" variant="primary" onClick={() => form('alternative')}>Add the first one</Button>],
+    ['Save a page about it', 'Paste what the page says. It is kept with its date, so that later changes show.', <Button key="p" variant="primary" onClick={() => form('page')}>Save its page</Button>],
+    ['Mark what it can do', 'Name a task and mark the words that prove it. That makes the first row.', <Button key="m" variant="primary" onClick={() => read && open({ kind: 'record', column: read.key, task: '' })}>Mark the words</Button>],
+  ] as const;
+  return <Steps title="Compare what exists with what you do today" next={next} steps={steps} />;
+}
 const unique = (m: Matrix) => [...new Map(m.columns.map((c) => [c.alternative.id, c.alternative])).values()];
 
 // ---- The matrix
 function Head({ column: c, open }: { column: Column; open: (next: Open) => void }) {
   return <><button type="button" className="rd-name" onClick={() => open({ kind: 'alternative', id: c.alternative.id })}>{c.alternative.name}</button>
-    <span>{c.snapshot ? scope(c.snapshot) : KIND[c.alternative.kind]}</span>
+    {c.snapshot || KIND[c.alternative.kind] !== c.alternative.name ? <span>{c.snapshot ? scope(c.snapshot) : KIND[c.alternative.kind]}</span> : null}
     <span>{c.snapshot ? <>Checked {date(c.snapshot.observed_on)}{c.snapshot.stale ? <b className="warn">, over 90 days ago</b> : null}</> : c.last_check ? null : 'Not checked yet'}</span>
     {c.last_check?.check === 'failed' ? <span className="bad">Check failed {date(c.last_check.observed_on)}</span> : null}</>;
 }
@@ -63,11 +74,12 @@ function CellButton({ row, column: c, cell, open }: { row: MatrixRow; column: Co
 const priceOf = (m: Matrix, c: Column) => m.prices.find((p) => p.column_key === c.key);
 /** With one known answer there is nothing to compare yet, and the empty cells already say so. */
 const several = (m: Matrix, r: MatrixRow) => r.cells.filter((c, i) => c.state !== 'unknown' && !['manual', 'nothing'].includes(m.columns[i]!.alternative.kind)).length > 1;
-const fair = (why: string[]) => (why.length ? `Not like for like. ${why.join('. ')}.` : null);
+/** The reasons once each. "Plan differs: A, B" and "Plan differs: B, A" are one, and an empty cell already says that it is not known. */
+const fair = (why: string[]) => { const once = new Map(why.filter((w) => !w.startsWith('Not known for ')).map((w) => { const [head, list] = w.split(': '); return [list ? `${head}: ${list.split(', ').toSorted().join(', ')}` : w, w]; })); return once.size ? `Not like for like. ${[...once.values()].join('. ')}.` : null; };
 function Wide({ matrix: m, open }: { matrix: Matrix; open: (next: Open) => void }) {
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="rd-matrix" tabIndex={0} role="region" aria-label="Comparison"><table>
+    <div className="rd-matrix" tabIndex={0} role="region" aria-label="Comparison"><table style={{ minWidth: 210 + 172 * m.columns.length }}>
       <thead><tr><th scope="col">Task</th>{m.columns.map((c) => <th key={c.key} scope="col"><Head column={c} open={open} /></th>)}</tr></thead>
       <tbody>{m.prices.length ? <tr><th scope="row"><span>Price</span>{fair(m.prices[0]!.why_not) ? <small>{fair([...new Set(m.prices.flatMap((p) => p.why_not))])}</small> : null}</th>{m.columns.map((c) => <td key={c.key} className="rd-price">{priceOf(m, c)?.shown ?? <span className="muted">{c.snapshot ? 'No price recorded' : gap(c)}</span>}</td>)}</tr> : null}
         {m.rows.map((r) => <tr key={r.task}><th scope="row"><button type="button" className="rd-name" onClick={() => open({ kind: 'task', task: r.task })}>{r.task}</button>{several(m, r) && fair(r.why_not) ? <small>{fair(r.why_not)}</small> : null}</th>{r.cells.map((cell, i) => <td key={m.columns[i]!.key}><CellButton row={r} column={m.columns[i]!} cell={cell} open={open} /></td>)}</tr>)}</tbody>
@@ -113,6 +125,12 @@ function Record({ column: c, task, tasks, old, close }: { column: Column; task: 
   const [f, setF] = useState({ page: old?.snapshot_id ?? c.snapshot!.id, task, state: old && old.state !== 'unknown' ? old.state : ('vendor_claimed' as FeatureState), text: old?.text ?? '' });
   const source = old?.sources.find((s) => s.snapshot_id === f.page);
   const [quote, setQuote] = useState<{ start: number; end: number; text: string } | null>(source?.quote ?? null);
+  /** The browser's own event, because React's misses a selection that is made with touch handles. */
+  const marking = useCallback((box: HTMLTextAreaElement | null) => {
+    const read = () => { const { selectionStart: a, selectionEnd: b, value } = box!; if (b > a) { const start = Array.from(value.slice(0, a)).length; const text = value.slice(a, b); setQuote({ start, end: start + Array.from(text).length, text }); } };
+    box?.addEventListener('select', read);
+    return () => box?.removeEventListener('select', read);
+  }, []);
   const act = useAct(() => intel.putFeature({ snapshot_id: f.page, task: f.task.trim(), state: f.state, text: f.text.trim(), quote: f.state === 'unknown' || !quote ? null : { start: quote.start, end: quote.end } }), { quiet: true, done: 'Cell saved', after: close });
   const why = act.isPending ? 'Saving' : !f.task.trim() ? 'Write the task' : f.state !== 'unknown' && !quote ? 'Mark the words on the page that say so' : null;
   return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}>
@@ -120,7 +138,7 @@ function Record({ column: c, task, tasks, old, close }: { column: Column; task: 
     <Loaded query={pages} lines={4}>{({ items }) => { const good = items.filter((s) => s.check === 'ok'); const page = good.find((s) => s.id === f.page); return <>
       {good.length > 1 ? <Field label="Page"><select className="input" value={f.page} onChange={(e) => { setF({ ...f, page: e.target.value }); setQuote(old?.sources.find((s) => s.snapshot_id === e.target.value)?.quote ?? null); }}>{good.map((s) => <option key={s.id} value={s.id}>{date(s.observed_on)}, {scope(s)}{s.page_version ? `, ${s.page_version}` : ''}{s.url ? `, ${s.url.replace(/^https?:\/\//, '')}` : ''}</option>)}</select></Field> : null}
       <div className="rd-two"><Field label="What the page says"><select className="input" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value as FeatureState })}>{Object.entries(OPTION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field><Line label="In a few words" value={f.text} onChange={(text) => setF({ ...f, text })} /></div>
-      {f.state === 'unknown' || !page ? null : <><Field label="Mark the words that say so" hint={f.state === 'unavailable' ? 'They must say that it is missing. If the page says nothing, it is unknown' : 'Use the mouse, or Shift and the arrow keys'}><textarea key={page.id} className="input" readOnly rows={7} value={page.text ?? ''} onSelect={(e) => { const { selectionStart: a, selectionEnd: b, value } = e.currentTarget; if (b > a) { const start = Array.from(value.slice(0, a)).length; const text = value.slice(a, b); setQuote({ start, end: start + Array.from(text).length, text }); } }} /></Field>
+      {f.state === 'unknown' || !page ? null : <><Field label="Mark the words that say so" hint={f.state === 'unavailable' ? 'They must say that it is missing. If the page says nothing, it is unknown' : 'Use the mouse, or Shift and the arrow keys'}><textarea key={page.id} className="input" readOnly rows={7} value={page.text ?? ''} ref={marking} /></Field>
         <p role="status">{quote ? <>Marked: <mark>{quote.text}</mark></> : <span className="muted">Nothing is marked yet</span>}</p></>}</>; }}</Loaded>
     <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={why}>{f.state === 'unknown' ? 'Clear the cell' : 'Save the cell'}</Button></div></form>;
 }
@@ -130,7 +148,7 @@ function TaskCard({ decision, row, close }: { decision: string; row: MatrixRow; 
   const act = useAct(() => intel.renameTask(decision, row.task, name.trim()), { quiet: true, done: 'Task renamed', after: close });
   const known = row.cells.filter((c) => c.state !== 'unknown').length;
   if (gone) return <Confirm title="Delete this row?" label="Delete the row" run={() => intel.deleteTask(decision, row.task)} close={close}><p>"{row.task}" and what you recorded in {plural(known, 'cell')} are removed. The saved pages stay.</p></Confirm>;
-  return <Overlay open onClose={close} title="Task"><form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim() && name.trim() !== row.task && !act.isPending) act.mutate(undefined); }}><Line label="Task" value={name} onChange={setName} /><p className="muted">{row.comparable ? 'The alternatives in this row are like for like.' : fair(row.why_not)}</p><InlineError error={act.error} /><div className="row"><Button type="submit" variant="primary" why={act.isPending ? 'Saving' : !name.trim() ? 'Write the task' : name.trim() === row.task && 'Nothing changed'}>Rename</Button><Button variant="danger" onClick={() => setGone(true)}>Delete the row</Button></div></form></Overlay>;
+  return <Overlay open onClose={close} title="Task"><form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim() && name.trim() !== row.task && !act.isPending) act.mutate(undefined); }}><Line label="Task" value={name} onChange={setName} /><p className="muted">{row.comparable ? 'The alternatives in this row are like for like.' : (fair(row.why_not) ?? `${row.why_not.join('. ')}.`)}</p><InlineError error={act.error} /><div className="row"><Button type="submit" variant="primary" why={act.isPending ? 'Saving' : !name.trim() ? 'Write the task' : name.trim() === row.task && 'Nothing changed'}>Rename</Button><Button variant="danger" onClick={() => setGone(true)}>Delete the row</Button></div></form></Overlay>;
 }
 
 // ---- Alternatives and pages

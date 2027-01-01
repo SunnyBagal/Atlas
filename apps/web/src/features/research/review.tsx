@@ -6,20 +6,20 @@ import { type Claim, type Evidence, type Paper, type Relation, research, researc
 import { useEdit } from '@/features/chief/shared';
 import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, SaveError } from '@/ui/kit';
 import { ClaimChoices, claimIn, ResultFields, resultIn } from './passage';
-import { BASIS, CLAIM, Confirm, FIELD, FIELDS, place, Share, STANCE, Suggest, useAct, useGo, writeSpot } from './shared';
+import { again, BASIS, CLAIM, Confirm, FIELD, FIELDS, place, Share, STANCE, Suggest, useAct, useGo, writeSpot } from './shared';
 
 type Show = (e: Evidence) => void;
 export const amount = (r: Pick<Result, 'value' | 'unit'>) => (r.value === null ? 'value unknown' : `${r.value}${r.unit === '%' ? '%' : r.unit ? ` ${r.unit}` : ''}`);
-export function ReviewPanel({ paper, show, jump }: { paper: Paper; show: Show; /** Is the text next to this panel? */ jump: boolean }) {
+export function ReviewPanel({ paper, version, show, jump }: { paper: Paper; /** The version on the screen. A new review is about it. */ version?: string; show: Show; /** Is the text next to this panel? */ jump: boolean }) {
   const query = useQuery(researchQ.reviews({ paper_id: paper.id }));
   const [params, go] = useGo();
-  const start = useAct(() => research.addReview(paper.id), { after: (r) => go({ review: r.id }) });
+  const start = useAct(() => research.addReview(paper.id, version), { after: (r) => go({ review: r.id }) });
   return <Loaded query={query} lines={6}>{({ items }) => {
     const r = items.find((x) => x.id === params.get('review')) ?? items.find((x) => x.status === 'draft') ?? items[0];
     if (!r) return <Empty title="No review yet" action={<Button variant="primary" why={start.isPending && 'Starting'} onClick={() => start.mutate(undefined)}>Start a review</Button>}>Write what the paper asks, what it claims and where it says so.</Empty>;
     const claim = r.claims.find((c) => c.id === params.get('claim'));
     return <>{items.length > 1 && !claim ? <select className="input" aria-label="Review" value={r.id} onChange={(e) => go({ review: e.target.value, claim: null })}>{items.map((x, i) => <option key={x.id} value={x.id}>Review {items.length - i}, {x.status}</option>)}</select> : null}
-      {claim ? <EvidencePanel key={claim.id} paper={paper} claim={claim} show={show} back={() => go({ claim: null, spot: null })} /> : <Sheet key={r.id} paper={paper} review={r} another={() => start.mutate(undefined)} inspect={(c) => { const first = c.evidence.find((e) => e.paper_id === paper.id); go({ claim: c.id, spot: first && jump ? writeSpot(first) : null }); }} show={show} />}</>;
+      {claim ? <EvidencePanel key={claim.id} paper={paper} claim={claim} show={show} back={() => go({ claim: null, spot: null })} /> : <Sheet key={r.id} paper={paper} review={r} another={() => start.mutate(undefined)} inspect={(c) => { const here = c.evidence.filter((e) => e.paper_id === paper.id); const first = here.find((e) => e.relation === 'supports') ?? here[0]; go({ claim: c.id, spot: first && jump ? writeSpot(first) : null }); }} show={show} />}</>;
   }}</Loaded>;
 }
 /** The signature of this page: a claim next to the words it rests on. */
@@ -36,6 +36,14 @@ function EvidencePanel({ paper, claim: c, show, back }: { paper: Paper; claim: C
     </div>
   );
 }
+/** The server counts claims and results ("Claim 2 needs ..."). The page has no numbers, so the words are shown instead. */
+export function openPoint(blocker: string, r: Pick<Review, 'claims' | 'results'>) {
+  const m = /^(Claim|Result) (\d+) (.+?)\.?$/.exec(blocker);
+  const claim = m?.[1] === 'Claim' ? r.claims[Number(m[2]) - 1] : undefined;
+  const name = claim?.text ?? (m?.[1] === 'Result' ? r.results[Number(m[2]) - 1]?.metric : undefined);
+  if (!m || !name) return blocker;
+  return `"${name}" ${m[3]}${claim?.missing_numbers.length && m[3]!.includes('numbers') ? `: ${claim.missing_numbers.join(', ')}` : ''}.`;
+}
 const count = (c: Claim, relation: Relation) => c.evidence.filter((e) => e.relation === relation).length;
 function Sheet({ paper, review: r, another, inspect, show }: { paper: Paper; review: Review; another: () => void; inspect: (c: Claim) => void; show: Show }) {
   const [open, setOpen] = useState<null | 'share' | 'claim' | { claim: Claim } | { result: Result } | { remove: Claim }>(null);
@@ -48,8 +56,8 @@ function Sheet({ paper, review: r, another, inspect, show }: { paper: Paper; rev
     <div className="stack loose">
       <div className="stack"><div className="row spread wrap"><div><h2>{final ? 'Final review' : 'Draft review'}</h2><p className="muted">Based on {BASIS[r.basis]}</p></div>
         <div className="row">{final ? <><Button small why={reopen.isPending && 'Opening'} onClick={() => reopen.mutate(undefined)}>Edit again</Button><Button small variant="primary" onClick={() => setOpen('share')}>Share</Button></> : <Button small variant="primary" why={r.blockers.length ? `${r.blockers.length} open ${r.blockers.length === 1 ? 'point' : 'points'}, listed below` : finish.isPending && 'Saving'} onClick={() => finish.mutate(undefined)}>Make final</Button>}</div></div>
-        <InlineError error={finish.error ?? reopen.error} />
-        {r.blockers.length ? <div className="note"><p>Before it can be final:</p><ul className="rs-dots">{r.blockers.map((b) => <li key={b}>{b}</li>)}</ul></div> : null}</div>
+        <InlineError error={again(finish.error ?? reopen.error)} />
+        {r.blockers.length ? <div className="note"><p>Before it can be final:</p><ul className="rs-dots">{r.blockers.map((b) => <li key={b}>{openPoint(b, r)}</li>)}</ul></div> : null}</div>
       <section className="stack"><div className="row spread"><h3>Claims</h3>{final ? null : <Button small onClick={() => setOpen('claim')}>Add claim</Button>}</div>
         {r.claims.length ? <ul className="rs-rows">{r.claims.map((c) => <li key={c.id} className="stack tight"><p className="muted">{c.by === 'authors' ? 'The authors say' : 'My view'}, {CLAIM[c.kind].toLowerCase()}</p><p className="rs-claimtext">{c.text}</p>
           <p><span className={STANCE[c.stance][1]}>{STANCE[c.stance][0]}</span><span className="muted">, {c.evidence.length ? [count(c, 'supports') ? `${count(c, 'supports')} for` : '', count(c, 'contradicts') ? `${count(c, 'contradicts')} against` : ''].filter(Boolean).join(', ') : 'no quote'}</span></p>
@@ -64,7 +72,7 @@ function Sheet({ paper, review: r, another, inspect, show }: { paper: Paper; rev
       {open === 'share' ? <Share kind="reviews" id={r.id} title={`Review of ${paper.title}`} close={() => setOpen(null)} /> : null}
       <Overlay open={open === 'claim' || (typeof open === 'object' && open !== null && 'claim' in open)} onClose={() => setOpen(null)} title={open === 'claim' ? 'Add claim' : 'Edit claim'} kind="sheet">{open === 'claim' ? <ClaimForm review={r} claim={null} close={() => setOpen(null)} /> : typeof open === 'object' && open && 'claim' in open ? <ClaimForm review={r} claim={open.claim} close={() => setOpen(null)} /> : null}</Overlay>
       <Overlay open={typeof open === 'object' && open !== null && 'result' in open} onClose={() => setOpen(null)} title="Edit result" kind="sheet">{typeof open === 'object' && open && 'result' in open ? <ResultForm review={r} result={open.result} close={() => setOpen(null)} /> : null}</Overlay>
-      <Confirm open={typeof open === 'object' && open !== null && 'remove' in open} close={() => setOpen(null)} title="Delete this claim?" label="Delete claim" pending={remove.isPending} error={remove.error} yes={() => { if (typeof open === 'object' && open && 'remove' in open) remove.mutate(open.remove.id); }}>Its links to the quotes are deleted too. The paper and its highlights stay.</Confirm>
+      <Confirm open={typeof open === 'object' && open !== null && 'remove' in open} close={() => setOpen(null)} title="Delete this claim?" label="Delete claim" pending={remove.isPending} error={again(remove.error)} yes={() => { if (typeof open === 'object' && open && 'remove' in open) remove.mutate(open.remove.id); }}>Its links to the quotes are deleted too. The paper and its highlights stay.</Confirm>
     </div>
   );
 }
@@ -99,7 +107,7 @@ function ClaimForm({ review: r, claim, close }: { review: Review; claim: Claim |
       <Field label="My judgement"><select className="input" value={c.stance} onChange={(e) => edit.change({ stance: e.target.value as Stance })}>{(Object.keys(STANCE) as Stance[]).map((s) => <option key={s} value={s}>{STANCE[s][0]}</option>)}</select></Field>
       <h3>Quotes</h3>
       {c.evidence.length ? <ul className="rs-rows">{c.evidence.map((e, i) => <li key={`${e.passage_id}${e.start}${e.end}`} className="stack tight"><blockquote className="rs-blockquote">{e.quote}</blockquote><span className="muted">{e.paper_title}, {place(e)}</span><div className="row"><select className="input" aria-label={`Quote ${i + 1}`} value={e.relation} onChange={(x) => evidence(i, { relation: x.target.value as Relation })}><option value="supports">supports the claim</option><option value="contradicts">contradicts the claim</option></select><Button small variant="plain" onClick={() => evidence(i, null)}>Remove</Button></div></li>)}</ul> : null}
-      <p className="muted">{c.evidence.length ? 'To add another quote, use Quote next to a passage, here or in another paper.' : c.by === 'authors' ? 'A claim of the authors needs a quote before the review can be final. Save it, then use Quote next to a passage.' : 'Your own view does not need a quote.'}</p>
+      <p className="muted">{c.evidence.length ? 'To add another quote, use Quote next to a passage, here or in another paper.' : c.by === 'authors' ? 'A claim of the authors needs a quote before the review can be final. Save it, then use Quote next to a passage.' : 'Your own view does not need a quote, unless it has a number.'}</p>
       <SaveError error={act.error} reload={close} /><div><Button type="submit" variant="primary" why={!c.text.trim() ? 'Write the claim' : act.isPending && 'Saving'}>Save claim</Button></div>
     </form>
   );

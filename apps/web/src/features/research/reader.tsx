@@ -42,10 +42,10 @@ function Desk({ paper: p }: { paper: Paper }) {
       <div className="rs-views" role="group" aria-label="View">{(Object.keys(VIEWS) as View[]).filter((v) => narrow || v !== 'text').map((v) => <Button key={v} small variant="plain" aria-pressed={view === v} onClick={() => go({ view: v, claim: null })}>{VIEWS[v]}</Button>)}</div>
       <div className="rs-desk">
         {version && (!narrow || view === 'text') ? <TextColumn key={version.id} paper={p} version={version} spot={spot} light={light === 'light'} /> : null}
-        {narrow && view === 'text' ? null : <aside className="rs-inspector" aria-label={VIEWS[view]}>{view === 'marks' ? <Marks paper={p.id} show={show} /> : view === 'paper' ? <About paper={p} /> : <ReviewPanel paper={p} show={show} jump={!narrow} />}</aside>}
+        {narrow && view === 'text' ? null : <aside className="rs-inspector" aria-label={VIEWS[view]}>{view === 'marks' ? <Marks paper={p.id} show={show} /> : view === 'paper' ? <About paper={p} /> : <ReviewPanel paper={p} version={version?.id} show={show} jump={!narrow} />}</aside>}
       </div>
-      <Upload open={form === 'pdf'} paper={p} close={() => go({ form: null }, true)} />
-      <AddPassage open={form === 'passage'} paper={p} close={() => go({ form: null }, true)} />
+      <Upload open={form === 'pdf'} paper={p} close={(version) => go(version ? { form: null, version, spot: null } : { form: null }, true)} />
+      <AddPassage open={form === 'passage'} paper={p} close={(made) => go(made ? { form: null, version: made.version_id, spot: null } : { form: null }, true)} />
     </div>
   );
 }
@@ -72,6 +72,9 @@ function TextColumn({ paper: p, version: v, spot, light }: { paper: Paper; versi
   const pages = v.pages ? Array.from({ length: v.pages }, (_, i) => i + 1) : [...new Set(items.flatMap((x) => (x.page === null ? [] : [x.page])))];
   const toPage = (n: number) => { setWords(''); requestAnimationFrame(() => document.getElementById(`page-${n}`)?.scrollIntoView({ block: 'start' })); };
   const state = v.extraction?.status;
+  // A PDF without text is not the version that is shown when there is an abstract, but its state belongs here.
+  const newest = p.versions.find((x) => x.file);
+  const other = newest && newest.id !== v.id && newest.extraction?.status !== 'ready' ? newest.extraction : null;
   const filled = new Set(items.map((x) => x.page));
   const empty = new Set(text.data ? pages.filter((n) => !filled.has(n)) : v.empty_pages);
   return <>
@@ -84,11 +87,12 @@ function TextColumn({ paper: p, version: v, spot, light }: { paper: Paper; versi
     <div className="rs-text" data-agent="prism" data-theme={light ? 'light' : undefined} data-scroll><div className="rs-sheet">
       {state === 'running' ? <div className="stack"><p role="status">Reading the PDF. This can take a minute.</p><Loading lines={5} /></div> : null}
       {state === 'failed' ? <p className="note bad-edge" role="alert">The PDF could not be read. {v.extraction!.reason}</p> : null}
+      {other?.status === 'running' ? <p className="note" role="status">Reading the new PDF. This can take a minute.</p> : other ? <p className="note bad-edge" role="alert">The newest PDF could not be read. {other.reason} You see {v.label} instead.</p> : null}
       {spot && text.data && !there ? <p className="note warn-edge" role="alert">The quoted passage is not in this version.</p> : null}
       <InlineError error={marks.error} />
       {state === 'running' ? null : <Loaded query={text} lines={10}>{() => !items.length ? <Empty title="No text stored" action={<div className="row wrap"><Button variant="primary" onClick={() => go({ form: 'pdf' })}>Add PDF</Button><Button onClick={() => go({ form: 'passage' })}>Add a passage by hand</Button></div>}>{p.abstract ? 'Only the abstract is known. To quote the paper, add its PDF or the passages you need.' : 'To quote this paper, add its PDF or the passages you need.'}</Empty> : <>
         {shown.map((x, i) => { const before = shown[i - 1]; const newPage = x.page !== before?.page; const newSection = x.section !== null && (x.section !== before?.section || newPage);
-          return <div key={x.id}>{newPage ? <p className="rs-pageno" id={x.page === null ? undefined : `page-${x.page}`}>{x.page === null ? 'Page unknown' : `Page ${x.page}`}</p> : null}{newSection ? <h2>{x.section}</h2> : null}<PassageText passage={x} marks={own.get(x.id) ?? NONE} active={spot?.passage === x.id ? spot : null} quote={quote} select={select} /></div>; })}
+          return <div key={x.id}>{newPage && !(x.page === null && v.access === 'abstract_only') ? <p className="rs-pageno" id={x.page === null ? undefined : `page-${x.page}`}>{x.page === null ? 'Page unknown' : `Page ${x.page}`}</p> : null}{newSection ? <h2>{x.section}</h2> : null}<PassageText passage={x} marks={own.get(x.id) ?? NONE} active={spot?.passage === x.id ? spot : null} quote={quote} select={select} /></div>; })}
         {q && !shown.length ? <p className="muted">No passage has these words.</p> : null}
         {text.data?.next_cursor ? <p className="muted">This paper is very long. Only its first {items.length.toLocaleString()} passages are shown.</p> : null}
         {q ? null : <div><Button small onClick={() => go({ form: 'passage' })}>Add a passage by hand</Button></div>}</>}</Loaded>}

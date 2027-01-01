@@ -4,6 +4,8 @@
 .rs-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } .rs-pair > * { min-width: 0; } .rs-ask { display: grid; grid-template-columns: minmax(0, 1fr) 88px auto; gap: 8px; align-items: end; } .rs-rate { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; } .rs-seed { max-width: 200px; }
 .rs-dots { margin-top: 4px; display: grid; gap: 4px; } .rs-dots > li { padding-left: 14px; position: relative; overflow-wrap: anywhere; } .rs-dots > li::before { content: ''; position: absolute; left: 2px; top: 0.68em; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
 .rs-bar { min-height: 32px; }
+/* Titles and addresses can be one very long word. */
+.rs-steps { overflow-wrap: anywhere; } .rs-title, .rs-option > span, .rs-lab .pick > span, .rs-head h1, .rs-head p, .rs-claim, .rs-lead, .rs-notebook h1, .rs-notebook .page-head p { min-width: 0; overflow-wrap: anywhere; } .rs-head > *, .rs-notebook .page-head > *, .rs-lab > *, .rs-lab .pick, .rs-option { min-width: 0; max-width: 100%; }
 
 .rs-found { display: flex; gap: 12px; align-items: flex-start; } .rs-found > input { width: 16px; height: 16px; margin-top: 3px; accent-color: var(--accent); flex: none; } .rs-gap { width: 16px; flex: none; }
 .rs-library { grid-template-columns: 220px minmax(0, 1fr); } .rs-filters { display: grid; gap: 20px; align-content: start; padding: 20px 12px; } .rs-filters h2 { font-size: 13px; color: var(--muted); font-weight: 500; padding: 0 10px 4px; min-height: 24px; }

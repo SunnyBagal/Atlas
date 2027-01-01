@@ -92,6 +92,8 @@ export const moving = (status: Run['status']) => status === 'queued' || status =
 export type PaperFilter = { q?: string; read?: string; collection_id?: string; topic?: string };
 export const researchQ = {
   papers: (f: PaperFilter = {}) => read<Page<Paper>>(['papers', f], `/papers${query({ ...f, limit: 200 })}`),
+  /** For names, counts and choices. The list itself shows its first 200. */
+  allPapers: () => read<Page<Paper>>(['papers', 'all'], '/papers?limit=1000'),
   /** Asks again while a PDF is being read. */
   paper: (id: string) => queryOptions({ ...read<Paper>(['paper', id], `/papers/${id}`), refetchInterval: (q) => (q.state.data && reading(q.state.data as Paper) ? SOON : false) }),
   /** A whole version. Evidence can be anywhere in it, so all pages of the list are read, up to 4,000 passages. */
@@ -122,7 +124,7 @@ export const researchQ = {
 };
 export const research = {
   addPaper: (body: PaperInput & { title: string; allow_similar?: boolean }) => post<Paper>('/papers', body),
-  savePaper: (id: string, body: PaperInput & { version: number }) => patch<Paper>(`/papers/${id}`, body),
+  savePaper: (id: string, body: PaperInput & { version: number; allow_similar?: boolean }) => patch<Paper>(`/papers/${id}`, body),
   deletePaper: (id: string) => drop(`/papers/${id}`),
   merge: (id: string, other_id: string) => post<Paper>(`/papers/${id}/merge`, { other_id }),
   unmerge: (id: string, version_id: string) => post<Paper>(`/papers/${id}/unmerge`, { version_id }),
@@ -141,7 +143,8 @@ export const research = {
   annotate: (body: { passage_id: string; start: number; end: number; note: string; colour: Colour }) => post<Annotation>('/annotations', body),
   saveAnnotation: (id: string, body: { version: number; note: string; colour: Colour }) => patch<Annotation>(`/annotations/${id}`, body),
   deleteAnnotation: (id: string) => drop(`/annotations/${id}`),
-  addReview: (paper: string) => post<Review>(`/papers/${paper}/reviews`, {}),
+  /** Without a version the server takes the newest one with text. */
+  addReview: (paper: string, version_id?: string) => post<Review>(`/papers/${paper}/reviews`, { version_id }),
   saveReview: (id: string, body: Partial<Record<ReviewField, string>> & { version: number; results?: ResultInput[] }) => patch<Review>(`/reviews/${id}`, body),
   finalReview: (r: Review) => post<Review>(`/reviews/${r.id}/final`, { version: r.version }),
   reopenReview: (r: Review) => post<Review>(`/reviews/${r.id}/reopen`, { version: r.version }),

@@ -470,6 +470,10 @@ async def test_mvp(client, monkeypatch):
                 and "contradicts" in text
                 and "10 ms" in text
             )
+            assert text.startswith("# Review: ") and "**Method:** Time a step" in text
+        else:
+            assert text.startswith("# Plan: Synthetic replication\n")
+            assert "**Wrong if:** No change" in text and "**Seeds:** 0" in text
     async with engine.begin() as db:
         for fn, key in [
             (output.paper_context, ids[0]),
@@ -813,3 +817,27 @@ async def test_search_and_suggestion_retry(client, monkeypatch):
     await process(await retry_run(c, work["run"]))
     item = await api(c, "suggestions/" + work["suggestion"]["id"])
     assert item["status"] == "ready" and item["items"] and not item["reason"]
+
+
+async def test_an_experiment_that_never_ran_is_not_finished(client):
+    c = client
+    path = "experiments/" + (await api(c, "experiments", PLAN))["id"]
+    await api(c, path + "/lock", {"version": 1})
+    await api(c, path + "/runs", {"outcome": "not_run", "note": "No time"})
+    version = (await api(c, path, method="GET"))["version"]
+    body = {"version": version, "finding": "It works"}
+    await api(c, path + "/finish", body, status=409)
+    await api(c, path + "/runs", {"outcome": "inconclusive"})
+    body["version"] = (await api(c, path, method="GET"))["version"]
+    assert (await api(c, path + "/finish", body))["status"] == "finished"
+
+
+def test_shared_text_hides_nothing():
+    from atlas.agents.prism import shared
+
+    key = "sk-" + "a1B2c3D4" * 4
+    text = shared.line(f"[safe](http://x.test) <b>a_b</b> | {key}\n# Title\n- item")
+    assert "\n" not in text and key not in text
+    assert text.startswith("\\[safe\\](http://x.test) \\<b\\>a\\_b\\</b\\> \\|")
+    assert "\\# Title - item" in text
+    assert [shared.number(x) for x in (12.0, 0.1, 3)] == ["12", "0.1", "3"]

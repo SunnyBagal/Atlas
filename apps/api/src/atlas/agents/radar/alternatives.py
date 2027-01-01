@@ -132,7 +132,7 @@ async def delete_alternative(id: UUID, db: DB):
     if await first(
         db, "select id from intel.plan_snapshots where alternative_id=:i limit 1", i=id
     ):
-        conflict("Delete its snapshots first", "has_sources")
+        conflict("Delete its saved pages first", "has_sources")
     await execute(db, "delete from intel.alternatives where id=:i", i=id)
     await s.log(db, "deleted", "alternative", id)
 
@@ -206,9 +206,7 @@ async def add_snapshot(body: m.IntelSnapshotInput, db: DB):
         h=data["sha256"],
     )
     if old:
-        s.refuse(
-            409, "duplicate", "This snapshot is already saved", {"id": str(old["id"])}
-        )
+        s.refuse(409, "duplicate", "This page is already saved", {"id": str(old["id"])})
     p = await s.insert(db, "plan_snapshots", data)
     await refresh_changes(db, decision["id"], body.alternative_id)
     await s.log(db, "created", "snapshot", p["id"])
@@ -223,7 +221,7 @@ async def delete_snapshot(id: UUID, db: DB):
     if await first(
         db, "select id from intel.memo_snapshots where snapshot_id=:i limit 1", i=id
     ):
-        conflict("A memo is based on this snapshot", "in_use")
+        conflict("A memo is based on this page", "in_use")
     await one(db, "delete from intel.plan_snapshots where id=:i returning id", i=id)
     await refresh_changes(db, p["decision_id"], p["alternative_id"])
     await s.remember(

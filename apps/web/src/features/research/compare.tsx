@@ -9,7 +9,7 @@ export default function Compare() {
   const [params, go] = useGo();
   const ids = [...new Set((params.get('reviews') ?? '').split(',').filter(Boolean))].slice(0, 6);
   const reviews = useQuery(researchQ.reviews());
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   const title = (id: string) => papers.data?.items.find((p) => p.id === id)?.title ?? 'Paper';
   const toggle = (id: string) => go({ reviews: (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]).join(',') || null }, true);
   const choose = (list: NonNullable<typeof reviews.data>['items']) => <fieldset className="stack"><legend className="sr">Reviews</legend>{list.map((r) => <label key={r.id} className="check rs-option"><input type="checkbox" checked={ids.includes(r.id)} disabled={!ids.includes(r.id) && ids.length >= 6} onChange={() => toggle(r.id)} /><span>{title(r.paper_id)}<span className="muted rs-below">{r.status === 'final' ? 'Final review' : 'Draft'}, based on {BASIS[r.basis]}</span></span></label>)}</fieldset>;

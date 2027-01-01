@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { type Paper, research, researchQ, type Triage, type TriagePart } from '@/api/research';
-import { date, dateTime } from '@/ui/format';
-import { Button, Field, InlineError, Overlay, toastError } from '@/ui/kit';
+import { ApiError } from '@/api/client';
+import { type Paper, type Passage, research, researchQ, type Triage, type TriagePart } from '@/api/research';
+import { date, dateTime, plural } from '@/ui/format';
+import { Button, Field, InlineError, Overlay, toast, toastError } from '@/ui/kit';
 import { PaperForm } from './library';
 import { ACCESS, BASIS, Confirm, identity, PUBLICATION, score, useAct } from './shared';
 
@@ -36,15 +37,22 @@ export function About({ paper: p }: { paper: Paper }) {
       <Overlay open={open === 'edit'} onClose={close} title="Edit paper" kind="sheet"><PaperForm paper={p} done={close} /></Overlay>
       <Overlay open={open === 'rate'} onClose={close} title="Rate this paper" kind="sheet"><Rate paper={p} close={close} /></Overlay>
       <Overlay open={open === 'merge'} onClose={close} title="Join with another paper"><Merge paper={p} close={close} /></Overlay>
-      <Confirm open={open === 'delete'} close={close} title="Delete this paper?" label="Delete paper" pending={remove.isPending} error={remove.error} yes={() => remove.mutate(undefined)}>Its text, highlights and draft reviews are deleted too. This cannot be undone. A paper that a final review, an experiment or another review uses is kept.</Confirm>
+      <Confirm open={open === 'delete'} close={close} title="Delete this paper?" label="Delete paper" pending={remove.isPending} error={inUse(remove.error)} yes={() => remove.mutate(undefined)}>Its text, highlights and draft reviews are deleted too. This cannot be undone. A paper that a final review, an experiment or another review uses is kept.</Confirm>
     </div>
   );
+}
+/** Says what keeps the paper, in the order in which the owner can undo it. */
+function inUse(error: unknown) {
+  if (!(error instanceof ApiError) || error.code !== 'in_use') return error;
+  const n = (error.details ?? {}) as Record<string, number | undefined>;
+  const list = ([['reviews', 'final review'], ['citations', 'saved quote'], ['experiments', 'experiment'], ['merged', 'joined paper'], ['shares', 'shared review']] as const).flatMap(([key, name]) => (n[key] ? [plural(n[key], name)] : []));
+  return new Error(`This paper is kept, because it is still in use${list.length ? `: ${list.join(', ')}` : ''}.`);
 }
 const none = { score: null, reason: '' };
 function Rate({ paper: p, close }: { paper: Paper; close: () => void }) {
   const [form, setForm] = useState<Pick<Triage, TriagePart>>(() => ({ relevance: p.triage?.relevance ?? none, rigor: p.triage?.rigor ?? none, novelty: p.triage?.novelty ?? none, reproducible: p.triage?.reproducible ?? none }));
   const [checked, setChecked] = useState(p.triage?.checked ?? []);
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   const act = useAct(() => research.triage(p.id, { ...form, checked }), { quiet: true, done: 'Rating saved', after: close });
   const why = PARTS.some((k) => form[k].score !== null && !form[k].reason.trim()) ? 'Give a reason for each score' : form.novelty.score !== null && !checked.length ? 'Choose the papers you compared it with' : act.isPending && 'Saving';
   const others = papers.data?.items.filter((x) => x.id !== p.id) ?? [];
@@ -53,32 +61,34 @@ function Rate({ paper: p, close }: { paper: Paper; close: () => void }) {
       <p className="muted">Atlas has {BASIS[p.access === 'full_text' ? 'full_text' : p.access === 'abstract_only' ? 'abstract' : 'metadata']} of this paper, and the rating is marked with that. There is a total only when all four parts are rated.</p>
       {PARTS.map((k) => <fieldset key={k} className="field"><legend>{PART[k][0]}</legend><small>{PART[k][1]}</small>
         <div className="rs-rate"><select className="input" aria-label={`${PART[k][0]} score`} value={form[k].score ?? ''} onChange={(e) => setForm({ ...form, [k]: { ...form[k], score: e.target.value === '' ? null : Number(e.target.value) } })}><option value="">not rated</option>{[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n} of 3</option>)}</select><input className="input" aria-label={`${PART[k][0]} reason`} placeholder="Reason" value={form[k].reason} onChange={(e) => setForm({ ...form, [k]: { ...form[k], reason: e.target.value } })} /></div>
-        {k === 'novelty' ? <details><summary className="link">Compared with {checked.length === 1 ? '1 paper' : `${checked.length} papers`}</summary><div className="stack tight">{others.length ? others.map((o) => <label key={o.id} className="check"><input type="checkbox" checked={checked.includes(o.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, o.id] : checked.filter((x) => x !== o.id))} />{o.title}</label>) : <p className="muted">There is no other paper in your library.</p>}</div></details> : null}</fieldset>)}
+        {k === 'novelty' ? <details><summary className="link">Compared with {checked.length === 1 ? '1 paper' : `${checked.length} papers`}</summary><div className="stack tight">{others.length ? others.map((o) => <label key={o.id} className="check"><input type="checkbox" checked={checked.includes(o.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, o.id] : checked.filter((x) => x !== o.id))} /><span className="rs-title">{o.title}</span></label>) : <p className="muted">There is no other paper in your library.</p>}</div></details> : null}</fieldset>)}
       <InlineError error={act.error} /><div><Button type="submit" variant="primary" why={why}>Save rating</Button></div>
     </form>
   );
 }
 function Merge({ paper: p, close }: { paper: Paper; close: () => void }) {
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   const [other, setOther] = useState('');
   const act = useAct(() => research.merge(p.id, other), { quiet: true, done: 'Joined', gone: other, after: close });
   return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (other && !act.isPending) act.mutate(undefined); }}><p>Use this when the same work is in your library twice, for example as preprint and article. Both texts stay as versions of this paper, and you can separate them again.</p><Field label="The other paper"><select className="input" value={other} onChange={(e) => setOther(e.target.value)}><option value="">Choose</option>{papers.data?.items.filter((x) => x.id !== p.id).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></Field><InlineError error={act.error} /><div><Button type="submit" variant="primary" why={!other && 'Choose a paper'}>Join</Button></div></form>;
 }
 
-const MAX = 30 * 1024 * 1024;
-export function Upload({ open, paper, close }: { open: boolean; paper: Paper; close: () => void }) {
-  return <Overlay open={open} onClose={close} title="Add PDF"><UploadForm paper={paper} close={close} /></Overlay>;
+/** The server counts 30 MB as 30,000,000 bytes. */
+const MAX = 30_000_000;
+export function Upload({ open, paper, close }: { open: boolean; paper: Paper; close: (version?: string) => void }) {
+  return <Overlay open={open} onClose={() => close()} title="Add PDF"><UploadForm paper={paper} close={close} /></Overlay>;
 }
-function UploadForm({ paper, close }: { paper: Paper; close: () => void }) {
+function UploadForm({ paper, close }: { paper: Paper; close: (version?: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const act = useAct(() => research.uploadPdf(paper.id, file!), { quiet: true, after: close });
+  // The same file is stored once. If it was read before, there is nothing to wait for.
+  const act = useAct(() => research.uploadPdf(paper.id, file!), { quiet: true, after: (out) => { if (out.run.status === 'succeeded') toast('This PDF is already stored and read'); close(out.paper.versions.find((v) => v.extraction?.run_id === out.run.id)?.id); } });
   const why = !file ? 'Choose a PDF' : file.size > MAX ? 'The PDF has more than 30 MB' : act.isPending && 'Saving';
   return <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) act.mutate(undefined); }}><Field label="PDF" hint="At most 30 MB. It stays on this computer."><input className="input" type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field><p className="muted">Atlas reads the text page by page. Scanned pages have no text, and tables and formulas can lose their form, so check a quote against the PDF.</p><InlineError error={act.error} /><div><Button type="submit" variant="primary" why={why}>Add PDF</Button></div></form>;
 }
-export function AddPassage({ open, paper, close }: { open: boolean; paper: Paper; close: () => void }) {
-  return <Overlay open={open} onClose={close} title="Add a passage"><PassageForm paper={paper} close={close} /></Overlay>;
+export function AddPassage({ open, paper, close }: { open: boolean; paper: Paper; close: (made?: Passage) => void }) {
+  return <Overlay open={open} onClose={() => close()} title="Add a passage"><PassageForm paper={paper} close={close} /></Overlay>;
 }
-function PassageForm({ paper, close }: { paper: Paper; close: () => void }) {
+function PassageForm({ paper, close }: { paper: Paper; close: (made?: Passage) => void }) {
   const [form, setForm] = useState({ text: '', page: '', section: '' });
   const page = form.page.trim() ? Number(form.page) : null;
   const bad = page !== null && (!Number.isInteger(page) || page < 1);

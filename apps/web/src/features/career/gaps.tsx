@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { career, cq, type Gap } from '@/api/career';
+import { approvalPage } from '@/app/names';
 import { plural } from '@/ui/format';
 import { Button, Empty, Field, InlineError, Loaded, Overlay } from '@/ui/kit';
 import { ReqState } from './shared';
@@ -31,7 +32,7 @@ function AskForge({ gap, onClose }: { gap: Gap; onClose: () => void }) {
   const [note, setNote] = useState(`${plural(gap.required, 'saved job')} ${gap.required === 1 ? 'requires' : 'require'} ${gap.skill}.`);
   const ask = useMutation({ mutationFn: () => career.requestGap({ skill: gap.skill, note: note.trim() }), onSuccess: () => { for (const key of ['approvals', 'handoffs', 'notifications', 'home']) void client.invalidateQueries({ queryKey: [key] }); } });
   return (
-    <Overlay title={`Learn ${gap.skill}`} open onClose={onClose}>{ask.isSuccess ? <div className="stack"><p>The request is ready. Forge sees it after you approve it.</p><div className="row"><Button variant="primary" onClick={() => void navigate('/approvals')}>Review the request</Button><Button variant="plain" onClick={onClose}>Later</Button></div></div> : (
+    <Overlay title={`Learn ${gap.skill}`} open onClose={onClose}>{ask.isSuccess ? <div className="stack"><p>The request is ready. Forge sees it after you approve it.</p><div className="row"><Button variant="primary" onClick={() => void navigate(approvalPage(ask.data?.approval_id))}>Review the request</Button><Button variant="plain" onClick={onClose}>Later</Button></div></div> : (
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!ask.isPending) ask.mutate(); }}><Field label="Note for Forge" hint="Forge gets the skill and this note, not your jobs or résumé."><textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field><InlineError error={ask.error} /><div><Button type="submit" variant="primary" why={ask.isPending && 'Asking'}>Ask Forge</Button></div></form>)}</Overlay>
   );
 }

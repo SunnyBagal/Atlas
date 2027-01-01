@@ -6,12 +6,12 @@ from uuid import UUID
 from fastapi import APIRouter
 
 from atlas.core.auth import Once
-from atlas.core.db import DB, conflict, encode
+from atlas.core.db import DB, conflict, rows
 from atlas.core.models import Artifact, Handoff, Transfer
 from atlas.core.records import artifact, transfer
 from atlas.core.secrets import mask
 
-from . import citations, lab, library, reviews
+from . import citations, lab, library, reviews, shared
 from . import models as m
 from . import store as s
 
@@ -59,10 +59,8 @@ async def export(body: m.PrismExport, db: DB, once: Once):
     )
 
 
-async def handoff(db, body, once, title, kind, data):
-    item = await artifact(
-        db, "prism", kind, title, encode(clean(data)), None, mime="application/json"
-    )
+async def handoff(db, body, once, title, kind, text):
+    item = await artifact(db, "prism", kind, title, text, None)
     return await transfer(
         db,
         Transfer(
@@ -96,7 +94,7 @@ async def share_review(id: UUID, body: m.PrismShare, db: DB, once: Once):
         once,
         "PRISM review · " + mask(data["paper"]["title"])[:100],
         "paper_review",
-        data,
+        shared.review(data),
     )
     await s.insert(db, "shares", review_id=id, handoff_id=result["id"])
     return result
@@ -111,8 +109,18 @@ async def share_plan(id: UUID, body: m.PrismShare, db: DB, once: Once):
     data = m.PrismExperiment.model_validate(p).model_dump(
         mode="json", exclude={"runs", "finding", "blockers"}
     )
+    refs = await rows(
+        db,
+        "select title from research.papers where id=any(cast(:ids as uuid[])) order by title,id",
+        ids=p["paper_ids"],
+    )
     return await handoff(
-        db, body, once, "PRISM plan · " + mask(p["title"])[:100], "experiment", data
+        db,
+        body,
+        once,
+        "PRISM plan · " + mask(p["title"])[:100],
+        "experiment",
+        shared.plan(data, refs),
     )
 
 

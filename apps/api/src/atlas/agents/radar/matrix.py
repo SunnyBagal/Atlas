@@ -196,7 +196,7 @@ def differences(shown: list[Column]) -> list[str]:
             found.append(f"{label} is not known everywhere")
         known = dict.fromkeys(v for v in values if v is not None)
         if len({same(v) for v in known}) > 1:
-            found.append(f"{label} differs: {', '.join(known)}"[:300])
+            found.append(f"{label} differs: {', '.join(sorted(known))}"[:300])
     dates = [s.observed_on for _, s in pages]
     if dates and (max(dates) - min(dates)).days > MOST_DAYS:
         found.append(f"Checked more than {MOST_DAYS} days apart")

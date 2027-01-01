@@ -8,7 +8,7 @@ import { useEdit } from '@/features/chief/shared';
 import { dateTime, plural } from '@/ui/format';
 import { Button, Empty, Field, InlineError, Loaded, Loading, Overlay, SaveError } from '@/ui/kit';
 import { Code } from '@/ui/markdown';
-import { Options, readNumber, Share, useAct, useSettled } from './shared';
+import { again, Options, readNumber, Share, useAct, useSettled } from './shared';
 
 const STATUS: Record<Experiment['status'], string> = { design: 'Design', locked: 'Plan locked', finished: 'Finished', abandoned: 'Stopped' };
 export const OUTCOME: Record<Outcome, string> = { success: 'Success rule met', failure: 'Failure rule met', inconclusive: 'Inconclusive', not_run: 'Not run' };
@@ -22,7 +22,7 @@ export default function Lab() {
   const [form, setForm] = useParam('form');
   const navigate = useNavigate();
   return (
-    <div className="split"><div><div className="pick-head"><h2>Experiments</h2><Button small onClick={() => setForm('new')}><Plus />Plan</Button></div>
+    <div className="split rs-lab"><div>{id ? null : <h1 className="sr">Lab</h1>}<div className="pick-head"><h2>Experiments</h2><Button small onClick={() => setForm('new')}><Plus />Plan</Button></div>
       <Loaded query={list} lines={5}>{({ items }) => <>{items.map((e) => <Link key={e.id} className="pick" aria-current={e.id === id} to={`/prism/lab/${e.id}`}><span>{e.title}</span><span className="muted">{STATUS[e.status]}, {ran(e) ? plural(ran(e), 'run') : 'not run'}</span></Link>)}</>}</Loaded></div>
       {id ? <Loaded query={item} lines={9}>{(e) => <Notebook key={e.id} experiment={e} />}</Loaded> : list.data ? <Empty title={list.data.items.length ? 'Choose an experiment' : 'No experiment yet'} action={list.data.items.length ? null : <Button variant="primary" onClick={() => setForm('new')}>Plan an experiment</Button>}>{list.data.items.length ? 'Its plan, runs and finding open here.' : 'Write what you expect and what would prove you wrong, before you run anything.'}</Empty> : <span />}
       <Overlay open={form === 'new'} onClose={() => setForm(null)} title="Plan an experiment"><NewPlan done={(e) => void navigate(`/prism/lab/${e.id}`)} /></Overlay></div>
@@ -39,22 +39,25 @@ const PLAN: [keyof Plan, string, string][] = [
   ['falsified_by', 'Wrong if', 'The result that would prove the hypothesis wrong'], ['metric', 'Metric', 'What you measure, with its unit'], ['baselines', 'Compared with', 'The simplest thing it must beat'], ['controls', 'Controls', 'What you keep the same'], ['data_source', 'Data', 'Where the data comes from'],
   ['analysis_plan', 'Analysis', 'How you turn the measurements into an answer'], ['success_rule', 'Success rule', 'Decided before the run'], ['failure_rule', 'Failure rule', 'Decided before the run'],
 ];
+const LABEL: Record<string, string> = { hypothesis: 'Hypothesis', ...Object.fromEntries(PLAN.map(([key, label]) => [key, label])) };
+/** The server names the field ("Add falsified by."). The page uses the label that the form has. */
+export const toWrite = (blocker: string) => { const label = LABEL[/^Add (.+)\.$/.exec(blocker)?.[1]?.replaceAll(' ', '_') ?? '']; return label ? `Fill in "${label}".` : blocker; };
 type Panel = 'plan' | 'lock' | 'deviation' | 'record' | 'code' | 'finish' | 'abandon' | 'share';
 function Notebook({ experiment: e }: { experiment: Experiment }) {
   const [open, setOpen] = useState<Panel | null>(null);
   const close = () => setOpen(null);
   useSettled(e.runs.some((r) => moving(r.status)));
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   useSubject('experiment', e.id, `the experiment ${e.title}`);
   const locked = e.status === 'locked'; const ended = e.status === 'finished' || e.status === 'abandoned';
   const decided = e.runs.some((r) => r.outcome && r.outcome !== 'not_run');
   return (
     <article className="page rs-notebook">
-      <div className="page-head"><div><h1>{e.title}</h1><p>{STATUS[e.status]}{e.estimate_minutes === null ? '' : `, about ${e.estimate_minutes} min`}</p></div><div className="row wrap">{e.status === 'design' ? <><Button onClick={() => setOpen('plan')}>Edit plan</Button><Button variant="primary" why={e.blockers[0]} onClick={() => setOpen('lock')}>Lock plan</Button></> : null}{e.plan_sha256 ? <Button onClick={() => setOpen('share')}>Share</Button> : null}</div></div>
+      <div className="page-head"><div><h1>{e.title}</h1><p>{STATUS[e.status]}{e.estimate_minutes === null ? '' : `, about ${e.estimate_minutes} min`}</p></div><div className="row wrap">{e.status === 'design' ? <><Button onClick={() => setOpen('plan')}>Edit plan</Button><Button variant="primary" why={e.blockers[0] && toWrite(e.blockers[0])} onClick={() => setOpen('lock')}>Lock plan</Button></> : null}{locked ? <Button onClick={() => setOpen('share')}>Share</Button> : null}</div></div>
       <ol className="rs-steps">
         <li><h2>Hypothesis</h2>{e.hypothesis ? <p className="rs-lead">{e.hypothesis}</p> : <p className="muted">Not written</p>}{e.paper_ids.length ? <p className="muted">From {e.paper_ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<Link className="link" to={`/prism/library/${id}`}>{papers.data?.items.find((p) => p.id === id)?.title ?? 'a paper'}</Link></span>)}</p> : null}</li>
         <li><h2>Design</h2><dl className="rs-plan">{PLAN.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{String(e[k]) || <span className="muted">Not written</span>}</dd></div>)}<div><dt>Seeds</dt><dd>{e.seeds.join(', ') || <span className="muted">None</span>}</dd></div></dl>
-          {e.status === 'design' && e.blockers.length ? <div className="note"><p>Before you can lock the plan:</p><ul className="rs-dots">{e.blockers.map((b) => <li key={b}>{b}</li>)}</ul></div> : null}
+          {e.status === 'design' && e.blockers.length ? <div className="note"><p>Before you can lock the plan:</p><ul className="rs-dots">{e.blockers.map((b) => <li key={b}>{toWrite(b)}</li>)}</ul></div> : null}
           {e.plan_sha256 ? <p className="muted">The plan is locked with the checksum <code title={e.plan_sha256}>{e.plan_sha256.slice(0, 12)}</code>. Changes are recorded as deviations.</p> : null}
           {e.deviations.length ? <><h3>Deviations</h3><ul className="rs-rows">{e.deviations.map((d) => <li key={d.at + d.text}><p>{d.text}</p><p className="muted">{dateTime(d.at)}</p></li>)}</ul></> : null}{locked ? <div><Button small onClick={() => setOpen('deviation')}>Record a deviation</Button></div> : null}</li>
         <li><h2>Runs</h2>{e.runs.length ? <ul className="rs-rows">{e.runs.map((r) => <Run key={r.id} run={r} open={locked} />)}</ul> : <p className="rs-notrun">Not run. {e.status === 'design' ? 'Lock the plan first, so that the result cannot change it.' : e.status === 'abandoned' ? 'This experiment stopped before its first run.' : 'There is no result yet.'}</p>}
@@ -77,11 +80,11 @@ function Notebook({ experiment: e }: { experiment: Experiment }) {
 function Say({ label, field, act: save, close, children }: { label: string; field?: string; act: (text: string) => Promise<unknown>; close: () => void; children?: React.ReactNode }) {
   const [text, setText] = useState('');
   const act = useAct(() => save(text.trim()), { quiet: true, after: close });
-  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if ((!field || text.trim()) && !act.isPending) act.mutate(undefined); }}>{children ? <p>{children}</p> : null}{field ? <Field label={field}><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field> : null}<InlineError error={act.error} /><div><Button type="submit" variant="primary" why={field && !text.trim() ? 'Write it first' : act.isPending && 'Saving'}>{label}</Button></div></form>;
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); if ((!field || text.trim()) && !act.isPending) act.mutate(undefined); }}>{children ? <p>{children}</p> : null}{field ? <Field label={field}><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field> : null}<InlineError error={again(act.error)} /><div><Button type="submit" variant="primary" why={field && !text.trim() ? 'Write it first' : act.isPending && 'Saving'}>{label}</Button></div></form>;
 }
 function PlanForm({ experiment, close }: { experiment: Experiment; close: () => void }) {
   const edit = useEdit(experiment); const f = edit.form;
-  const papers = useQuery(researchQ.papers());
+  const papers = useQuery(researchQ.allPapers());
   const [seeds, setSeeds] = useState(f.seeds.join(', ')); const [minutes, setMinutes] = useState(f.estimate_minutes === null ? '' : String(f.estimate_minutes));
   const list = seeds.split(/[\s,]+/).filter(Boolean).map(Number); const time = readNumber(minutes);
   const badSeeds = list.some((n) => !Number.isInteger(n) || n < 0); const badTime = time === undefined || (time !== null && (!Number.isInteger(time) || time < 1));
@@ -92,7 +95,7 @@ function PlanForm({ experiment, close }: { experiment: Experiment; close: () => 
       <Field label="Title"><input className="input" value={f.title} onChange={(e) => edit.change({ title: e.target.value })} /></Field><Field label="Hypothesis"><textarea className="input" rows={3} value={f.hypothesis} onChange={(e) => edit.change({ hypothesis: e.target.value })} /></Field>
       {PLAN.map(([k, label, hint]) => <Field key={k} label={label} hint={hint}><textarea className="input" rows={2} value={String(f[k])} onChange={(e) => edit.change({ [k]: e.target.value })} /></Field>)}
       <div className="rs-pair"><Field label="Seeds" hint={badSeeds ? 'Whole numbers, with commas' : 'For example 1, 2, 3'}><input className="input" aria-invalid={badSeeds} value={seeds} onChange={(e) => setSeeds(e.target.value)} /></Field><Field label="Time in minutes" hint={badTime ? 'Enter a whole number' : 'Empty if unknown'}><input className="input" inputMode="numeric" aria-invalid={badTime} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field></div>
-      <fieldset className="field"><legend>Papers it comes from</legend>{papers.data?.items.map((p) => <label key={p.id} className="check"><input type="checkbox" checked={f.paper_ids.includes(p.id)} onChange={(e) => edit.change({ paper_ids: e.target.checked ? [...f.paper_ids, p.id] : f.paper_ids.filter((x) => x !== p.id) })} />{p.title}</label>)}</fieldset>
+      <fieldset className="field"><legend>Papers it comes from</legend>{papers.data?.items.map((p) => <label key={p.id} className="check"><input type="checkbox" checked={f.paper_ids.includes(p.id)} onChange={(e) => edit.change({ paper_ids: e.target.checked ? [...f.paper_ids, p.id] : f.paper_ids.filter((x) => x !== p.id) })} /><span className="rs-title">{p.title}</span></label>)}</fieldset>
       <SaveError error={act.error} reload={() => { edit.reset(); act.reset(); close(); }} /><div><Button type="submit" variant="primary" why={why}>Save plan</Button></div>
     </form>
   );

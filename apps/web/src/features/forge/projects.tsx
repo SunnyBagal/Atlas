@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { agentName } from '@/app/agents';
 import { useParam } from '@/app/hooks';
 import { api, q } from '@/api/endpoints';
+import { approvalPage } from '@/app/names';
 import type { Artifact, Handoff } from '@/api/types';
 import { date } from '@/ui/format';
 import { Button, Empty, Field, InlineError, Loaded, Overlay, toast } from '@/ui/kit';
@@ -36,7 +37,7 @@ export default function Projects() {
 }
 function ShareState({ handoffs }: { handoffs: Handoff[] }) {
   if (!handoffs.length) return <span className="muted">Private to Forge</span>;
-  return <span className="stack tight">{handoffs.map((h) => (h.status === 'needs_approval' ? <Link key={h.id} to="/approvals" className="link"><Status value={h.status} label={`${agentName(h.to)}: needs your approval`} /></Link> : <Status key={h.id} value={h.status} label={`${agentName(h.to)}: ${h.status}`} />))}</span>;
+  return <span className="stack tight">{handoffs.map((h) => (h.status === 'needs_approval' ? <Link key={h.id} to={approvalPage(h.approval_id)} className="link"><Status value={h.status} label={`${agentName(h.to)}: needs your approval`} /></Link> : <Status key={h.id} value={h.status} label={`${agentName(h.to)}: ${h.status}`} />))}</span>;
 }
 function SaveForm({ attemptId, done }: { attemptId: string; done: () => void }) {
   const client = useQueryClient();

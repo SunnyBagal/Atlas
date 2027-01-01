@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { build, type ShareTarget } from '@/api/build';
+import { approvalPage } from '@/app/names';
 import { Button, Field, InlineError, Overlay } from '@/ui/kit';
 import { useAct } from './shared';
 
@@ -11,7 +12,7 @@ export function Share({ kind, id, title, shipped, close }: { kind: 'work' | 'rel
   const act = useAct(() => build.share(kind, id, { to, note: note.trim() }), { quiet: true });
   return (
     <Overlay open onClose={close} title={`Share "${title}"`}>
-      {act.isSuccess ? <div className="stack"><p>Nothing is shared yet. It waits for your approval.</p><div><Link className="btn primary" to="/approvals">Review the request</Link></div></div> : (
+      {act.isSuccess ? <div className="stack"><p>Nothing is shared yet. It waits for your approval.</p><div><Link className="btn primary" to={approvalPage(act.data?.approval_id)}>Review the request</Link></div></div> : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!act.isPending) act.mutate(undefined); }}>
           <Field label="Share with" hint={shipped ? undefined : 'Signal and Vector only take a shipped release'}><select className="input" value={to} onChange={(e) => setTo(e.target.value as ShareTarget)}>{(Object.keys(TO) as ShareTarget[]).filter((t) => shipped || t === 'helm' || t === 'lens').map((t) => <option key={t} value={t}>{TO[t]}</option>)}</select></Field>
           <Field label="Note (optional)" hint="It is sent with the summary"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>

@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { type Access, type ClaimKind, type Evidence, type Paper, type PaperKind, type Publication, type ReadState, type ReviewField, research, researchQ, type ShareTarget, type Stance, type SuggestPart, type Triage } from '@/api/research';
+import { approvalPage } from '@/app/names';
 import { Button, Field, InlineError, Loading, Overlay, toast, toastError } from '@/ui/kit';
 import './research.css';
 
@@ -49,6 +50,8 @@ export function useAct<I, O>(mutationFn: (input: I) => Promise<O>, options: { do
     },
   });
 }
+/** For a step without a form of its own: the page is fresh again after a conflict, so the step can be repeated. */
+export const again = (error: unknown) => (error instanceof ApiError && error.code === 'version_conflict' ? new Error('This changed somewhere else, so nothing was saved. The page is up to date now. Check it, then try again.') : error);
 /** When work in the background ends, everything that was read before it is old: lists, texts, the time of the last answer. */
 export function useSettled(busy: boolean) {
   const client = useQueryClient();
@@ -78,11 +81,11 @@ export function Share({ kind, id, title, close }: { kind: 'reviews' | 'experimen
   const act = useAct(() => research.share(kind, id, { to, note: note.trim() }), { quiet: true });
   return (
     <Overlay open onClose={close} title={`Share "${title}"`}>
-      {act.isSuccess ? <div className="stack"><p>Nothing is shared yet. It waits for your approval.</p><div><Link className="btn primary" to="/approvals">Review the request</Link></div></div> : (
+      {act.isSuccess ? <div className="stack"><p>Nothing is shared yet. It waits for your approval.</p><div><Link className="btn primary" to={approvalPage(act.data?.approval_id)}>Review the request</Link></div></div> : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!act.isPending) act.mutate(undefined); }}>
           <Field label="Share with"><select className="input" value={to} onChange={(e) => setTo(e.target.value as ShareTarget)}><Options of={TO} /></select></Field>
           <Field label="Note (optional)" hint="It is sent with the text"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          <p className="muted">{kind === 'reviews' ? 'The text has the paper, your review and its claims with their quotes.' : 'The text has the plan, its deviations, the runs and the finding.'} You can read all of it before you approve. Your highlights and notes stay here.</p>
+          <p className="muted">{kind === 'reviews' ? 'The text has the paper, your review and its claims with their quotes.' : 'The text has the locked plan and its deviations. Runs, code and the finding stay here.'} You can read all of it before you approve. Your highlights and notes stay here.</p>
           <InlineError error={act.error} /><div><Button type="submit" variant="primary">Ask for approval</Button></div>
         </form>)}
     </Overlay>

@@ -47,6 +47,7 @@ export type FeedbackKind = 'request' | 'usage' | 'purchase' | 'opinion' | 'compl
 export type FeedbackItem = { id: string; version: number; text: string; author_ref: string | null; source: string; url: string | null; posted_on: string | null; kind: FeedbackKind; origin_id: string; cluster_id: string | null; private: boolean; counterexample: boolean; /** Over a year old. Unknown without a date. */ stale: boolean | null };
 /** `author` is hashed by the server and never stored. */
 export type FeedbackInput = Omit<FeedbackItem, 'id' | 'version' | 'origin_id' | 'cluster_id' | 'stale'> & { author?: string | null };
+/** `duplicate_of` and `same_origin_as` name a stored record by its id, or a line of the same paste as "line 4". */
 export type ParsedFeedback = { import_id: string; items: (FeedbackInput & { line: number; duplicate_of: string | null; same_origin_as: string | null })[]; problems: { line: number; text: string; reason: string }[]; masked: number; note: string };
 export type FeedbackList = Page<FeedbackItem> & { counts: Counts; notes: string[]; can_undo: boolean };
 export type Origin = { id: string; item_ids: string[]; by: 'rule' | 'owner'; reason: string };
@@ -69,7 +70,7 @@ export type Suggestion = { id: string; decision_id: string; part: Part; status: 
 export type InboxItem = { handoff_id: string; from: AgentSlug; note: string; artifacts: Artifact[] };
 
 const read = <R>(key: readonly unknown[], path: string) => queryOptions({ queryKey: ['intel', ...key], queryFn: ({ signal }) => request<R>('GET', `/intel${path}`, undefined, signal) });
-const of = <R>(name: string, decision_id: string, more: Record<string, string | undefined> = {}) => read<R>([name, decision_id, more], `/${name}${query({ decision_id, ...more, limit: name === 'changes' || name === 'origins' ? undefined : 200 })}`);
+const of = <R>(name: string, decision_id: string, more: Record<string, string | undefined> = {}) => read<R>([name, decision_id, more], `/${name}${query({ decision_id, ...more, limit: name === 'origins' ? undefined : 1000 })}`);
 export const intelQ = {
   decisions: () => read<Page<Decision>>(['decisions'], '/decisions?limit=100'),
   decision: (id: string) => read<Decision>(['decision', id], `/decisions/${id}`),

@@ -10,12 +10,12 @@ def t(x):
     if x.get('type')=='array': return t(x.get('items',{}))+'[]'
     return x.get('format') or x.get('type','any')
 for p,ms in s['paths'].items():
-    if '/content' not in p: continue
+    if '/intel' not in p: continue
     for m,o in ms.items():
         q=[a['name']+('!' if a.get('required') else '')+':'+t(a['schema']) for a in o.get('parameters',[]) if a['in']!='path']
         b=o.get('requestBody',{}).get('content',{}).get('application/json',{}).get('schema')
         r={k:[t(v.get('schema',{})) for v in z.get('content',{}).values()] for k,z in o['responses'].items() if k[0]=='2'}
-        print(m.upper(),p.split('/content')[1],q,t(b) if b else '',r)
+        print(m.upper(),p.split('/intel')[1],q,t(b) if b else '',r)
 done=set()
 while seen:
     n=seen.pop(0)

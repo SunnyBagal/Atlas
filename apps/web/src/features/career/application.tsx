@@ -3,6 +3,7 @@ import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { type Application, career, cq, type DraftKind, type Stage } from '@/api/career';
+import { approvalPage } from '@/app/names';
 import { useSubject } from '@/app/hooks';
 import { Status } from '@/ui/status';
 import { Button, Field, InlineError, Loaded, Overlay, toast, toastError } from '@/ui/kit';
@@ -88,7 +89,7 @@ function Share({ app }: { app: Application }) {
   const share = useMutation({ mutationFn: () => career.share(app.id, note.trim()), onSuccess: () => { setNote(''); for (const key of ['approvals', 'handoffs', 'notifications', 'home']) void client.invalidateQueries({ queryKey: [key] }); } });
   return (
     <section className="stack"><h3>Share with Helm</h3><p className="muted">Helm can plan the follow-up. It gets the job, stage and dates, but not your notes, pay or résumé.</p>
-      {share.isSuccess ? <p className="note">Waiting for your approval. <button type="button" className="link" onClick={() => void navigate('/approvals')}>Review the request</button></p> : (
+      {share.isSuccess ? <p className="note">Waiting for your approval. <button type="button" className="link" onClick={() => void navigate(approvalPage(share.data?.approval_id))}>Review the request</button></p> : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (note.trim() && !share.isPending) share.mutate(); }}><Field label="What should Helm do?"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field><InlineError error={share.error} /><div><Button type="submit" why={note.trim() ? share.isPending && 'Asking' : 'Say what Helm should do'}>Ask to share</Button></div></form>)}
     </section>
   );

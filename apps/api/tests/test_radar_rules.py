@@ -815,3 +815,11 @@ def test_a_problem_is_masked_before_it_is_cut():
     assert not any(
         "secret" in p["text"] or "Morgan" in p["text"] for p in found.problems
     )
+
+
+def test_one_old_record_is_old():
+    item = {"source": "A", "counterexample": True, "stale": True}
+    assert "1 is older than a year." in rules.feedback_notes([item], 1, True)
+    two = [item, item | {"stale": None}]
+    assert "1 has no date." in rules.feedback_notes(two, 2, True)
+    assert "2 are older than a year." in rules.feedback_notes([item] * 2, 2, True)
