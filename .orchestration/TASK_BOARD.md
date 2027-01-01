@@ -27,7 +27,7 @@
 | T-404 | RADAR screens | P0 | atlas-radar-live t1br | phase 4 | features/intel | tasks/T-403.md | IN_PROGRESS | Screens committed; live check runs (tasks/T-404-live.md) | - |
 | T-405 | Shared model helper, number rules, follow-ups | P1 | atlas-vector t1b8 | phase 4 | core/assist.py, core/numbers.py | tasks/T-405.md | COMPLETED | - | - |
 | T-406 | PRISM: PDF text, arXiv, citations | P0 | atlas-vector t1b8 | T-405 | prism/extract*, arxiv, citations | tasks/T-406.md | COMPLETED | Orchestrator: hostile PDFs, feeds and citations, no fault; 107 tests pass. No real arXiv answer tried | - |
-| T-407 | Phase 5 review and acceptance | P0 | AGY t1b5 | T-401, T-402 | tests/acceptance_phase5 | tasks/T-407.md | IN_PROGRESS | - | A and B done, C and D running |
+| T-407 | Phase 5 review and acceptance | P0 | AGY t1b5 | T-401, T-402 | tests/acceptance_phase5 | tasks/T-407.md | COMPLETED | - | 34 tests; 2 more faults found and fixed |
 | T-501 | LOOM backend and active revisions in the core | P0 | atlas-loom t1bp | contract v5 | agents/loom, 009, parts of core | tasks/T-501.md | IN_PROGRESS | Rules and migration 009 ready; core in a private copy | - |
 | T-502 | LOOM screens | P0 | atlas-loom-ui t1bq | contract v5 | features/architect | tasks/T-501.md | IN_PROGRESS | - | - |
 | T-601 | Backup and restore | P0 | AGY t1b5 | - | scripts/backup.py, restore.py | tasks/T-601.md | COMPLETED | Orchestrator: 2 faults fixed, tests pass, live database backed up and checked. Restore of the real data: phase 7 | - |

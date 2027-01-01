@@ -113,9 +113,54 @@ def quote(text: str, start: int, end: int) -> str:
 
 
 REFERENCES = re.compile(
-    r"\b(?:table|figure|fig|section|eq|equation|appendix|ref)\.?\s*(?:no\.?\s*)?[\[(]?[a-z]?\d+(?:\.\d+)*[a-z]?|[\[(](?:[^\]\)\n\d]{0,80})?(?:19|20)\d\d[a-z]?[\])]|(?:et al\.?,?\s*)(?:19|20)\d\d",
+    # Tables 2, 3 and 4; Fig. 2a; Eq. (3)
+    r"\b(?:tables|figures|figs|sections|equations|eqs|refs|appendices)\.?\s*[\[(]?\d+[a-z]?\b(?:\s*(?:,\s*and|,|and|&|to|[-\u2013])\s*\d+[a-z]?\b(?!\.\d|\s*%))*"
+    r"|\b(?:table|figure|fig|section|eq|equation|appendix|ref|algorithm|theorem|lemma|chapter)\.?\s*(?:no\.?\s*)?[\[(]?[a-z]?\d+(?:\.\d+)*[a-z]?"
+    r"|(?:et al\.?,?\s*)(?:19|20)\d\d",
     re.IGNORECASE,
 )
+CITED = re.compile(r"\[\s*\d{1,3}(?:\s*[,;\u2013-]\s*\d{1,3}){0,40}\s*\]")
+# "95% CI [12, 18]" and "scores in [0, 1]" are values, not citations.
+INTERVAL = re.compile(
+    r"(?:\b(?:ci|cis|interval|intervals|range|ranges|iqr|between)|[=∈:%±])\s*$",
+    re.IGNORECASE,
+)
+BRACKETS = re.compile(r"[\[(]([^\[\]()\n]{1,400})[\])]")
+YEAR = re.compile(r"(?<!\w)(?:19|20)\d\d[a-z]?(?!\w)")
+
+
+def cites_years(inside: str) -> bool:
+    """(2024) or [Smith et al., 2020; Lee, 2021a], but not (n = 2000)."""
+    rest, years = YEAR.subn(" ", inside)
+    if not years or re.search(r"[\d=<>≈~]", rest):
+        return False
+    return not re.search(r"[^\W\d_]", rest) or bool(re.search(r"[A-Z][a-z]", rest))
+
+
+def references(text: str) -> list[tuple[int, int]]:
+    """Where the text points to a table, a section or another work."""
+    found = [x.span() for x in REFERENCES.finditer(text)]
+    found.extend(x.span() for x in BRACKETS.finditer(text) if cites_years(x[1]))
+    for c in CITED.finditer(text):
+        several = re.search(r"\d\s*[,;\u2013-]", c[0])
+        before = text[max(0, c.start() - 20) : c.start()]
+        # No list of works starts at 0.
+        if several and (INTERVAL.search(before) or re.match(r"\[\s*0", c[0])):
+            continue
+        found.append(c.span())
+    return sorted(found)
+
+
+def split_references(text: str) -> tuple[str, str]:
+    """The text without its references, and the references alone."""
+    rest, cited, end = [], [], 0
+    for a, b in references(text):
+        rest.append(text[end:a] if a > end else "")
+        cited.append(text[a:b])
+        end = max(end, b)
+    return " ".join([*rest, text[end:]]), " ; ".join(cited)
+
+
 SCIENCE = re.compile(
     r"(?<![\w.])([+-]?\d+(?:\.\d+)?)(?:[eE]|\s*×\s*10\s*\^?\s*)([+−-]?\d+)(?!\w)"
 )
@@ -144,7 +189,7 @@ def supported(result: Row) -> bool:
     scale = {"B": "billion", "M": "million", "K": "thousand"}.get(unit, unit)
     text = f"{number} {scale}".strip()
     parsed = numbers(text)
-    passage = numeric_text(REFERENCES.sub(" ", source["quote"]))
+    passage = numeric_text(split_references(source["quote"])[0])
     if not parsed or missing_numbers(text, [passage]):
         return False
     if (
@@ -172,10 +217,16 @@ def assess(review: Row) -> Row:
     for i, c in enumerate(review["claims"], 1):
         evidence = [e for e in c["evidence"] if e["relation"] == "supports"]
         absent: list[str] = []
-        text = numeric_text(c["text"], absent)
+        # "Table 2" in a quote is no proof of "2 epochs" in the claim.
+        text, cited = split_references(c["text"])
+        quotes = [e["quote"] for e in evidence]
         absent.extend(
-            missing_numbers(text, [numeric_text(e["quote"]) for e in evidence])
+            missing_numbers(
+                numeric_text(text, absent),
+                [numeric_text(split_references(q)[0]) for q in quotes],
+            )
         )
+        absent.extend(missing_numbers(cited, quotes))
         if c["by"] == "authors" and not evidence:
             blockers.append(f"Claim {i} needs a supporting quote.")
         if absent:

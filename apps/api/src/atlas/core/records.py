@@ -344,6 +344,13 @@ async def decide(id: UUID, body: Decision, db: DB):
         ]
         if digest(encode(current)) != body.payload_hash:
             conflict("Scope changed")
+        if approve:
+            # The owner approves the bytes, not only the stored checksum.
+            for i in h["artifact_ids"]:
+                try:
+                    await read_artifact(db, i)
+                except HTTPException:
+                    conflict("A file to share is missing or has changed")
         await execute(
             db,
             "update core.handoffs set status=:s where approval_id=:id",

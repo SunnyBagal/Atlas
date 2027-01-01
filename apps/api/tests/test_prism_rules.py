@@ -1,5 +1,7 @@
 """Synthetic PRISM rule cases."""
 
+import re
+import time
 from uuid import uuid4
 
 import pytest
@@ -235,3 +237,40 @@ def test_version_markers(a, b):
     assert not rules.similar(
         {"authors": ["A"], "title": a}, {"authors": ["A"], "title": b}
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "left", "gone"),
+    [
+        ("Table 2 and work [12] (Smith et al., 2024) gave 28.4", ["28.4"], ["12", "2024"]),
+        ("Tables 2, 3 and 4 list 7 runs", ["7"], ["2", "3", "4"]),
+        ("Figs. 5-6 and Eq. (3) use 9 layers", ["9"], ["5", "6", "3"]),
+        ("as in [3, 4] and [7-9], 11 heads", ["11"], ["3", "4", "7", "9"]),
+        ("(Smith, 2020; Lee and Ng, 2021a) used 16 GPUs", ["16"], ["2020", "2021"]),
+        ("Table 2, 28.4 BLEU", ["28.4"], []),
+        ("Tables 2 and 3, 28.4 BLEU", ["28.4"], ["3,"]),
+        ("a sample (n = 2000) of users", ["2000"], []),
+        ("95% CI [12, 18]", ["95", "12", "18"], []),
+        ("scores in [0, 1]", ["0", "1"], []),
+        ("(Smith et al. 2020) and [Lee, 2021; Ng, 2022b] and (2019)", [], ["2020", "2021", "2022", "2019"]),
+        ("we used (about 2000) users", ["2000"], []),
+        ("(Table 2 of Smith, 2020) has 8 rows", ["8"], ["2"]),
+        ("mean 14 [12.5, 15.5]", ["14", "12.5", "15.5"], []),
+    ],
+)  # fmt: skip
+def test_references_are_not_values(text, left, gone):
+    rest, _ = rules.split_references(text)
+    assert all(re.search(rf"(?<!\d){re.escape(x)}(?!\d)", rest) for x in left), rest
+    assert not any(re.search(rf"(?<!\d){re.escape(x)}(?!\d)", rest) for x in gone), rest
+
+
+def test_references_stay_fast():
+    for text in (
+        "(Aa " * 8000,
+        "[1,2" * 8000,
+        "Tables 1, " * 4000,
+        "(Aa 2020; " * 4000,
+    ):
+        begin = time.process_time()
+        rules.split_references(text)
+        assert time.process_time() - begin < 1

@@ -696,7 +696,7 @@ HOSTILE = [
 
 @pytest.mark.parametrize("text", HOSTILE, ids=range(len(HOSTILE)))
 def test_hostile_text_is_fast(text):
-    begin = time.perf_counter()
+    begin = time.process_time()
     people.without_people(KEY, text)
     people.posts(KEY, text)
     parse.parse_text(KEY, text)
@@ -705,11 +705,11 @@ def test_hostile_text_is_fast(text):
     rules.states_absence(text)
     matrix.text_change(text, text + " b")
     wording(text)
-    assert time.perf_counter() - begin < 2
+    assert time.process_time() - begin < 2
 
 
 def test_many_records_are_fast():
-    begin = time.perf_counter()
+    begin = time.process_time()
     found = origins.assign([rec(str(i), f"Text {i}", f"p{i}", U) for i in range(1500)])
     assert len(set(found.values())) == 1500
     rows = "".join(
@@ -717,7 +717,7 @@ def test_many_records_are_fast():
     )
     p = parse.parse_csv(KEY, "text,author\n" + rows)
     assert len(p.items) == 2000 and "Last" not in str([i["text"] for i in p.items])
-    assert time.perf_counter() - begin < 5
+    assert time.process_time() - begin < 5
 
 
 # Found in the review of T-402

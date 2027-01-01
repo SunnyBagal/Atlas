@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from atlas import worker
-from atlas.agents.prism import arxiv
+from atlas.agents.prism import arxiv, reading
 from atlas.core import discovery, records
 from atlas.core.db import engine
 from atlas.core.jobs import claim
@@ -26,6 +26,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     data_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(records, "DATA", data_dir)
     monkeypatch.setattr(arxiv, "DATA", data_dir)
+    monkeypatch.setattr(reading, "DATA", data_dir)
 
 
 async def run_worker_job(client, run_id: str, expected: str = "succeeded") -> dict:
