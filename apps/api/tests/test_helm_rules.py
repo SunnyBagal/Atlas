@@ -312,6 +312,8 @@ def test_an_hour_in_the_evening():
     plan = propose(
         day(120, now=at("18:12"), from_now=True), [task("a", 45), task("b", 90)]
     )
+    # The screens read exactly this sentence (features/chief/still-time.tsx).
+    assert "Planned from 18:15 with 120 minutes for work" in plan.assumptions
     assert starts(plan) == ["18:15"] and ids(plan) == ["a"]
     assert plan.capacity_minutes == 120 and plan.overbooked_minutes == 0
     assert plan.deferred[0]["reason"] == "Needs 90 minutes, 75 left"

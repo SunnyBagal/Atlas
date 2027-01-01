@@ -6,7 +6,7 @@ approval of the owner that is still true, or as a return to an earlier version.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Response
 
 from atlas.core.auth import Once, digest
 from atlas.core.db import DB, Page, conflict, encode, execute, first, now, one, rows
@@ -21,7 +21,7 @@ from . import store as s
 
 router = APIRouter()
 EVALUATION = """select id,revision_id,verdict,kind,title,reasons,comparison_id,report_artifact_id,created_at linked_at,
-baseline_id,provider,model,temperature,true covers_revision from architect.evaluations"""
+baseline_id,provider,model,temperature,report_sha256,true covers_revision from architect.evaluations"""
 VERDICTS = {"pass": "pass", "block": "blocked", "inconclusive": "inconclusive"}
 
 
@@ -80,6 +80,8 @@ async def blockers(
         add("evaluation", "The evaluation says that it must not be used.")
     elif evaluation["verdict"] == "inconclusive":
         add("evaluation", "The evaluation did not settle it.")
+    if evaluation["report_artifact_id"] and not await unchanged(db, evaluation):
+        add("report_changed", "The report is missing or changed since it was linked.")
     if evaluation["baseline_id"] != (used["id"] if used else None):
         add("baseline_changed", "Another version is in use since the evaluation.")
     if model and any(evaluation[k] != model[k] for k in model):
@@ -88,6 +90,15 @@ async def blockers(
             "The model behind this profile changed since the evaluation.",
         )
     return found
+
+
+async def unchanged(db, evaluation: s.Row) -> bool:
+    """The report has the same bytes as on the day it was linked."""
+    try:
+        _, item = await read_artifact(db, evaluation["report_artifact_id"])
+    except HTTPException:
+        return False
+    return item["sha256"] == evaluation["report_sha256"]
 
 
 def stops(found: list[s.Row], evaluation: s.Row | None, reason: str) -> list[s.Row]:
@@ -230,20 +241,44 @@ async def diff(a: UUID, b: UUID, db: DB):
 # Evaluation
 
 
-def _named(config: object) -> object:
-    return config.get("revision_sha256") if isinstance(config, dict) else None
+def _names(config: object, r: s.Row | None, model: s.Row | None) -> bool:
+    """The settings name this version. A model or a temperature can be left out, but
+    another one than the version uses means that something else was measured."""
+    if not isinstance(config, dict):
+        return r is None
+    if config.get("revision_sha256") != (r["sha256"] if r else None):
+        return False
+    given = {k: config[k] for k in ("provider", "model", "temperature") if k in config}
+    if r is None or not given:
+        return True
+    if model is None:
+        return False
+    warmth = given.pop("temperature", None)
+    return all(v == model[k] for k, v in given.items()) and (
+        warmth is None
+        or type(warmth) in (int, float)
+        and float(warmth) == float(model["temperature"])
+    )
 
 
-def _candidate(c: s.Row, r: s.Row, used: s.Row | None) -> s.Row:
+async def _ends(db, r: s.Row, used: s.Row | None) -> dict:
+    return {
+        "a": (used, await model_of(db, used["model_profile"]) if used else None),
+        "b": (r, await model_of(db, r["model_profile"])),
+    }
+
+
+def _candidate(c: s.Row, ends: dict) -> s.Row:
     """A comparison is about this step only when it names both of its ends."""
-    a, b = (_named(c["manifest"][k]["config"]) for k in ("a", "b"))
     return {
         "comparison_id": c["id"],
         "title": f"{c['report']['contract']['name']}: {c['manifest']['a']['label']} and {c['manifest']['b']['label']}"[
             :300
         ],
         "verdict": VERDICTS[c["report"]["gate"]["decision"]],
-        "covers_revision": b == r["sha256"] and a == (used["sha256"] if used else None),
+        "covers_revision": all(
+            _names(c["manifest"][k]["config"], *end) for k, end in ends.items()
+        ),
         "created_at": c["created_at"],
     }
 
@@ -256,9 +291,10 @@ join eval.runs e on e.id=c.eval_run_id"""
 async def evaluations(id: UUID, db: DB):
     r = await revision_row(db, id)
     used = await s.active(db, r["agent"])
+    ends = await _ends(db, r, used)
     found = await rows(db, COMPARISON + " order by c.created_at desc,c.id limit 200")
     return {
-        "items": [_candidate(c, r, used) for c in found],
+        "items": [_candidate(c, ends) for c in found],
         "linked": await rows(
             db, EVALUATION + " where revision_id=:r order by seq desc", r=id
         ),
@@ -275,12 +311,12 @@ async def evaluate(id: UUID, body: m.ArchitectEvaluate, db: DB):
     data: s.Row
     if body.comparison_id:
         c = await one(db, COMPARISON + " where c.id=:i", i=body.comparison_id)
-        found = _candidate(c, r, used)
+        found = _candidate(c, await _ends(db, r, used))
         if not found["covers_revision"]:
             s.refuse(
                 422,
                 "other_revision",
-                "This comparison does not name this version and the one in use",
+                "This comparison does not name this version and the one in use, or it used another model or temperature",
             )
         reasons = [str(x) for x in c["report"]["gate"].get("reasons", [])]
         if c["report"]["is_demo"]:
@@ -367,7 +403,7 @@ async def request(id: UUID, body: m.ArchitectRequest, db: DB, once: Once):
     if left:
         conflict("Link an evaluation, or say why you go without one", "not_evaluated")
     change = changes(used, r)
-    name = f"{r['agent'].upper()} revision {r['number']}"
+    name = f"{r['agent'].upper()} version {r['number']}"
     warning = None
     if evaluation is None:
         warning = f"Not evaluated. Your reason: {reason}"
@@ -380,8 +416,8 @@ async def request(id: UUID, body: m.ArchitectRequest, db: DB, once: Once):
     )
     preview = ({"warning": warning} if warning else {}) | {
         "agent": r["agent"].upper(),
-        "from": f"Revision {used['number']}" if used else "The setup in the code",
-        "to": f"Revision {r['number']}",
+        "from": f"Version {used['number']}" if used else "The setup in the code",
+        "to": f"Version {r['number']}",
         "evaluation": f"{source}, {evaluation['title']}: {evaluation['verdict']}"
         if evaluation
         else "None",
@@ -506,7 +542,7 @@ async def swap(
         "promoted" if kind == "promotion" else "rolled_back",
         "revision",
         new["id"],
-        f"{new['agent'].upper()} now uses revision {new['number']}",
+        f"{new['agent'].upper()} now uses version {new['number']}",
     )
     return release
 
