@@ -8,6 +8,7 @@ import { q } from '@/api/endpoints';
 import type { AgentSlug } from '@/api/types';
 import { fromNow } from '@/ui/format';
 import { IconButton, Loaded, Loading, Overlay, Tip, Toaster } from '@/ui/kit';
+import { AgentMark, AgentTile } from '@/ui/marks';
 import { AGENTS, PLACES, TABS } from './agents';
 import { Inspector } from './assistant';
 import { useHotkeys, useMedia, useStored } from './hooks';
@@ -27,11 +28,11 @@ function useTheme() {
 function RailLinks({ wide }: { wide?: boolean }) {
   const approvals = useQuery(q.approvals('pending'));
   const pending = approvals.data?.items.length ?? 0;
-  const link = (path: string, label: string, Icon: typeof House, extra: { agent?: AgentSlug; count?: number; end?: boolean; small?: boolean } = {}) => {
+  const link = (path: string, label: string, Icon: typeof House | null, extra: { agent?: AgentSlug; count?: number; end?: boolean; small?: boolean } = {}) => {
     const name = extra.count ? `${label}, ${extra.count} waiting` : label;
     const body = (
       <NavLink key={path} to={path} end={extra.end} aria-label={name} data-agent={extra.agent} className={`rail-link ${extra.small ? 'small' : ''}`}>
-        <span className="rail-icon"><Icon aria-hidden />{extra.count ? <b aria-hidden>{extra.count}</b> : null}</span><span className="rail-label" aria-hidden>{label}</span>
+        <span className="rail-icon">{extra.agent ? <AgentMark agent={extra.agent} size={21} /> : Icon ? <Icon aria-hidden /> : null}{extra.count ? <b aria-hidden>{extra.count}</b> : null}</span><span className="rail-label" aria-hidden>{label}</span>
       </NavLink>
     );
     return wide ? body : <Tip key={path} side="right" text={extra.agent ? `${label}: ${AGENTS.find((a) => a.slug === extra.agent)!.title}` : name}>{body}</Tip>;
@@ -39,7 +40,7 @@ function RailLinks({ wide }: { wide?: boolean }) {
   return (
     <>
       {link('/', 'Home', House, { end: true })}
-      <div className="rail-agents">{AGENTS.map((a) => link(`/${a.slug}`, a.name, a.icon, { agent: a.slug }))}</div>
+      <div className="rail-agents">{AGENTS.map((a) => link(`/${a.slug}`, a.name, null, { agent: a.slug }))}</div>
       <div className="rail-places">{PLACES.map((p) => link(p.path, p.label, placeIcons[p.path]!, { small: true, count: p.path === '/approvals' ? pending : 0 }))}</div>
     </>
   );
@@ -129,7 +130,7 @@ export function Shell() {
       <div className="center">
         {health.error ? <p className="banner" role="status">The API is not answering. What you see may be out of date, and changes cannot be saved.</p>
           : health.data && (!health.data.db || !health.data.worker.alive) ? <p className="banner" role="status">{health.data.db ? 'The worker is not running, so new runs will wait in the queue.' : 'The database is not reachable.'}</p> : null}
-        {tabs && agent ? <nav ref={tabBar} className="tabs" aria-label={`${agent.name} sections`}>{tabs.map((t) => <NavLink key={t.path} to={`/${agent.slug}/${t.path}`}>{t.label}</NavLink>)}</nav> : null}
+        {tabs && agent ? <div className="work-head"><AgentTile agent={agent.slug} size="sm" /><nav ref={tabBar} className="tabs" aria-label={`${agent.name} sections`}>{tabs.map((t) => <NavLink key={t.path} to={`/${agent.slug}/${t.path}`}>{t.label}</NavLink>)}</nav></div> : null}
         <main id="main" tabIndex={-1} key={segment}><Suspense fallback={<Loading lines={6} />}><Outlet /></Suspense></main>
       </div>
       {assistant && agent && roomy && inspector === 'open' ? <aside className="inspector" aria-label="Assistant"><Inspector agent={agent.slug} /></aside> : null}

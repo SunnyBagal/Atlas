@@ -29,8 +29,9 @@
 | T-406 | PRISM: PDF text, arXiv, citations | P0 | atlas-vector t1b8 | T-405 | prism/extract*, arxiv, citations | tasks/T-406.md | COMPLETED | Orchestrator: hostile PDFs, feeds and citations, no fault; 107 tests pass. No real arXiv answer tried | - |
 | T-407 | Phase 5 review and acceptance | P0 | AGY t1b5 | T-401, T-402 | tests/acceptance_phase5 | tasks/T-407.md | COMPLETED | - | 34 tests; 2 more faults found and fixed |
 | T-501 | LOOM backend and active revisions in the core | P0 | atlas-loom t1bp | contract v5 | agents/loom, 009, parts of core | tasks/T-501.md | COMPLETED | Orchestrator: own hard examples, one fault fixed (broken characters in tool names), 3 tests added | - |
-| T-502 | LOOM screens | P0 | atlas-loom-ui t1bq | contract v5 | features/architect | tasks/T-501.md | IN_PROGRESS | Done on sample data; live run after the landing | - |
+| T-502 | LOOM screens | P0 | atlas-loom-ui t1bq | contract v5 | features/architect | tasks/T-501.md | COMPLETED | Checked on the real API with a fake model. Orchestrator: looked at the pages, one word for versions | - |
+| T-503 | Phase 6 review and acceptance | P0 | AGY t1b5 | T-501 | tests/acceptance_phase6 | tasks/T-503.md | COMPLETED | AGY: 10 tests, 2 faults found; fixed by the orchestrator | - |
 | T-601 | Backup and restore | P0 | AGY t1b5 | - | scripts/backup.py, restore.py | tasks/T-601.md | COMPLETED | Orchestrator: 2 faults fixed, tests pass, live database backed up and checked. Restore of the real data: phase 7 | - |
-| T-701 | Redesign, part 1: design system, app frame, Home, HELM | P0 | atlas-design | owner request 2027-01-01 | styles, ui, shell, features/home, features/chief | tasks/T-701.md | IN_PROGRESS | - | - |
+| T-701 | Redesign, part 1: design system, app frame, Home, HELM | P0 | atlas-design | owner request 2027-01-01 | styles, ui, shell, features/home, features/chief | tasks/T-701.md | COMPLETED | Orchestrator: two rounds by eye, dark and light; dropdown arrows in light fixed | - |
 | T-702 | Redesign, part 2: all other workspaces | P0 | tbd | T-701 | features/* | same | BACKLOG | - | - |
 | T-6xx | Phases 6-7 | P1 | tbd | phase 4 | tbd | MASTER_PLAN | BACKLOG | - | - |

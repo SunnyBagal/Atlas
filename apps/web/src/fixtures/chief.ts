@@ -85,8 +85,8 @@ function diff(before: C.Plan, after: C.PlanBlock[]): C.PlanDiff {
   };
 }
 const goalOf = (t: C.Task) => goals.find((g) => g.id === t.goal_id);
-function propose(date: string, minutes?: number): C.Plan {
-  const cap = minutes ?? capacity(date);
+function propose(date: string, minutes?: number, { morning = false, fromNow = false } = {}): C.Plan {
+  let cap = minutes ?? capacity(date);
   const before = accepted(date);
   const days = (t: C.Task) => (t.due_on ? Math.round((new Date(t.due_on).getTime() - new Date(date).getTime()) / 86_400_000) : 99);
   const waiting = (t: C.Task) => t.depends_on.filter((id) => tasks.find((x) => x.id === id)?.status !== 'done');
@@ -108,24 +108,44 @@ function propose(date: string, minutes?: number): C.Plan {
     const fixed = commitments.filter((c) => dayOf(c.start_at) === date);
     const committed = fixed.reduce((n, c) => n + span(c), 0);
     const locked = (before?.blocks ?? []).filter((b) => b.locked && b.kind === 'task' && tasks.find((t) => t.id === b.task_id)?.status === 'open');
-    buffer = Math.round((Math.max(0, cap - committed) * availability.buffer_percent) / 100 / 5) * 5;
+    const [h, m] = (availability.day_start ?? '00:00').split(':').map(Number);
+    let begin = h! * 60 + m!;
+    let fresh: number | null = null;
+    if (fromNow) {
+      // Like `extra` in planner.py: commitments and kept blocks do not use up the new minutes.
+      begin = Math.ceil(minuteOf(new Date().toISOString()) / 5) * 5;
+      const ahead = [...fixed.map((c) => [minuteOf(c.start_at), span(c)] as const), ...locked.filter((b) => b.start_at).map((b) => [minuteOf(b.start_at!), b.minutes] as const)].reduce((n, [s, size]) => n + Math.max(0, s + size - Math.max(s, begin)), 0);
+      fresh = Math.max(0, Math.min(cap, 1440 - begin - ahead));
+      cap = committed + locked.reduce((n, b) => n + b.minutes, 0) + fresh;
+      assumptions.push(`Planned from ${clock(begin)} with ${fresh} minutes for work`);
+    } else if (date === today && !morning) {
+      // Like `remaining` in planner.py: the working window is day start plus available time, and only what is left of it counts.
+      const here = Math.ceil(minuteOf(new Date().toISOString()) / 5) * 5;
+      const past = [...fixed.map((c) => [minuteOf(c.start_at), span(c)] as const), ...locked.map((b) => [minuteOf(b.start_at!), b.minutes] as const)];
+      const stop = !availability.day_start || past.some(([s, n]) => s + n > begin + cap!) ? 1440 : Math.min(1440, begin + cap);
+      const from = Math.max(begin, here);
+      const room = Math.min(cap, past.reduce((n, [s, size]) => n + Math.max(0, Math.min(s + size, from) - s), 0) + Math.max(0, stop - from));
+      if (from > begin && room < cap) assumptions.push(`Planned from ${clock(from)}: the day has room for ${room} of ${cap} minutes`);
+      begin = from;
+      cap = room;
+    }
+    buffer = fresh === null ? Math.round((Math.max(0, cap - committed) * availability.buffer_percent) / 100 / 5) * 5 : Math.floor((fresh * availability.buffer_percent) / 100);
     let left = cap - committed - buffer - locked.reduce((n, b) => n + b.minutes, 0);
     blocks.push(...fixed.map((c) => ({ id: uid('blk'), kind: 'commitment' as const, task_id: null, title: c.title, start_at: c.start_at, minutes: span(c), locked: true })), ...locked.map((b) => ({ ...b, id: uid('blk') })));
-    const [h, m] = (availability.day_start ?? '09:00').split(':').map(Number);
-    if (!availability.day_start) assumptions.push('The start of the day is not set; 09:00 is assumed.');
-    const begin = h! * 60 + m!;
-    const free = (start: number, size: number) => blocks.every((b) => { const s = minuteOf(b.start_at!); return start + size <= s || s + b.minutes <= start; });
+    const timed = availability.day_start !== null || fresh !== null;
+    if (!timed) assumptions.push('No day start is set, so tasks have no start times');
+    const free = (start: number, size: number) => blocks.every((b) => { if (!b.start_at) return true; const s = minuteOf(b.start_at); return start + size <= s || s + b.minutes <= start; });
     const place = (size: number) => { let s = begin; while (!free(s, size)) s += 5; return s; };
     for (const t of ready) {
       if (locked.some((b) => b.task_id === t.id)) { chosen.push(t); continue; }
       const need = t.estimate_minutes ?? 60;
-      if (need > left) { deferred.push({ task_id: t.id, title: t.title, reason: `Needs ${need} min, ${Math.max(0, left)} min left` }); continue; }
+      if (need > left) { deferred.push({ task_id: t.id, title: t.title, reason: left <= 0 ? 'No time left on this day' : `Needs ${need} min, ${left} min left` }); continue; }
       left -= need;
       chosen.push(t);
-      blocks.push({ id: uid('blk'), kind: 'task', task_id: t.id, title: t.title, start_at: at(date, place(need)), minutes: need, locked: false });
+      blocks.push({ id: uid('blk'), kind: 'task', task_id: t.id, title: t.title, start_at: timed ? at(date, place(need)) : null, minutes: need, locked: false });
     }
-    if (buffer) { const end = Math.max(begin, ...blocks.map((b) => minuteOf(b.start_at!) + b.minutes)); blocks.push({ id: uid('blk'), kind: 'buffer', task_id: null, title: 'Buffer', start_at: at(date, end), minutes: buffer, locked: false }); }
-    blocks.sort((a, b) => a.start_at!.localeCompare(b.start_at!));
+    if (buffer) { const end = Math.max(begin, ...blocks.filter((b) => b.start_at).map((b) => minuteOf(b.start_at!) + b.minutes)); blocks.push({ id: uid('blk'), kind: 'buffer', task_id: null, title: 'Buffer', start_at: timed ? at(date, end) : null, minutes: buffer, locked: false }); }
+    blocks.sort((a, b) => (a.start_at && b.start_at ? a.start_at.localeCompare(b.start_at) : Number(!a.start_at) - Number(!b.start_at)));
   }
   for (const t of chosen) if (t.estimate_minutes === null) assumptions.push(`"${t.title}" has no estimate; 60 minutes are assumed.`);
   const why = (t: C.Task) => [t.pinned ? 'You pinned it' : '', days(t) < 0 ? 'it is overdue' : days(t) === 0 ? 'it is due today' : days(t) === 1 ? 'it is due the next day' : days(t) < 8 ? `it is due in ${days(t)} days` : '', unblocks(t) ? `it unblocks ${unblocks(t)} other task${unblocks(t) > 1 ? 's' : ''}` : '', goalOf(t) ? `it serves "${goalOf(t)!.title}"` : ''].filter(Boolean).slice(0, 2).join(', and ').replace(/^i/, 'I');
@@ -148,7 +168,7 @@ function accept(plan: C.Plan) {
 // The day starts with a plan from before the recruiter wrote, so a replan has something to change.
 if (!fresh) {
   const late = tasks.splice(3, 1)[0]!;
-  const first = accept(propose(today));
+  const first = accept(propose(today, undefined, { morning: true }));
   const lock = first.blocks.find((b) => b.task_id === 'task-2');
   if (lock) { lock.locked = true; }
   tasks.splice(3, 0, late);
@@ -249,7 +269,10 @@ export function register(route: On) {
   route('POST', '/chief/commitments', ({ body }) => { const c = { id: uid('com'), version: 1, private: false, note: '', project_id: null, ...body } as C.Commitment; commitments.push(c); return { ...c, conflicts: clashes(c) }; });
   route('PATCH', '/chief/commitments/:id', ({ params, body }) => { const c = bump(find(commitments, params[0], 'commitment'), body); return { ...c, conflicts: clashes(c) }; });
   route('DELETE', '/chief/commitments/:id', ({ params }) => { commitments.splice(commitments.indexOf(find(commitments, params[0], 'commitment')), 1); return null; });
-  route('POST', '/chief/plans/propose', ({ body }) => propose(String(body.date), body.minutes as number | undefined));
+  route('POST', '/chief/plans/propose', ({ body }) => {
+    if (body.from_now && (body.date !== today || !body.minutes)) throw new Fail(422, 'invalid', 'Time from now on needs minutes, and only today has it');
+    return propose(String(body.date), body.minutes as number | undefined, { fromNow: Boolean(body.from_now) });
+  });
   route('POST', '/chief/plans/:id/accept', ({ params }) => accept(find(plans, params[0], 'plan')));
   route('POST', '/chief/plans/:id/discard', ({ params }) => { const p = find(plans, params[0], 'plan'); if (p.status !== 'proposed') throw new Fail(409, 'invalid_state', `This plan is already ${p.status}.`); return Object.assign(p, { status: 'discarded', version: p.version + 1 }); });
   route('PATCH', '/chief/plans/:id', ({ params, body }) => {

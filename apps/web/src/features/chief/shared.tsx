@@ -6,6 +6,7 @@ import { helmQ, type Task, type TaskSummary } from '@/api/chief';
 import { q } from '@/api/endpoints';
 import { Button, InlineError, toast, toastError } from '@/ui/kit';
 import './chief.css';
+import './setup.css';
 
 // Dates are plain `YYYY-MM-DD` in the owner's time zone; times are UTC and shown in that zone, not the browser's.
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -68,6 +69,14 @@ export function LengthInput({ value, onChange, label, min = 0, max = 1440, ...re
   const read = (t: string) => { const m = parseLength(t); return m !== null && m !== undefined && (m > max || m < min) ? undefined : m; };
   return <input className="input" aria-label={label} aria-invalid={read(text) === undefined} placeholder="unknown" {...rest} value={text}
     onChange={(e) => { setText(e.target.value); onChange(read(e.target.value)); }} />;
+}
+/** A length that something else can change too, for example a bar. What is typed stays as typed until the field is left. */
+export function SyncedLength({ label, value, onChange, className = '', min = 0 }: { label: string; value: number | null | undefined; onChange: (minutes: number | null | undefined) => void; className?: string; min?: number }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const read = (text: string) => { const m = parseLength(text); return m !== null && m !== undefined && (m > 1440 || m < min) ? undefined : m; };
+  const shown = typed !== null && read(typed) === value ? typed : value === null || value === undefined ? '' : length(value);
+  return <input className={`input ${className}`} aria-label={label} aria-invalid={value === undefined} placeholder="not set" value={shown}
+    onChange={(e) => { setTyped(e.target.value); onChange(read(e.target.value)); }} onBlur={() => { if (value !== undefined) setTyped(null); }} />;
 }
 export const LENGTH_HINT = 'For example 45 min or 1 h 30 min';
 

@@ -3,68 +3,15 @@ import { Download, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, q } from '@/api/endpoints';
-import type { Activity, AgentSlug, Approval, Home as HomeData, Memory, MemoryKind } from '@/api/types';
-import { bytes, cost, date, dateTime, fromNow, integer, isFuture, plural, value, words } from '@/ui/format';
-import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay, Partial, toast, toastError } from '@/ui/kit';
+import type { Activity, AgentSlug, Approval, Memory, MemoryKind } from '@/api/types';
+import { bytes, cost, date, dateTime, fromNow, integer, isFuture, value, words } from '@/ui/format';
+import { Button, Empty, Field, IconButton, InlineError, Loaded, Loading, Overlay, Partial, toast, toastError } from '@/ui/kit';
 import { Status } from '@/ui/status';
 import { AGENTS, agentName } from './agents';
 import { useParam } from './hooks';
+import { unsaid, useArtifactNames } from './names';
 import { saveFile } from './overlays';
 import { notRead, SharedTexts, useShared } from './shared-text';
-
-/** Names of the affected records that the title does not already give. */
-const unsaid = (a: Approval, name: (id: string) => string) => a.affected.map(name).filter((n, i) => n !== a.affected[i] && !a.title.includes(n));
-type NextAction = HomeData['next_actions'][number];
-const NextCard = ({ action: a, verb }: { action: NextAction; verb: string }) => <Link to={a.href} className="next-first" data-agent={a.agent}><AgentLine agent={a.agent} /><strong>{a.title}</strong><p>{a.detail}</p><span className="btn next-verb">{verb}</span></Link>;
-/** Says which request is waiting, not only that one is. */
-function NextApproval({ action }: { action: NextAction }) {
-  const name = useArtifactNames();
-  const pending = useQuery(q.approvals('pending')).data?.items ?? [];
-  const a = pending[0];
-  if (!a) return <NextCard action={action} verb="Review and decide" />;
-  const names = unsaid(a, name);
-  const more = pending.length - 1;
-  return <NextCard verb="Review and decide" action={{ ...action, agent: a.agent, title: names.length ? `${a.title}: ${names.join(', ')}` : a.title, detail: `${agentName(a.agent)} asked ${fromNow(a.created_at)}. Nothing is sent until you approve.${more ? ` ${plural(more, 'more request')} waiting.` : ''}` }} />;
-}
-export function Home() {
-  const home = useQuery(q.home());
-  const [, openRun] = useParam('run');
-  const [, openArtifact] = useParam('artifact');
-  return (
-    <Loaded query={home} lines={7}>{(h) => {
-      const [first, ...rest] = h.next_actions;
-      return (
-        <div className="home">
-          <section>
-            <h1>Next</h1>
-            {first ? (first.href === '/approvals' ? <NextApproval action={first} /> : <NextCard action={first} verb={`Open ${agentName(first.agent)}`} />)
-              : <Empty title="Nothing is waiting">Open <Link to="/forge">Forge</Link> to practise, or <Link to="/lens">Lens</Link> to compare two versions.</Empty>}
-            <ul className="list" style={{ marginTop: 12 }}>{rest.map((a) => <li key={a.title}><Link to={a.href} className="line-link" data-agent={a.agent}><span>{a.title}<span className="muted" style={{ display: 'block' }}>{a.detail}</span></span><AgentLine agent={a.agent} /></Link></li>)}</ul>
-          </section>
-          <aside className="stack loose">
-            <section>
-              <h2>Waiting for you</h2>
-              <Link to="/approvals" className="line-link"><span>{h.approvals_pending ? plural(h.approvals_pending, 'approval') : 'No approvals'}</span></Link>
-            </section>
-            <section>
-              <h2>Recent work</h2>
-              {h.recent_artifacts.length ? <ul className="list">{h.recent_artifacts.map((a) => <li key={a.id}><button type="button" className="line-link" onClick={() => openArtifact(a.id)}><span className="clip">{a.title}</span><span className="muted">{fromNow(a.created_at)}</span></button></li>)}</ul> : <p className="muted">Saved work and reports appear here.</p>}
-            </section>
-            <section>
-              <h2>Recent runs</h2>
-              {h.recent_runs.length ? <ul className="list">{h.recent_runs.slice(0, 4).map((r) => <li key={r.id}><button type="button" className="line-link" onClick={() => openRun(r.id)}><span className="clip">{r.title}</span><Status value={r.status} /></button></li>)}</ul> : <p className="muted">No agent has run yet.</p>}
-            </section>
-            <section><h2>Today's usage</h2><p className="muted" style={{ marginTop: 6 }}>{plural(h.usage_today.calls, 'model call')}, {integer(h.usage_today.input_tokens + h.usage_today.output_tokens)} tokens, cost {cost(h.usage_today.cost_usd)}</p></section>
-          </aside>
-        </div>
-      );
-    }}</Loaded>
-  );
-}
-function AgentLine({ agent }: { agent: AgentSlug }) {
-  const Icon = AGENTS.find((a) => a.slug === agent)?.icon;
-  return <span className="icon-line muted">{Icon ? <Icon aria-hidden /> : null}{agentName(agent)}</span>;
-}
 
 export function PlannedAgent({ slug }: { slug: AgentSlug }) {
   const agents = useQuery(q.agents());
@@ -77,27 +24,31 @@ export const NotFound = () => <Empty title="There is no page here" action={<Link
 
 export function Approvals() {
   const approvals = useQuery({ ...q.approvals(), refetchInterval: 30_000 });
-  const [chosen, setChosen] = useState<string | null>(null);
+  // In the address, so that a link can open the request it speaks of.
+  const [chosen, setChosen] = useParam('id');
   const name = useArtifactNames();
   return (
     <Loaded query={approvals}>{({ items }) => {
       const sorted = items.toSorted((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.created_at.localeCompare(a.created_at));
-      const current = sorted.find((a) => a.id === chosen) ?? sorted[0];
-      if (!current) return <Empty title="No approvals">When an agent wants to share or send something, the exact content waits here for you.</Empty>;
+      const current = sorted.find((a) => a.id === chosen) ?? (chosen ? undefined : sorted[0]);
+      if (!sorted.length) return <Empty title="No approvals">When an agent wants to share or send something, the exact content waits here for you.</Empty>;
       return (
         <div className="split">
-          <div>{sorted.map((a) => <button type="button" key={a.id} className="pick" aria-current={a.id === current.id} onClick={() => setChosen(a.id)}><span>{a.title}</span>{unsaid(a, name).length ? <span className="clip">{unsaid(a, name).join(', ')}</span> : null}<span className="row spread muted"><Status value={a.status} />{fromNow(a.created_at)}</span></button>)}</div>
-          <ApprovalDetail key={current.id} approval={current} />
+          <div>{sorted.map((a) => <button type="button" key={a.id} className="pick" aria-current={a.id === current?.id} onClick={() => setChosen(a.id)}><span>{a.title}</span>{unsaid(a, name).length ? <span className="clip">{unsaid(a, name).join(', ')}</span> : null}<span className="row spread muted"><Status value={a.status} />{fromNow(a.created_at)}</span></button>)}</div>
+          {current ? <ApprovalDetail key={current.id} approval={current} /> : approvals.isFetching ? <Loading lines={5} /> : <Empty title="This request is not in the list">It may be older than the requests shown here. Choose one from the list.</Empty>}
         </div>
       );
     }}</Loaded>
   );
 }
-/** Approvals name artifacts by id. A person can only decide about something with a name. */
-function useArtifactNames() {
-  const artifacts = useQuery(q.artifacts());
-  const titles = new Map(artifacts.data?.items.map((a) => [a.id, a.title]));
-  return (id: string) => titles.get(id) ?? id;
+/** The server keeps no order of these fields. What warns comes first, the ids come last. */
+const PROMOTION = ['warning', 'agent', 'from', 'to', 'evaluation', 'permission_changes', 'budget_change', 'applies_to', 'note'];
+const place = (key: string) => (PROMOTION.includes(key) ? PROMOTION.indexOf(key) : PROMOTION.length);
+/** The same two versions that the request names, also after another one came into use. */
+function comparison({ preview: p }: Approval) {
+  if (typeof p.revision_id !== 'string' || typeof p.agent !== 'string') return null;
+  const against = typeof p.active_id === 'string' ? p.active_id : null;
+  return { to: `/loom/versions/${p.revision_id}?${new URLSearchParams({ agent: p.agent.toLowerCase(), ...(against ? { against } : {}) })}`, label: against ? 'Compare the two versions' : 'Open the version' };
 }
 function ApprovalDetail({ approval: a }: { approval: Approval }) {
   const client = useQueryClient();
@@ -106,16 +57,19 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject') => api.decideApproval(a, decision, note),
     onSuccess: (_, decision) => toast(decision === 'approve' ? 'Approved' : 'Rejected'),
-    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief', 'content', 'build', 'research', 'intel']) void client.invalidateQueries({ queryKey: [key] }); },
+    onSettled: () => { for (const key of ['approvals', 'handoffs', 'home', 'notifications', 'activity', 'career', 'chief', 'content', 'build', 'research', 'intel', 'architect']) void client.invalidateQueries({ queryKey: [key] }); },
   });
   const open = a.status === 'pending' && isFuture(a.expires_at);
   const shared = useShared(a);
   const unread = notRead(shared);
+  const promotion = a.agent === 'loom' && a.action === 'promote';
+  const fields = promotion ? Object.entries(a.preview).toSorted(([x], [y]) => place(x) - place(y)) : Object.entries(a.preview);
+  const compare = promotion ? comparison(a) : null;
   return (
     <div className="page" style={{ maxWidth: 780 }}>
       <div><h1>{a.title}</h1><p className="muted">{agentName(a.agent)} asked {fromNow(a.created_at)}. {a.status === 'pending' ? `Expires ${fromNow(a.expires_at)}.` : ''}</p></div>
-      <dl className="kv"><dt>Action</dt><dd><code>{a.action}</code></dd><dt>Risk</dt><dd>{words(a.risk)}</dd><dt>Changes</dt><dd>{a.affected.length ? a.affected.map(name).join('; ') : 'nothing listed'}</dd></dl>
-      <section className="stack"><h2>Exactly what will be sent</h2><dl className="kv panel pad">{Object.entries(a.preview).map(([k, v]) => <FragmentPair key={k} name={words(k)} text={Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? name(x) : value(x))).join(', ') : value(v)} />)}</dl><p className="muted">Your decision covers only this content, <code>{a.payload_hash.slice(0, 12)}</code>. If it changes, a new request is needed.</p></section>
+      <dl className="kv"><dt>Action</dt><dd><code>{a.action}</code></dd><dt>Risk</dt><dd>{words(a.risk)}</dd><dt>Changes</dt><dd>{promotion && typeof a.preview.agent === 'string' ? `The setup of ${agentName(a.preview.agent.toLowerCase())}, for new runs` : a.affected.length ? a.affected.map(name).join('; ') : 'nothing listed'}</dd></dl>
+      <section className="stack"><div className="row wrap spread"><h2>{promotion ? 'Exactly what will change' : 'Exactly what will be sent'}</h2>{compare ? <Link className="link" to={compare.to}>{compare.label}</Link> : null}</div><dl className="kv panel pad">{fields.map(([k, v]) => <FragmentPair key={k} warn={promotion && k === 'warning'} name={words(k)} text={(Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? name(x) : value(x))).join(', ') : value(v)) || 'None'} />)}</dl><p className="muted">Your decision covers only this content, <code>{a.payload_hash.slice(0, 12)}</code>. If it changes, a new request is needed.</p></section>
       <SharedTexts all={shared} open={open} />
       {open ? <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!decide.isPending && !unread) decide.mutate('approve'); }}>
         <Field label="Note (optional)"><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -125,7 +79,7 @@ function ApprovalDetail({ approval: a }: { approval: Approval }) {
     </div>
   );
 }
-const FragmentPair = ({ name, text }: { name: string; text: string }) => <><dt>{name}</dt><dd>{text}</dd></>;
+const FragmentPair = ({ name, text, warn }: { name: string; text: string; warn?: boolean }) => <><dt>{name}</dt><dd className={warn ? 'warn' : undefined}>{text}</dd></>;
 
 export function Artifacts() {
   const [, open] = useParam('artifact');

@@ -10,7 +10,7 @@ import { STATUS, TaskSheet } from './task';
 
 const FILTERS: TaskStatus[] = ['inbox', 'open', 'blocked', 'done', 'dropped'];
 const EMPTY: Record<TaskStatus, [string, string]> = {
-  inbox: ['The inbox is empty', 'Write down anything above. It becomes a task only when you save it.'], open: ['No open tasks', 'A task opens when it has a finish condition: a result you can check.'],
+  inbox: ['The inbox is empty', 'Write down anything that comes to mind. It becomes a task only when you save it.'], open: ['No open tasks', 'A task opens when it has a finish condition: a result you can check.'],
   blocked: ['Nothing is blocked', 'Tasks that wait for somebody else show up here with the reason.'], done: ['Nothing finished yet', 'Completed tasks stay here with their evidence.'], dropped: ['Nothing dropped', 'Dropped tasks keep their history.'],
 };
 export default function Inbox() {
@@ -22,9 +22,9 @@ export default function Inbox() {
   const shown = FILTERS.find((s) => s === status) ?? 'inbox';
   const tasks = useQuery(helmQ.tasks({ status: shown, q: search || undefined }));
   return (
-    <div className="page hm-narrow">
+    <div className="page hm-inbox">
       <Capture />
-      <section className="stack">
+      <section className="stack" aria-label="Tasks">
         <div className="row spread wrap"><div className="row wrap" role="group" aria-label="Show tasks">{FILTERS.map((s) => <Button key={s} small variant="plain" aria-pressed={s === shown} onClick={() => setStatus(s === 'inbox' ? null : s)}>{STATUS[s]}</Button>)}</div>
           <input className="input hm-search" type="search" aria-label="Find a task" placeholder="Find a task" value={text} onChange={(e) => setText(e.target.value)} /></div>
         <Loaded query={tasks} lines={4}>{({ items, next_cursor }) => (items.length ? <><ul className="list panel">{items.map((t) => <TaskLine key={t.id} task={t} today={date} open={open} />)}</ul><FirstPage more={next_cursor} /></>
@@ -68,7 +68,7 @@ function Capture() {
   };
   const submit = () => { if (text.trim() && !read.isPending) read.mutate(undefined); };
   return (
-    <section className="stack">
+    <section className="hm-capture panel" data-reading={rows.length > 0}>
       <h1>What is on your mind?</h1>
       {rows.length ? (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!why) void save(); }}>
@@ -78,7 +78,7 @@ function Capture() {
         </form>
       ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <Field label="One task per line" hint='You can add a date, a time and a project, for example "Send the notes tomorrow 30 min #evaluation"'><textarea ref={field} className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} /></Field>
+          <Field label="One task per line" hint='You can add a date, a time and a project, for example "Send the notes tomorrow 30 min #evaluation"'><textarea ref={field} className="input" rows={7} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} /></Field>
           <InlineError error={read.error} />
           <div className="row"><Button type="submit" variant="primary" why={text.trim() ? read.isPending && 'Reading' : 'Write something first'}>Read the lines</Button><span className="muted"><kbd>⌘ Enter</kbd></span></div>
         </form>

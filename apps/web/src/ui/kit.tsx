@@ -2,7 +2,9 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Dialog, Tooltip } from 'radix-ui';
 import { type ButtonHTMLAttributes, type ReactElement, type ReactNode, type Ref, useRef, useState, useSyncExternalStore } from 'react';
+import { useInRouterContext, useLocation } from 'react-router';
 import { ApiError } from '@/api/client';
+import { AgentMark, isAgent } from './marks';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'default' | 'primary' | 'plain' | 'danger'; small?: boolean; icon?: boolean; ref?: Ref<HTMLButtonElement>;
@@ -75,8 +77,13 @@ export function Overlay({ open, onClose, title, kind = 'center', actions, childr
 export function Loading({ lines = 4, label = 'Loading' }: { lines?: number; label?: string }) {
   return <div className="skeleton" role="status" aria-label={label}>{Array.from({ length: lines }, (_, i) => <i key={i} style={{ width: `${88 - ((i * 23) % 47)}%` }} />)}</div>;
 }
+/** The sign of the agent whose page this is. */
+export function PageMark() {
+  const slug = useLocation().pathname.split('/')[1] ?? '';
+  return isAgent(slug) ? <AgentMark agent={slug} size={40} /> : null;
+}
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <div className="state"><h2>{title}</h2>{children ? <p>{children}</p> : null}{action}</div>;
+  return <div className="state">{useInRouterContext() ? <PageMark /> : null}<h2>{title}</h2>{children ? <p>{children}</p> : null}{action}</div>;
 }
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Something unexpected happened.');
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {

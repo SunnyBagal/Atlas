@@ -1,6 +1,6 @@
 // Synthetic workspace data: agents, runs, approvals, memory and settings.
 import type * as T from '@/api/types';
-import { ago, ahead, DAY, fakeHash, uid } from './util';
+import { ago, ahead, DAY, fakeHash, scenario, uid } from './util';
 
 const tool = (name: string, description: string, access: 'read' | 'write' = 'read', requires_approval = false) => ({ name, description, access, requires_approval });
 const agent = (slug: T.AgentSlug, title: string, accent: string, description: string, tools: T.Agent['tools'] = []): T.Agent => ({
@@ -8,7 +8,7 @@ const agent = (slug: T.AgentSlug, title: string, accent: string, description: st
   prompt: { version: 1, hash: fakeHash(slug) }, budget: { max_calls: 12, max_tokens: 40000, timeout_s: 180 },
 });
 export const agents: T.Agent[] = [
-  agent('helm', 'Chief of staff', '#62DFB1', 'Plans the week and routes work between agents.'),
+  agent('helm', 'Chief of staff', '#62DFB1', 'Plans the week and routes work between agents.', [tool('read_day', 'Read the plan of a day'), tool('read_tasks', 'List open tasks with time and deadline')]),
   agent('forge', 'Learning architect', '#A99DF8', 'Teaches PyTorch and LLM evaluation through practice and evidence.', [tool('read_skill_graph', 'Read skills, prerequisites and states'), tool('submit_attempt', 'Run an approved exercise in the sandbox', 'write'), tool('schedule_review', 'Schedule a retrieval question', 'write'), tool('handoff_artifact', 'Offer saved work to another agent', 'write', true)]),
   agent('prism', 'Research scientist', '#62CFEA', 'Finds, reads and compares papers.', [tool('read_papers', 'List saved papers with what is stored of each'), tool('read_review', 'Read one review with its quoted claims'), tool('read_experiments', 'Read experiment plans and their runs')]),
   agent('vector', 'Career strategist', '#80AEFF', 'Matches verified work to roles.', [tool('read_career_profile', 'Read target roles, preferences and skill levels'), tool('read_jobs', 'List saved jobs with their stored recommendation'), tool('read_match', 'Read the newest match of one job'), tool('read_applications', 'List applications with status and follow-up date')]),
@@ -16,7 +16,7 @@ export const agents: T.Agent[] = [
   agent('foundry', 'Product engineer', '#F2BE75', 'Plans and records small products.', [tool('read_products', 'List products with their open work'), tool('read_work', 'Read work items with criteria and evidence'), tool('read_decisions', 'Read architecture decisions')]),
   agent('radar', 'Product intelligence', '#BEDC82', 'Compares what exists before you build.', [tool('read_decisions', 'Read product decisions with their history'), tool('read_matrix', 'Read the alternatives with plan and date'), tool('read_memos', 'Read decision memos and trials')]),
   agent('lens', 'Evaluation critic', '#FFAA78', 'Compares systems on saved cases and applies a declared rule.', [tool('read_contract', 'Read an evaluation contract'), tool('inspect_cases', 'Read development and calibration cases'), tool('compute_metrics', 'Score saved outputs with the reference scorer'), tool('export_report', 'Write a report artifact', 'write')]),
-  agent('loom', 'Agent architect', '#96A6FF', 'Designs and versions the agents themselves.'),
+  agent('loom', 'Agent architect', '#96A6FF', 'Shows how the agents ran, and changes one setup at a time.', [tool('inspect_manifest', 'Read what an agent is set up to do'), tool('summarize_spans', 'Read how long the steps of a run took'), tool('diff_versions', 'Compare two versions of one agent')]),
 ];
 export const usage = (calls = 0, input = 0, output = 0): T.Usage => ({ calls, input_tokens: input, output_tokens: output, cost_usd: null });
 export const run = (id: string, slug: T.AgentSlug, title: string, status: T.RunStatus, minutes: number, patch: Partial<T.Run> = {}): T.Run => ({
@@ -61,6 +61,8 @@ export const activity: T.Activity[] = [
   { id: 'act-2', at: ago(170), actor: 'lens', action: 'artifact.created', entity_kind: 'artifact', entity_id: 'art-1', summary: 'Wrote the report for edit-prompt v3 and v4' },
   { id: 'act-1', at: ago(3 * DAY), actor: 'owner', action: 'contract.locked', entity_kind: 'contract', entity_id: 'con-1', summary: 'Locked "Résumé edit is safe to send", revision 1' },
 ];
+// On the first day no agent has run, asked or saved anything.
+if (scenario() === 'fresh') for (const list of [runs, approvals, handoffs, memories, artifacts, activity]) list.length = 0;
 export const preferences: T.Preferences = { version: 1, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, theme: 'dark', retention_days: 90, daily_token_budget: 200000, max_calls_per_run: 12, blood_flags: { lens: false } };
 export const providers: T.Provider[] = [
   { id: 'mock', label: 'Mock', location: 'local', configured: true, enabled: true, reachable: true, reason: null, destination: 'Inside this process', models: [{ id: 'mock-1', kind: 'chat' }] },
@@ -86,5 +88,7 @@ export function askToShare(ask: { from: T.AgentSlug; to: T.AgentSlug; title: str
   handoffs.unshift(handoff);
   return handoff;
 }
+/** What approving or rejecting does besides a handoff. It runs before the decision is stored, so it can refuse. */
+export const whenDecided = new Map<string, (approved: boolean) => void>();
 /** Run id to what should change when that fixture run succeeds. The page must follow the run's events. */
 export const whenDone = new Map<string, () => void>();

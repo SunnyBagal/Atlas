@@ -5,36 +5,50 @@
 :root {
   --font: 'Hanken Grotesk Variable', system-ui, sans-serif;
   --mono: 'Commit Mono', ui-monospace, Menlo, monospace;
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --r-sm: 6px; --r: 8px; --r-lg: 12px;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --t: 150ms;
-  --rail: 68px;
-  --bar: 48px;
+  /* Type. Body is --f; anything quieter keeps at least --f-sm. */
+  --f-sm: 12.5px; --f: 14.5px; --f-md: 16px; --f-lg: 19px; --f-xl: 24px; --f-2xl: 32px; --f-num: 44px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --r-sm: 6px; --r: 9px; --r-lg: 14px; --r-xl: 20px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+  --t: 160ms; --t-slow: 320ms;
+  --rail: 76px;
+  --bar: 52px;
+  --page: 1480px;
 }
 
+/* Four levels: the frame behind, the sheet you work on, objects on it, controls on those. */
 :root, [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0d0d0e; --panel: #141619; --raised: #1c2025; --line: #292d33; --line-strong: #5f6874;
-  --text: #eef0f2; --muted: #a3adb9;
+  --bg: #0d0d0e; --ground: #121417; --panel: #1a1d21; --raised: #24282e; --hover: #2b3037;
+  --line: #2a2e34; --line-strong: #6f7985;
+  --text: #eef0f2; --muted: #a8b1bc;
   --helm: #62dfb1; --forge: #a99df8; --prism: #62cfea; --vector: #80aeff; --signal: #fc9a9e;
   --foundry: #f2be75; --radar: #bedc82; --lens: #ffaa78; --loom: #96a6ff;
-  --good: #62dfb1; --bad: #fc9a9e; --warn: #f2be75;
+  --good: #62dfb1; --bad: #fc9a9e; --warn: #f2be75; --now: #ffb86b;
   --on-accent: #0d0d0e;
-  --scrim: rgb(5 6 7 / 0.66);
-  --shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  --scrim: rgb(5 6 7 / 0.7);
+  /* Light falls on the upper edge; the rest of the outline is barely there. */
+  --edge: inset 0 1px 0 rgb(255 255 255 / 0.07), inset 0 0 0 1px rgb(255 255 255 / 0.028);
+  --object: var(--edge), 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -16px rgb(0 0 0 / 0.5);
+  --well: inset 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow: 0 2px 6px rgb(0 0 0 / 0.3), 0 24px 64px -8px rgb(0 0 0 / 0.65);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #f6f5f2; --panel: #fdfcfa; --raised: #eceae5; --line: #dbd8d1; --line-strong: #827e75;
-  --text: #17181a; --muted: #595e65;
+  --bg: #ebe9e4; --ground: #f7f6f3; --panel: #ffffff; --raised: #efede8; --hover: #e6e3dc;
+  --line: #e0ddd6; --line-strong: #7d796f;
+  --text: #17181a; --muted: #575c63;
   --helm: #0a6e4e; --forge: #6350c4; --prism: #0b6a80; --vector: #2b5bbf; --signal: #b0323e;
   --foundry: #835309; --radar: #4c6d10; --lens: #9c480c; --loom: #4552c4;
-  --good: #0a6e4e; --bad: #b0323e; --warn: #835309;
+  --good: #0a6e4e; --bad: #b0323e; --warn: #835309; --now: #b35900;
   --on-accent: #ffffff;
-  --scrim: rgb(40 38 34 / 0.4);
-  --shadow: 0 16px 48px rgb(50 45 35 / 0.2);
+  --scrim: rgb(40 38 34 / 0.42);
+  --edge: inset 0 1px 0 #fff, 0 0 0 1px rgb(70 60 40 / 0.09);
+  --object: 0 0 0 1px rgb(70 60 40 / 0.07), 0 1px 2px rgb(70 60 40 / 0.07), 0 10px 28px -18px rgb(70 60 40 / 0.3);
+  --well: inset 0 1px 2px rgb(70 60 40 / 0.1);
+  --shadow: 0 0 0 1px rgb(70 60 40 / 0.08), 0 24px 64px -8px rgb(60 50 35 / 0.32);
 }
 
 :root { --accent: var(--helm); }

@@ -71,7 +71,7 @@ export function useRunStream(runId: string | null): RunStream {
       onEvent: (event) => {
         update((s) => ({ ...s, events: [...s.events, event], text: event.type === 'delta' ? s.text + event.text : s.text, status: event.type === 'status' ? event.status : s.status }));
         if (event.type === 'status' && TERMINAL.has(event.status)) {
-          for (const queryKey of [['run', runId], ['runs'], ['messages'], ['home'], ['usage'], ['notifications'], ['approvals'], ['handoffs'], ['career'], ['chief'], ['content'], ['build'], ['research'], ['intel']]) void client.invalidateQueries({ queryKey });
+          for (const queryKey of [['run', runId], ['runs'], ['messages'], ['home'], ['usage'], ['notifications'], ['approvals'], ['handoffs'], ['career'], ['chief'], ['content'], ['build'], ['research'], ['intel'], ['architect']]) void client.invalidateQueries({ queryKey });
         }
       },
     }).then(() => update((s) => ({ ...s, connection: 'closed' })), (error: unknown) => update((s) => ({ ...s, connection: 'closed', error: error instanceof ApiError ? error : new ApiError(0, 'unknown', String(error)) })));

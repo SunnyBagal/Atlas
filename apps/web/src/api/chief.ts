@@ -92,6 +92,8 @@ export const helm = {
   saveCommitment: (id: string, body: Partial<Commitment>) => patch<Commitment>(`/commitments/${id}`, body),
   deleteCommitment: (id: string) => request<void>('DELETE', `/chief/commitments/${id}`),
   propose: (date: string) => post<Plan>('/plans/propose', { date }),
+  /** Only for today. `minutes` is time for work from now on, beside what the day already held. */
+  proposeFromNow: (date: string, minutes: number) => post<Plan>('/plans/propose', { date, minutes, from_now: true }),
   plan: (id: string) => request<Plan>('GET', `/chief/plans/${id}`),
   acceptPlan: (id: string) => post<Plan>(`/plans/${id}/accept`),
   discardPlan: (id: string) => post<Plan>(`/plans/${id}/discard`),

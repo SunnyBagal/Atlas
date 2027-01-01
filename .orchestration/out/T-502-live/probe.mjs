@@ -1,0 +1,4 @@
+import { api } from './lib.mjs';
+const m = (await api('GET', '/architect/manifests')).items; for (const x of m) console.log(x.agent, x.status, 'v' + x.active?.number, 'runs', x.runs_30d, 'calls', x.effective_max_calls + '/' + x.budget.max_calls, 'gaps', x.gaps.map((g) => g.kind + ': ' + g.text).join(' | '));
+for (const a of ['signal', 'foundry', 'helm']) { const w = (await api('GET', `/architect/workflows?agent=${a}`)).items; console.log(a, w.map((x) => `${x.title} (${x.source}, ${x.nodes.length} steps, issues ${x.issues.length})`).join('; ')); }
+for (const p of ['/architect/revisions?agent=signal', '/architect/releases?agent=signal', '/architect/traces?agent=signal', '/architect/proposals?agent=signal', '/artifacts', '/model-profiles', '/eval/comparisons']) { const r = await api('GET', p).catch((e) => e.message); console.log(p, JSON.stringify(r.items ?? r).slice(0, 420)); }

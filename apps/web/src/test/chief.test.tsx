@@ -1,7 +1,7 @@
 import axe from 'axe-core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Plan } from '@/api/chief';
 import { setTransport, type WireRequest } from '@/api/client';
 import { addDays, clockOf, length, mondayOf, parseLength, RefLink, toUtc, zoned } from '@/features/chief/shared';
@@ -11,6 +11,9 @@ import { fixtureTransport } from '@/fixtures/server';
 import { renderAlone, renderApp } from './render';
 
 const sent: WireRequest[] = [];
+// Plans look at the clock. These tests run at 08:00, before the first block.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(new Date().setHours(8, 0, 0, 0))); });
+afterAll(() => { vi.useRealTimers(); });
 beforeAll(() => setTransport((req) => { sent.push(req); return fixtureTransport(req); }));
 afterAll(() => setTransport(null));
 beforeEach(() => { sent.length = 0; });
@@ -158,7 +161,6 @@ describe('replan', () => {
     renderApp(`/helm/today?date=${sunday}`);
     expect(await screen.findByText('Available time unknown')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Plan this day' }));
-    await user.click(await screen.findByRole('button', { name: 'Propose a plan' }));
     await user.click(await screen.findByRole('button', { name: 'Accept this plan' }));
     expect(await screen.findByRole('heading', { name: 'Rough order' })).toBeVisible();
     expect(screen.getAllByText(/no start time/).length).toBeGreaterThan(0);
@@ -167,6 +169,31 @@ describe('replan', () => {
     const second = plan.blocks[1]!.id;
     await user.click(screen.getByRole('button', { name: `Move ${plan.blocks[1]!.title} up` }));
     await waitFor(() => expect(plan.blocks[0]!.id).toBe(second));
+  });
+});
+
+const at = (h: number) => vi.setSystemTime(new Date(new Date().setHours(h, 0, 0, 0)));
+describe('time that is still left', () => {
+  afterEach(() => { at(8); });
+  it('says when no task fits, then plans from now on with more time', async () => {
+    const user = userEvent.setup();
+    at(18);
+    const short = tasks.find((t) => t.id === 'task-4')!;
+    short.estimate_minutes = 60;
+    renderApp('/helm/today');
+    const choices = await screen.findByRole('group', { name: 'I still have time today' });
+    await user.click(within(choices).getByRole('button', { name: '30 min' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/No open task fits into 30 min/)).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Accept this plan' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: '2 h' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Accept this plan' }));
+    await waitFor(() => expect(current().assumptions).toContain('Planned from 18:00 with 120 minutes for work'));
+    const added = current().blocks.filter((b) => b.kind === 'task' && !b.locked);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.every((b) => new Date(b.start_at!).getHours() >= 18)).toBe(true);
+    expect(await screen.findByText(/This plan adds 2 h/)).toBeVisible();
+    short.estimate_minutes = 15;
   });
 });
 
@@ -273,20 +300,54 @@ it.each(pages)('%s has no axe violations', async (path, heading) => {
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(' | ')}`)).toEqual([]);
 });
 
+const next = () => screen.getByRole('button', { name: /^Next/ });
 // Last, because it loads the fixtures again for the first-day situation.
-it('starts a first visit with one action, and stores unknown days as unknown', async () => {
+it('guides a first visit to a first plan, and stores unknown days as unknown', async () => {
   localStorage.setItem('atlas.scenario', 'fresh');
+  sessionStorage.clear();
   vi.resetModules();
   const [{ setTransport: use }, fresh, { renderApp: open }] = await Promise.all([import('@/api/client'), import('@/fixtures/server'), import('./render')]);
-  const { availability } = await import('@/fixtures/chief');
-  use(fresh.fixtureTransport);
+  const { availability, tasks: saved } = await import('@/fixtures/chief');
+  const calls: WireRequest[] = [];
+  use((req) => { calls.push(req); return fresh.fixtureTransport(req); });
   const user = userEvent.setup();
   open('/helm/today');
-  const go = await screen.findByRole('button', { name: 'Set up my week' });
-  expect(within(screen.getByRole('main')).getAllByRole('button')).toHaveLength(1);
-  await user.type(screen.getByLabelText(/^One goal/), 'Finish the course');
-  await user.type(screen.getByLabelText('Monday'), '2h');
-  await user.click(go);
-  expect(await screen.findByText('No plan for today yet')).toBeVisible();
-  expect(availability.weekly_minutes).toMatchObject({ mon: 120, tue: null, sun: null });
-});
+  const goal = await screen.findByLabelText('Your goal');
+  // A disabled control says why, and nothing later can be reached yet.
+  expect(next()).toHaveAccessibleDescription(/Write a goal/);
+  await user.click(screen.getByRole('button', { name: 'Train a small model without help' }));
+  expect(goal).toHaveValue('Train a small model without help');
+  await user.clear(goal);
+  await user.type(goal, 'Finish the course');
+  await user.click(next());
+  // Optional: it can be skipped, and going back keeps the goal.
+  await user.click(await screen.findByRole('button', { name: 'Back' }));
+  expect(await screen.findByLabelText('Your goal')).toHaveValue('Finish the course');
+  await user.click(next());
+  await user.click(await screen.findByRole('button', { name: 'Skip this' }));
+  const monday = await screen.findByRole('slider', { name: 'Monday' });
+  expect(monday).toHaveAttribute('aria-valuetext', 'not set');
+  expect(next()).toHaveAccessibleDescription(/Set at least one day/);
+  monday.focus();
+  await user.keyboard('{PageUp}{PageUp}{ArrowUp}{ArrowDown}');
+  expect(monday).toHaveAttribute('aria-valuetext', '2 h');
+  await user.type(screen.getByLabelText('Time on Tuesday'), 'soon');
+  expect(next()).toHaveAccessibleDescription(/cannot be read/);
+  await user.clear(screen.getByLabelText('Time on Tuesday'));
+  await user.click(screen.getByRole('button', { name: 'No work at weekends' }));
+  await user.click(next());
+  await user.click(await screen.findByRole('button', { name: 'Skip this' }));
+  await user.type(await screen.findByLabelText('The work'), 'Read chapter one');
+  expect(next()).toHaveAccessibleDescription(/Say when it is done/);
+  await user.type(screen.getByLabelText(/^Done when/), 'I can explain it');
+  await user.click(next());
+  // Nothing is saved before the last step.
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  expect(availability.weekly_minutes.mon).toBeNull();
+  await user.click(await screen.findByRole('button', { name: 'Save and see my first plan' }));
+  await waitFor(() => expect(saved.length).toBe(1));
+  expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/chief/goals'))).toHaveLength(1);
+  // Zero is an answer. A day left alone stays unknown.
+  expect(availability.weekly_minutes).toMatchObject({ mon: 120, tue: null, fri: null, sat: 0, sun: 0 });
+  expect(await screen.findByRole('button', { name: 'Accept this plan' })).toBeVisible();
+}, 20_000);

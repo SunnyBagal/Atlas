@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { useParam, useSubject } from '@/app/hooks';
 import { helm, helmQ, type Review } from '@/api/chief';
 import { plural } from '@/ui/format';
-import { Button, Empty, Field, InlineError, Loaded, Overlay } from '@/ui/kit';
+import { Button, Field, InlineError, Loaded, Overlay } from '@/ui/kit';
 import { addDays, dayShort, FormError, length, mondayOf, RefLink, useAct, useEdit, useNow } from './shared';
+import { Fact, Starter } from './starter';
 
 export default function ReviewPage() {
   const { date } = useNow();
@@ -18,8 +19,9 @@ export default function ReviewPage() {
     const state = (week: string) => { const r = items.find((x) => x.week_start === week); return r ? (r.status === 'final' ? 'Finished' : 'Draft') : week === current ? 'This week, not reviewed' : 'Not reviewed'; };
     return (
       <div className="split">
+        {review ? null : <h1 className="sr">Weekly review</h1>}
         <div><div className="pick-head"><h2>Weeks</h2></div>{weeks.map((w) => <button type="button" key={w} className="pick" aria-current={w === start} onClick={() => { begin.reset(); setAsked(w); }}><span>{dayShort(w)} to {dayShort(addDays(w, 6))}</span><span className="muted">{state(w)}</span></button>)}</div>
-        {review ? <ReviewBody key={review.id} review={review} /> : <Empty title={start === current ? 'Review this week' : 'This week was not reviewed'} action={<><InlineError error={begin.error} /><Button variant="primary" onClick={() => begin.mutate(undefined)} why={begin.isPending && 'Counting'}>Start the review</Button></>}>Atlas counts what was planned and finished. You write what went well and what to change.{start === current ? ' The week is not over, so the counts are as of now.' : ''}</Empty>}
+        {review ? <ReviewBody key={review.id} review={review} /> : <Starter example={<><strong>What a review holds</strong><Fact name="Counted">Tasks finished, carried over and on time, hours logged</Fact><Fact name="You write">One achievement, one improvement, and what to stop doing</Fact><Fact name="Kept">A finished review no longer changes</Fact></>} title={start === current ? 'Review this week' : 'This week was not reviewed'} action={<><InlineError error={begin.error} /><Button variant="primary" onClick={() => begin.mutate(undefined)} why={begin.isPending && 'Counting'}>Start the review</Button></>}>Atlas counts what was planned and finished. You write what went well and what to change.{start === current ? ' The week is not over, so the counts are as of now.' : ''}</Starter>}
       </div>
     );
   }}</Loaded>;
@@ -49,9 +51,9 @@ function ReviewBody({ review: r }: { review: Review }) {
 function Facts({ facts: f }: { facts: Review['facts'] }) {
   return (
     <section className="stack"><h2>What the records show</h2>
-      <dl className="kv hm-facts"><dt>Tasks</dt><dd>{f.planned} planned, {f.completed} finished, {f.carried} carried over</dd>
+      <div className="hm-done panel"><p className="hm-done-count"><b>{f.completed}</b><span>of {f.planned} planned {f.planned === 1 ? 'task' : 'tasks'} finished</span></p>{f.planned ? <div className="hm-bar" aria-hidden><i className="work" style={{ width: `${Math.min(100, (f.completed / f.planned) * 100)}%` }} /></div> : null}<dl className="kv hm-facts"><dt>Carried over</dt><dd>{f.carried ? plural(f.carried, 'task') : 'Nothing'}</dd>
         <dt>Due dates</dt><dd>{f.commitments_total ? `${f.commitments_met} of ${plural(f.commitments_total, 'task')} due that week finished on time` : 'No task was due'}</dd>
-        <dt>Time</dt><dd>{f.actual_minutes ? `${length(f.actual_minutes)} logged on all tasks` : 'No time was logged'}{f.estimated_minutes ? `, ${length(f.estimated_minutes)} estimated for the finished ones` : ', no estimates on finished tasks'}</dd></dl>
+        <dt>Time</dt><dd>{f.actual_minutes ? `${length(f.actual_minutes)} logged on all tasks` : 'No time was logged'}{f.estimated_minutes ? `, ${length(f.estimated_minutes)} estimated for the finished ones` : ', no estimates on finished tasks'}</dd></dl></div>
       {f.by_goal.length ? <ul className="list panel">{f.by_goal.map((g) => <li key={g.goal_id} className="hm-goal-fact"><span><strong>{g.title}</strong>{g.evidence.map((e) => <span key={`${e.title}${e.ref}`} className="muted"><RefLink to={e.ref}>{e.title}</RefLink></span>)}</span><span className={g.completed ? '' : 'muted'}>{g.completed ? `${plural(g.completed, 'task')} finished` : 'No finished task'}</span></li>)}</ul> : null}
     </section>
   );

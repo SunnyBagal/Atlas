@@ -5,8 +5,9 @@ import { Link } from 'react-router';
 import { useParam } from '@/app/hooks';
 import { type Commitment, type Goal, type GoalStatus, helm, helmQ, type Project, type TaskSummary } from '@/api/chief';
 import { plural, words } from '@/ui/format';
-import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay } from '@/ui/kit';
+import { Button, Field, IconButton, InlineError, Loaded, Overlay } from '@/ui/kit';
 import { clockOf, dayShort, Due, FormError, RefLink, TaskLine, useAct, useEdit, useNow, useZone, zoned } from './shared';
+import { Fact, Starter } from './starter';
 import { TaskSheet } from './task';
 
 const IMPACT = { 1: 'Low impact', 2: 'Medium impact', 3: 'High impact' };
@@ -25,7 +26,7 @@ export default function Projects() {
       <div className="page-head"><h1>Projects</h1><div className="row wrap"><Button onClick={() => setEditing({ kind: 'goal', goal: null })}><Plus />Goal</Button><Button onClick={() => setEditing({ kind: 'project', project: null, goalId: null })}><Plus />Project</Button></div></div>
       <Loaded query={goals} lines={6}>{({ items }) => <Loaded query={projects} lines={6}>{({ items: all }) => {
         const lane = (goal: Goal | null) => { const own = all.filter((p) => (goal ? p.goal_id === goal.id : !p.goal_id || !items.some((g) => g.id === p.goal_id))); return goal || own.length ? <Lane key={goal?.id ?? 'none'} goal={goal} projects={own} shown={shown} show={setShown} edit={setEditing} pause={setPausing} /> : null; };
-        return <>{items.length || all.length ? <>{items.map(lane)}{lane(null)}</> : <Empty title="No goals or projects yet" action={<Button variant="primary" onClick={() => setEditing({ kind: 'goal', goal: null })}>Write the first goal</Button>}>A goal says what you want and how you will see it. Projects and tasks hang below it, and plans prefer the tasks with the most impact.</Empty>}
+        return <>{items.length || all.length ? <>{items.map(lane)}{lane(null)}</> : <Starter title="No goals or projects yet" example={<><strong>Publish a small tool</strong><Fact name="Reached when">Three people use it every week</Fact><div className="hm-example-tree"><p>First version<span className="muted">Project</span></p><p>Write the one-page description<span className="muted">Task</span></p><p>Ask two people to try it<span className="muted">Task</span></p></div></>} action={<Button variant="primary" onClick={() => setEditing({ kind: 'goal', goal: null })}>Write the first goal</Button>}>A goal says what you want and how you will see it. Projects and tasks hang below it, and plans prefer the tasks with the most impact.</Starter>}
           <Overlay title="Pause a project" open={Boolean(pausing)} onClose={() => setPausing(null)}>{pausing ? <PauseForm projects={all.filter((p) => p.status === 'active')} id={pausing} done={() => setPausing(null)} /> : null}</Overlay>
           <Overlay title={editing?.kind === 'goal' ? (editing.goal ? 'Goal' : 'New goal') : editing?.project ? 'Project' : 'New project'} open={Boolean(editing)} onClose={() => setEditing(null)}>{editing?.kind === 'goal' ? <GoalForm goal={editing.goal} done={() => setEditing(null)} /> : editing ? <ProjectForm project={editing.project} goalId={editing.goalId} goals={items} done={() => setEditing(null)} /> : null}</Overlay></>;
       }}</Loaded>}</Loaded>
@@ -37,7 +38,7 @@ function Lane({ goal, projects, shown, show, edit, pause }: { goal: Goal | null;
   const { date } = useNow();
   const resume = useAct((id: string) => helm.resumeProject(id), { done: 'Project resumed' });
   return (
-    <section className="hm-lane" aria-label={goal?.title ?? 'Without a goal'}>
+    <section className="hm-lane panel" aria-label={goal?.title ?? 'Without a goal'}>
       <div className="hm-lane-goal">{goal ? <><button type="button" className="hm-goal" onClick={() => edit({ kind: 'goal', goal })}><h2>{goal.title}</h2></button>
         <p><span className="muted">Reached when: </span>{goal.measure || 'not written'}</p><p className="muted">{IMPACT[goal.impact]}, {goal.status === 'active' ? (goal.target_on ? <span className={goal.target_on < date ? 'bad' : ''}>{goal.target_on < date ? 'target date passed on' : 'by'} {dayShort(goal.target_on)}</span> : 'no target date') : words(goal.status).toLowerCase()}{goal.is_demo ? ', synthetic data' : ''}</p>
         {goal.evidence.length ? <details><summary>{plural(goal.evidence.length, 'piece')} of evidence</summary><EvidenceList items={goal.evidence} /></details> : <p className="muted">No evidence yet</p>}</> : <><h2>Without a goal</h2><p className="muted">Plans treat these tasks as low impact.</p></>}</div>

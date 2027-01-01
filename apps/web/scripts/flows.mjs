@@ -14,7 +14,7 @@ const dialog = (page) => page.getByRole('dialog');
 const flows = {
   async 'keyboard only: palette, tabs, filter, cases, focus'(page) {
     await page.goto(`${base}/`);
-    await page.getByRole('heading', { name: 'Next', exact: true }).waitFor();
+    await page.getByRole('heading', { name: /^(Your agents|What each agent is for)$/ }).waitFor();
     await page.keyboard.press('ControlOrMeta+k');
     await page.keyboard.type('Lens: Compare');
     await page.getByRole('option', { name: 'Lens: Compare' }).waitFor();
@@ -141,6 +141,37 @@ const flows = {
     await page.getByRole('button', { name: 'Reject' }).click();
     await page.getByText('Rejected').first().waitFor();
   },
+  async 'Helm first visit: one question at a time by keyboard, back loses nothing, then a first plan'(page) {
+    const ten = new Date();
+    ten.setHours(10, 0, 0, 0);
+    await page.clock.setFixedTime(ten);
+    await page.addInitScript(() => localStorage.setItem('atlas.scenario', 'fresh'));
+    await page.goto(`${base}/helm/today`);
+    const goal = page.getByLabel('Your goal');
+    await goal.focus();
+    await page.keyboard.type('Publish a small tool');
+    await page.getByRole('button', { name: 'Next' }).press('Enter');
+    await page.getByRole('button', { name: 'Skip this' }).press('Enter');
+    await page.getByRole('button', { name: '2 h on weekdays' }).press('Enter');
+    await page.getByRole('slider', { name: 'Friday' }).press('Home');
+    await page.goBack();
+    await page.goBack();
+    assert.equal(await goal.inputValue(), 'Publish a small tool');
+    await page.getByRole('button', { name: 'Next' }).press('Enter');
+    await page.getByRole('button', { name: 'Skip this' }).press('Enter');
+    assert.equal(await page.getByRole('slider', { name: 'Friday' }).getAttribute('aria-valuenow'), '0');
+    await page.getByRole('button', { name: '2 h on weekdays' }).press('Enter');
+    await page.getByRole('button', { name: 'Next' }).press('Enter');
+    await page.getByRole('button', { name: 'Skip this' }).press('Enter');
+    await page.getByLabel('The work').fill('Write the description');
+    await page.getByLabel(/^Done when/).fill('One page');
+    await page.getByRole('button', { name: 'Next' }).press('Enter');
+    await page.getByRole('button', { name: 'Save and see my first plan' }).press('Enter');
+    await page.getByRole('button', { name: 'Accept this plan' }).press('Enter');
+    await page.getByRole('heading', { name: 'Rough order' }).waitFor();
+    await page.goto(`${base}/`);
+    await page.getByRole('heading', { name: 'What each agent is for' }).waitFor();
+  },
   async 'Forge work becomes career evidence, then an application, then a request to Helm'(page) {
     const go = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).first().click();
     await page.goto(`${base}/approvals`);
@@ -225,6 +256,64 @@ const flows = {
     await dialog(page).getByRole('button', { name: 'Save 1 row' }).click();
     await page.getByRole('row', { name: /^The last partial batch is noisy/ }).getByText('40 of 1,000').waitFor();
   },
+  async 'a PDF becomes a review with quoted claims, and a locked plan gets a run'(page) {
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const inForm = (name) => dialog(page).getByRole('button', { name, exact: true });
+    const gone = () => dialog(page).waitFor({ state: 'detached' });
+    await page.goto(`${base}/prism/library?form=new`);
+    await dialog(page).getByLabel('Title').fill('Small test sets');
+    await inForm('Add paper').click();
+    await page.getByRole('heading', { level: 1, name: 'Small test sets' }).waitFor();
+    const add = async (text) => {
+      await button('Add PDF').first().click();
+      await dialog(page).locator('input[type=file]').setInputFiles({ name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n${text}`) });
+      await inForm('Add PDF').click();
+      await gone();
+    };
+    await add('/Encrypt');
+    await page.getByText('The PDF is encrypted', { exact: false }).waitFor();
+    await add('🎉 We used 40 cases. Accuracy rose from 60% to 70%. <script>alert(1)</script>\nThe effect was gone with other seeds.');
+    await page.getByText('The effect was gone with other seeds.').waitFor();
+    // A number that is in no quote blocks the review until it is corrected.
+    const quote = async (from, use) => { await page.getByRole('button', { name: new RegExp(`^Quote from: ${from}`) }).click(); await dialog(page).getByLabel(/^Use it as/).selectOption(use); };
+    await quote('🎉 We used', 'claim');
+    await dialog(page).getByRole('button', { name: /^Accuracy rose/ }).click();
+    await dialog(page).getByLabel(/^Claim/).fill('Accuracy rose to 75%');
+    await inForm('Save').click();
+    await gone();
+    await page.getByText('"Accuracy rose to 75%" has numbers missing from its evidence: 75%.').waitFor();
+    await off(button('Make final'));
+    await button('Edit claim: Accuracy rose to 75%').click();
+    await dialog(page).getByLabel(/^Claim/).fill('Accuracy rose from 60% to 70%');
+    await inForm('Save claim').click();
+    await gone();
+    await quote('The effect was gone', { label: 'For the claim: Accuracy rose from 60% to 70%' });
+    await dialog(page).getByRole('combobox', { name: /^The quote/ }).selectOption('contradicts');
+    await inForm('Save').click();
+    await gone();
+    await button('Inspect evidence').click();
+    await page.locator('mark[data-active]', { hasText: 'Accuracy rose' }).waitFor();
+    await button('All claims').click();
+    await button('Make final').click();
+    await page.getByRole('heading', { name: 'Final review' }).waitFor();
+    await button('Share').click();
+    await inForm('Ask for approval').click();
+    await page.getByRole('link', { name: 'Review the request' }).click();
+    await page.getByText('Accuracy rose from 60% to 70%', { exact: false }).first().waitFor();
+    await page.goto(`${base}/prism/lab/exp-1`);
+    await button('Run code in the sandbox').click();
+    await inForm('Read before running').click();
+    await inForm('Approve and run this code').click();
+    await button('Decide the outcome').click();
+    await dialog(page).getByLabel(/^Outcome/).selectOption('success');
+    await inForm('Save outcome').click();
+    await gone();
+    await button('Write the finding').click();
+    await dialog(page).getByLabel('Finding').fill('The gap is real for these cases.');
+    await inForm('Finish experiment').click();
+    await page.getByText('The gap is real for these cases.').waitFor();
+    assert.equal(await button('Share').count(), 0);
+  },
   async 'shared research becomes a decision, a trial and a request to Foundry'(page) {
     const button = (name) => page.getByRole('button', { name, exact: true });
     const fill = async (pairs, box = dialog(page)) => { for (const [name, text] of pairs) await box.getByRole('textbox', { name, exact: true }).fill(text); };
@@ -244,7 +333,7 @@ const flows = {
     await page.getByRole('link', { name: 'Alternatives' }).click();
     for (const name of ['Clearline', 'Redraft Studio']) { await button('Add an alternative').click(); await fill([['Name', name]]); await dialog(page).getByRole('button', { name: 'Add', exact: true }).click(); await saved(); }
     await button('Add an alternative').click(); await fill([['Name', 'clearline']]); await dialog(page).getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByText('"Clearline" already has this name.').waitFor(); await page.keyboard.press('Escape');
+    await page.getByText('Another alternative already has this name').waitFor(); await page.keyboard.press('Escape');
     await button('Save a page').click();
     await dialog(page).getByRole('combobox', { name: 'Alternative' }).selectOption({ label: 'Clearline' });
     await fill([['Text of the page', 'Numbers that changed are marked. It runs in the cloud.'], ['Plan', 'Personal'], ['Amount', '96']]);
@@ -256,7 +345,7 @@ const flows = {
     await words.focus(); await page.keyboard.press('ControlOrMeta+Home'); for (let i = 0; i < 32; i += 1) await page.keyboard.press('Shift+ArrowRight');
     await dialog(page).locator('mark', { hasText: 'Numbers that changed are marked.' }).waitFor();
     await button('Save the cell').click(); await saved();
-    await page.getByText('USD 96 a year, 8 a month').waitFor();
+    await page.getByText('USD 96 a year, that is 8.00 a month when paid yearly').waitFor();
     await button('Save a page').click();
     await dialog(page).getByRole('combobox', { name: 'Alternative' }).selectOption({ label: 'Redraft Studio' });
     await page.getByRole('checkbox', { name: 'I could not read the page' }).check(); await fill([[/^Why not/, 'It asked for a sign-in.']]);
@@ -298,7 +387,91 @@ const flows = {
     await page.getByText('Build it.', { exact: true }).waitFor();
     await button('Share memo 1').click(); await button('Ask for approval').click();
     await page.getByRole('link', { name: 'Review the request' }).click();
-    await page.getByText(new RegExp(`Share "${question.replace('?', '\\?')} Memo 1" with FOUNDRY`)).first().waitFor();
+    await page.getByText('Share "Decision memo 1" with FOUNDRY').first().waitFor();
+  },
+  async 'loom: a failed run becomes a proposal, a version in use, and goes back'(page) {
+    const button = (name) => page.getByRole('button', { name });
+    const tab = (name) => page.getByRole('link', { name, exact: true }).click();
+    const ask = async (text) => { await button('Assistant').click(); const box = page.getByRole('textbox', { name: /^Message to/ }); await box.fill(text); await page.keyboard.press('Enter'); await button('Stop').waitFor(); await button('Send').waitFor(); /* the answer has ended */ await button('Assistant').click(); };
+    await page.goto(`${base}/loom/traces?agent=signal&status=failed`);
+    await button(/^Model call .*starts at 800/).click();
+    await page.getByText(/Without this, the run takes at most 8.3 s less/).waitFor();
+    await page.getByRole('textbox', { name: 'Note' }).fill('It asked for a tool that does not exist');
+    await button('Save the label').click();
+    await button('Remove it').waitFor();
+    await page.getByRole('link', { name: 'Propose a change' }).click();
+    await dialog(page).getByRole('textbox', { name: 'What goes wrong' }).fill('It invents a tool');
+    await dialog(page).getByRole('textbox', { name: 'What should happen then' }).fill('Ten of ten questions are answered');
+    await dialog(page).getByRole('button', { name: 'Save the proposal' }).click();
+    await page.getByRole('heading', { level: 1, name: 'It invents a tool' }).waitFor();
+    await button('Make a draft for it').click();
+    await page.getByRole('link', { name: 'Version 4' }).click();
+    await button('Edit the draft').click();
+    const prompt = page.getByRole('textbox', { name: /^Prompt/ });
+    await prompt.fill(`${await prompt.inputValue()}\nUse only the tools in your list.`);
+    await page.getByRole('textbox', { name: /^Note for yourself/ }).fill('No invented tools');
+    await button('Save the draft').click();
+    await page.getByText('Use only the tools in your list.').first().waitFor();
+    await button('Link an evaluation').click();
+    await dialog(page).getByRole('button', { name: 'Your own report' }).click();
+    await dialog(page).getByRole('combobox', { name: 'Report' }).selectOption('art-1');
+    await dialog(page).getByRole('radio', { name: /^Passed/ }).check();
+    await dialog(page).getByRole('button', { name: 'Link my report' }).click();
+    await page.getByText('your own report', { exact: true }).waitFor();
+    await button('Ask to use it').click();
+    await dialog(page).getByRole('button', { name: 'Make the request' }).click();
+    await page.waitForURL(/\/approvals\?id=/);
+    await page.getByRole('heading', { level: 1, name: 'Promote SIGNAL version 4' }).waitFor();
+    await page.getByText(/^Your own report, /).waitFor();
+    await button('Approve').click();
+    await page.getByText('Approved', { exact: true }).first().waitFor();
+    await page.getByRole('link', { name: 'Signal', exact: true }).click();
+    await ask('What is open?');
+    await page.getByRole('link', { name: 'Loom', exact: true }).click();
+    await tab('Traces');
+    await page.getByRole('link', { name: 'version 4' }).waitFor(); // the newest run
+    await page.getByRole('navigation', { name: 'Runs' }).getByText('Failed').click();
+    await page.getByRole('link', { name: 'version 2' }).waitFor(); // the old run keeps its version
+    await tab('Releases');
+    await button('Go back to an earlier version').click();
+    await dialog(page).getByText('The earlier prompt. Changes the chat only.').waitFor();
+    await dialog(page).getByRole('combobox', { name: 'Version' }).selectOption({ label: 'Version 2' });
+    await dialog(page).getByRole('textbox', { name: 'Reason' }).fill('The answers became too short');
+    await dialog(page).getByRole('button', { name: 'Use the earlier version' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Version 2 is in use' }).waitFor();
+    await page.getByRole('link', { name: 'Signal', exact: true }).click();
+    await ask('And now?');
+    await page.getByRole('link', { name: 'Loom', exact: true }).click();
+    await tab('Traces');
+    await page.getByRole('link', { name: 'version 2' }).waitFor();
+  },
+  async 'loom: keyboard only'(page) {
+    const reach = async (name) => { for (let i = 0; i < 60; i += 1) { if (name.test((await focused(page)) ?? '')) return; await page.keyboard.press('Tab'); } assert.fail(`the keyboard does not reach ${name}`); };
+    await page.goto(`${base}/loom/workflow/wfl-1?agent=signal`);
+    const node = page.getByRole('button', { name: /^Write the draft/ });
+    await node.waitFor();
+    await reach(/^Write the draftModel/);
+    const left = await node.evaluate((n) => n.style.left);
+    await page.keyboard.press('ArrowRight');
+    assert.notEqual(await node.evaluate((n) => n.style.left), left);
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 2, name: 'Write the draft' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('l');
+    await page.getByText('Model, then Check numbers and claims').waitFor();
+    await page.keyboard.press(']');
+    await page.waitForURL('**/loom/traces**');
+    await page.getByRole('heading', { level: 1, name: 'Chat answer' }).waitFor();
+    await page.keyboard.press('j');
+    await page.waitForURL('**/loom/traces/run-s2**');
+    await page.keyboard.press(']');
+    await page.waitForURL('**/loom/versions**');
+    await page.getByRole('heading', { level: 1, name: 'Version 3' }).waitFor();
+    await page.keyboard.press('e');
+    await page.getByRole('heading', { level: 1, name: 'Edit version 3' }).waitFor();
+    await reach(/^Close$/);
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 1, name: 'Version 3' }).waitFor();
   },
   async 'studio: drag a post, suggestion and undo by keyboard'(page) {
     await page.goto(`${base}/signal/studio/drf-s1`);

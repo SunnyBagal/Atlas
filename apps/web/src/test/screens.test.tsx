@@ -175,7 +175,7 @@ describe('skill map', () => {
     setTransport(async (req) => (req.path === '/home' ? new Response(JSON.stringify({ next_actions: [{ agent: 'helm', title: 'Review requests', detail: '1 pending', href: '/approvals' }], approvals_pending: 1, recent_artifacts: [], recent_runs: [], usage_today: { calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: null } })) : fixtureTransport(req)));
     renderApp('/');
     const card = await screen.findByRole('link', { name: /Share "Centre the columns" with VECTOR.*Review and decide/ });
-    expect(card).toHaveAttribute('href', '/approvals');
+    expect(card).toHaveAttribute('href', '/approvals?id=apr-1');
     setTransport(fixtureTransport);
   });
   it('opens the attempts behind a skill and says each outcome once', async () => {

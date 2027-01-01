@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { Link } from 'react-router';
 import { useParam } from '@/app/hooks';
 import { type Availability, type Commitment, helm, helmQ, type WeekDay } from '@/api/chief';
 import { Button, Field, IconButton, Loaded, Overlay } from '@/ui/kit';
 import { CommitmentForm } from './commitment';
-import { WeekFields, type WeekDraft } from './first-run';
+import { WeekBars, WeekChoices, type WeekDraft } from './week-bars';
 import { addDays, clockOf, dayShort, FormError, length, mondayOf, useAct, useNow, useZone, zoned } from './shared';
 import { TaskSheet } from './task';
 
@@ -26,9 +26,9 @@ export default function WeekPage() {
         <div className="row wrap"><Button onClick={() => setUsual('1')}>Usual week</Button><Button variant="primary" onClick={() => setEditing({ commitment: null, date: start === current ? now.date : start })}><Plus />Add commitment</Button></div></div>
       <Loaded query={week} lines={8}>{({ days }) => <><WeekTotal days={days} />
         {commitments.error ? <p className="note warn-edge" role="status">Commitments did not load, so they are missing below. <button type="button" className="link" onClick={() => void commitments.refetch()}>Try again</button></p> : null}
-        <ol className="hm-week">{days.map((d) => <DayColumn key={d.date} day={d} today={now.date} commitments={commitments.data?.items ?? []} edit={(commitment) => setEditing({ commitment, date: d.date })} />)}</ol></>}</Loaded>
+        <ol className="hm-week">{days.map((d) => <DayColumn key={d.date} day={d} most={Math.max(240, ...days.map((x) => Math.max(x.capacity_minutes ?? 0, x.scheduled_minutes + x.committed_minutes)))} today={now.date} commitments={commitments.data?.items ?? []} edit={(commitment) => setEditing({ commitment, date: d.date })} />)}</ol></>}</Loaded>
       <Overlay title={editing?.commitment ? 'Commitment' : 'Add commitment'} open={Boolean(editing)} onClose={() => setEditing(null)}>{editing ? <CommitmentForm commitment={editing.commitment} date={editing.date} done={() => setEditing(null)} /> : null}</Overlay>
-      <Overlay title="Usual week" open={usual === '1'} onClose={() => setUsual(null)}><UsualWeek done={() => setUsual(null)} /></Overlay>
+      <Overlay kind="center wide" title="Usual week" open={usual === '1'} onClose={() => setUsual(null)}><UsualWeek done={() => setUsual(null)} /></Overlay>
       <TaskSheet />
     </div>
   );
@@ -41,13 +41,13 @@ function WeekTotal({ days }: { days: WeekDay[] }) {
   const over = days.reduce((n, d) => n + d.overbooked_minutes, 0);
   const missing = days.length - known.length;
   return (
-    <section className="hm-capacity" aria-label="Week in total"><p><strong>{length(used)} of {length(capacity)} used</strong>{missing ? <span className="muted">. {missing === 1 ? 'One day has' : `${missing} days have`} no known time and {missing === 1 ? 'is' : 'are'} not counted.</span> : null}</p>
+    <section className="hm-capacity" aria-label="Week in total"><p><strong>{length(used)} of {length(capacity)} used</strong>{missing ? <span className="muted hm-week-total"> {missing === 1 ? 'One day has' : `${missing} days have`} no known time and {missing === 1 ? 'is' : 'are'} not counted.</span> : null}</p>
       <div className="hm-bar" aria-hidden><i className="work" style={{ width: `${Math.min(100, (used / Math.max(capacity, 1)) * 100)}%` }} /></div>
       {over ? <p className="icon-line bad"><TriangleAlert aria-hidden />{length(over)} overbooked</p> : null}</section>
   );
 }
 const overlaps = (c: Commitment, all: Commitment[]) => all.some((o) => o.id !== c.id && Date.parse(o.start_at) < Date.parse(c.end_at) && Date.parse(c.start_at) < Date.parse(o.end_at));
-function DayColumn({ day: d, today, commitments, edit }: { day: WeekDay; today: string; commitments: Commitment[]; edit: (c: Commitment) => void }) {
+function DayColumn({ day: d, most, today, commitments, edit }: { day: WeekDay; /** Minutes of the fullest day. All days share one scale. */ most: number; today: string; commitments: Commitment[]; edit: (c: Commitment) => void }) {
   const tz = useZone();
   const [, open] = useParam('task');
   const own = commitments.filter((c) => zoned(c.start_at, tz).date === d.date);
@@ -56,7 +56,7 @@ function DayColumn({ day: d, today, commitments, edit }: { day: WeekDay; today: 
   return (
     <li className={d.date === today ? 'is-today' : d.date < today ? 'is-past' : ''}>
       <Link className="hm-week-day" to={d.date === today ? '/helm/today' : `/helm/today?date=${d.date}`}><strong>{label}</strong><span className="muted">{d.date === today ? 'Today' : d.plan_id ? 'Planned' : 'No plan'}</span></Link>
-      {d.capacity_minutes === null ? null : <div className="hm-bar" aria-hidden><i className={d.overbooked_minutes ? 'over' : 'work'} style={{ width: `${Math.min(100, (used / Math.max(d.capacity_minutes, 1)) * 100)}%` }} /></div>}
+      <div className="hm-day-fill" data-unknown={d.capacity_minutes === null} style={{ '--room': (d.capacity_minutes ?? most) / most, '--used': used / most } as CSSProperties} aria-hidden><i className={d.overbooked_minutes ? 'over' : ''} /></div>
       <p className="muted">{d.capacity_minutes === null ? `${used ? `${length(used)} used, ` : ''}time unknown` : used ? `${length(used)} of ${length(d.capacity_minutes)}` : `${length(d.capacity_minutes)} available`}</p>
       {d.overbooked_minutes ? <p className="bad">{length(d.overbooked_minutes)} overbooked</p> : null}
       {own.length ? <ul className="hm-week-list" aria-label={`Commitments on ${label}`}>{own.map((c) => <li key={c.id}><button type="button" onClick={() => edit(c)}><span className="muted">{clockOf(c.start_at, tz)}</span> {c.title}{overlaps(c, commitments) ? <span className="warn"> overlaps</span> : null}</button></li>)}</ul> : null}
@@ -78,7 +78,7 @@ function UsualForm({ availability, done }: { availability: Availability; done: (
   const why = Object.values(week).includes(undefined) ? 'One of the times cannot be read' : buffer === '' || !Number.isInteger(percent) || percent < 0 || percent > 50 ? 'The buffer is a whole number from 0 to 50' : save.isPending && 'Saving';
   return (
     <form className="stack loose" onSubmit={(e) => { e.preventDefault(); if (!why) save.mutate(undefined); }}>
-      <WeekFields value={week} onChange={setWeek} />
+      <div className="stack"><p className="muted">Time for planned work on each day. A day you leave alone stays not set.</p><WeekChoices week={week} onChange={setWeek} /><WeekBars week={week} onChange={setWeek} /></div>
       <div className="hm-pair"><Field label="Day starts at"><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field><Field label="Buffer, percent" hint="Kept free for what you did not foresee"><input className="input" type="number" min={0} max={50} value={buffer} onChange={(e) => setBuffer(e.target.value)} /></Field></div>
       <FormError error={save.error} reload={() => { void client.invalidateQueries({ queryKey: ['chief'] }); done(); }} /><div><Button type="submit" variant="primary" why={why}>Save usual week</Button></div>
     </form>

@@ -5,6 +5,7 @@ import * as core from './core';
 import * as ev from './eval';
 import * as learn from './learn';
 import * as build from './build';
+import * as architect from './architect';
 import * as intel from './intel';
 import * as research from './research';
 import * as career from './career';
@@ -36,7 +37,7 @@ on('GET', '/home', () => ({
   next_actions: diagnosticDone
     ? [{ agent: 'forge', title: 'Retake "One step of gradient descent" without hints', detail: 'An unaided pass moves autograd mechanics to independent.', href: '/forge/lab/ex-gd' }, { agent: 'lens', title: 'Read the case that blocks edit-prompt v4', detail: 'res-008 passed on A and did not pass on B.', href: '/lens/compare/cmp-1?case=res-008' }, { agent: 'forge', title: 'Answer 2 due reviews', detail: 'Autograd mechanics, task specification', href: '/forge/review' }]
     : [{ agent: 'forge', title: 'Take the diagnostic', detail: 'Four questions. The answers set the order of your roadmap.', href: '/forge/roadmap' }],
-  approvals_pending: core.approvals.filter((a) => a.status === 'pending').length, recent_artifacts: diagnosticDone ? core.artifacts.slice(0, 5) : [], recent_runs: diagnosticDone ? core.runs.slice(0, 5) : [], usage_today: core.usage(1, 820, 140),
+  approvals_pending: core.approvals.filter((a) => a.status === 'pending').length, recent_artifacts: diagnosticDone ? core.artifacts.slice(0, 5) : [], recent_runs: diagnosticDone ? core.runs.slice(0, 5) : [], usage_today: core.runs.length ? core.usage(1, 820, 140) : core.usage(),
 }) satisfies T.Home);
 on('GET', '/preferences', () => core.preferences);
 on('PATCH', '/preferences', ({ body }) => bump(core.preferences, body));
@@ -60,18 +61,19 @@ on('POST', '/sessions/:id/messages', ({ params, body }) => {
   messages[params[0]!]!.push(message);
   const context = body.context as { kind: string; id: string } | undefined;
   if (context?.kind === 'comparison') attached.set(run.id, context.id);
-  core.runs.unshift(run);
+  core.runs.unshift(architect.pin(run));
   return { message, run };
 });
 on('GET', '/runs', ({ search }) => page(core.runs.filter((r) => (!search.get('agent') || r.agent === search.get('agent')) && (!search.get('status') || r.status === search.get('status')))));
 on('GET', '/runs/:id', ({ params }) => find(core.runs, params[0], 'run'));
 on('POST', '/runs/:id/cancel', ({ params }) => Object.assign(find(core.runs, params[0], 'run'), { status: 'cancelled', finished_at: new Date().toISOString() }));
-on('POST', '/runs/:id/retry', ({ params }) => { const old = find(core.runs, params[0], 'run'); const next = core.run(uid('run'), old.agent, old.title, 'running', 0, { parent_run_id: old.id }); core.runs.unshift(next); return next; });
+on('POST', '/runs/:id/retry', ({ params }) => { const old = find(core.runs, params[0], 'run'); const next = core.run(uid('run'), old.agent, old.title, 'running', 0, { parent_run_id: old.id }); core.runs.unshift(next); return architect.pin(next); });
 on('GET', '/approvals', ({ search }) => page(core.approvals.filter((a) => !search.get('status') || a.status === search.get('status'))));
 on('POST', '/approvals/:id/decision', ({ params, body }) => {
   const approval = find(core.approvals, params[0], 'approval');
   if (approval.payload_hash !== body.payload_hash) throw new Fail(409, 'invalid_state', 'The request changed after you opened it. Read it again before deciding.');
   if (approval.status !== 'pending') throw new Fail(409, 'invalid_state', `This request is already ${approval.status}.`);
+  core.whenDecided.get(approval.id)?.(body.decision === 'approve');
   approval.status = body.decision === 'approve' ? 'approved' : 'rejected';
   const handoff = core.handoffs.find((h) => h.approval_id === approval.id);
   if (handoff) handoff.status = approval.status === 'approved' ? 'accepted' : 'rejected';
@@ -101,7 +103,7 @@ on('GET', '/search', ({ search }) => {
     ...learn.exercises.map((e) => ({ kind: 'exercise', id: e.id, title: e.title, snippet: '', agent: 'forge' as const, href: `/forge/lab/${e.id}` })),
     ...ev.contracts.map((c) => ({ kind: 'contract', id: c.id, title: `${c.name}, revision ${c.revision}`, snippet: c.decision, agent: 'lens' as const, href: `/lens/contracts/${c.id}` })),
     ...core.artifacts.map((a) => ({ kind: 'artifact', id: a.id, title: a.title, snippet: a.kind, agent: a.agent, href: `/artifacts?artifact=${a.id}` })),
-    ...career.hits(), ...chief.hits(), ...content.hits(), ...build.hits(), ...research.hits(), ...intel.hits(),
+    ...career.hits(), ...chief.hits(), ...content.hits(), ...build.hits(), ...research.hits(), ...intel.hits(), ...architect.hits(),
   ];
   return { items: hits.filter((h) => `${h.title} ${h.snippet}`.toLowerCase().includes(text)) };
 });
@@ -308,6 +310,7 @@ content.register(on);
 build.register(on);
 research.register(on);
 intel.register(on);
+architect.register(on);
 
 const at = () => new Date().toISOString();
 const reply = 'This is a synthetic reply from the mock model, so it carries no advice. In the live app this space shows an answer based on the page you have open, with its sources.';

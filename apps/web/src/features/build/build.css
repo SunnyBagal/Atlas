@@ -5,7 +5,7 @@
 .fd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } .fd-pair > * { min-width: 0; } .fd-both { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 32px; } .fd-both > * { min-width: 0; }
 .fd-plain { display: grid; gap: 8px; } section > .fd-plain, section > .fd-list { margin-top: 6px; } .fd-plain > li { overflow-wrap: anywhere; } .fd-plain > li > span { display: block; } .fd-plain .link { text-align: left; }
 .fd-list { display: grid; gap: 4px; } .fd-list > li { position: relative; padding-left: 16px; overflow-wrap: anywhere; } .fd-list > li::before { content: ''; position: absolute; left: 2px; top: 0.68em; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
-.fd-foot { position: sticky; bottom: calc(-1 * var(--s4)); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s4)); padding: 12px var(--s4); background: var(--panel); border-top: 1px solid var(--line); }
+.fd-foot { position: sticky; bottom: calc(-1 * var(--pad)); margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 12px var(--pad); background: var(--panel); border-top: 1px solid var(--line); }
 .fd-side { display: grid; gap: var(--s5); align-content: start; padding: 20px 20px 40px; background: var(--panel); min-width: 0; } .fd-side > * { min-width: 0; }
 .fd-suggestions { border-top: 1px solid var(--line); } .fd-suggestions > li { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); } .fd-suggestions .grow { flex-basis: 200px; } .fd-suggestions strong { font-weight: 600; }
 

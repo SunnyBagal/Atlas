@@ -8,6 +8,7 @@ import { date as dateText } from '@/ui/format';
 import { Button, Empty, Field, IconButton, InlineError, Loaded, Overlay } from '@/ui/kit';
 import { EvidenceEditor, EvidenceList } from './projects';
 import { dayShort, FormError, useAct, useEdit, useNow } from './shared';
+import { Fact, Starter } from './starter';
 
 const stateOf = (d: Decision, today: string) => (d.outcome ? 'Outcome recorded' : !d.revisit_on ? 'No date to look back' : d.revisit_on <= today ? 'Time to look back' : `Look back ${dayShort(d.revisit_on)}`);
 export default function Decisions() {
@@ -19,10 +20,11 @@ export default function Decisions() {
     const current = id === 'new' ? undefined : id ? sorted.find((d) => d.id === id) : sorted[0];
     return (
       <div className="split">
+        {current || id ? null : <h1 className="sr">Decisions</h1>}
         <div><div className="pick-head"><h2>Decisions</h2><Button small onClick={() => void navigate('/helm/decisions/new')}><Plus />New</Button></div>
           {sorted.map((d) => <button type="button" key={d.id} className="pick" aria-current={d.id === current?.id} onClick={() => void navigate(`/helm/decisions/${d.id}`)}><span>{d.title}</span><span className={stateOf(d, date) === 'Time to look back' ? 'warn' : 'muted'}>{stateOf(d, date)}</span></button>)}</div>
         {id === 'new' ? <Edit key="new" decision={null} close={() => void navigate('/helm/decisions')} /> : current ? <Detail key={current.id} decision={current} />
-          : id ? <Empty title="This decision does not exist" action={<Button onClick={() => void navigate('/helm/decisions')}>All decisions</Button>} /> : <Empty title="No decisions written down yet" action={<Button variant="primary" onClick={() => void navigate('/helm/decisions/new')}>Write the first one</Button>}>Record what you chose and why, before you know how it turns out. Later you add the outcome, and the original stays as it was.</Empty>}
+          : id ? <Empty title="This decision does not exist" action={<Button onClick={() => void navigate('/helm/decisions')}>All decisions</Button>} /> : <Starter title="No decisions written down yet" example={<><strong>Work on one product this quarter</strong><Fact name="Instead of">Two at half speed</Fact><Fact name="Because">The first one has people waiting for it</Fact><Fact name="Look back">In three months</Fact><Fact name="Outcome"><span className="muted">You add it then</span></Fact></>} action={<Button variant="primary" onClick={() => void navigate('/helm/decisions/new')}>Write the first one</Button>}>Record what you chose and why, before you know how it turns out. Later you add the outcome, and the original stays as it was.</Starter>}
       </div>
     );
   }}</Loaded>;
@@ -38,12 +40,12 @@ function Detail({ decision: d }: { decision: Decision }) {
       <div className="page-head"><div><h1>{d.title}</h1><p>Decided {dayShort(d.decided_on)}. {d.reversibility === 'easy' ? 'Easy to reverse.' : 'Hard to reverse.'}{d.is_demo ? ' Synthetic data.' : ''}</p></div>{d.outcome ? null : <div className="row"><Button onClick={() => setEditing(true)}>Edit</Button><Button variant="primary" onClick={() => setRecording(true)}>Record the outcome</Button></div>}</div>
       {d.outcome ? <section className="stack"><h2>What happened</h2><p className="hm-lead">{d.outcome}</p><p className="muted">Recorded {dateText(d.outcome_at)}. The decision below is as you wrote it then.</p></section>
         : d.revisit_on && d.revisit_on <= date ? <p className="note warn-edge">You wanted to look back at this on {dayShort(d.revisit_on)}. How did it turn out?</p> : null}
-      <section className="stack"><h2>Choice</h2><p className={d.outcome ? '' : 'hm-lead'}>{d.choice || 'Not written'}</p></section>
+      <section className="hm-choice panel"><h2>Choice</h2><p>{d.choice || 'Not written'}</p></section>
       <section className="stack"><h2>Situation</h2><p>{d.context || 'Not written'}</p></section>
       {d.options.length ? <section className="stack"><h2>Options</h2>{/* Scrolls sideways on a phone, so the keyboard must reach it. */}{/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
         <div className="table-wrap panel" role="region" aria-label="Options" tabIndex={0}><table className="table"><thead><tr><th>Option</th><th>For</th><th>Against</th></tr></thead><tbody>{d.options.map((o, i) => <tr key={i}><th scope="row">{o.title}{o.title === d.choice ? <span className="good"> (chosen)</span> : null}</th><td>{o.pros || 'nothing written'}</td><td>{o.cons || 'nothing written'}</td></tr>)}</tbody></table></div></section> : null}
-      {d.criteria.length ? <section className="stack"><h2>What had to be true</h2><ul className="hm-plain">{d.criteria.map((c) => <li key={c}>{c}</li>)}</ul></section> : null}
-      {d.evidence.length ? <section className="stack"><h2>Evidence</h2><EvidenceList items={d.evidence} /></section> : null}
+      <div className="hm-two">{d.criteria.length ? <section className="stack"><h2>What had to be true</h2><ul className="hm-plain">{d.criteria.map((c) => <li key={c}>{c}</li>)}</ul></section> : null}
+      {d.evidence.length ? <section className="stack"><h2>Evidence</h2><EvidenceList items={d.evidence} /></section> : null}</div>
       {d.outcome ? null : <p className="muted">{d.revisit_on ? `Look back on ${dayShort(d.revisit_on)}` : 'No date to look back'}</p>}
       <Overlay title="Record the outcome" open={recording} onClose={() => setRecording(false)}><OutcomeForm decision={d} done={() => setRecording(false)} /></Overlay>
     </div>
