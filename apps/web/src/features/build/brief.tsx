@@ -15,7 +15,8 @@ const TEXT: Record<BriefText, [string, string]> = {
 const LISTS: Record<BriefList, string> = { must: 'Must do', later: 'Later', non_goals: 'Not doing', constraints: 'Constraints', assumptions: 'Assumptions' };
 const ORDER = ['problem', 'audience', 'workaround', 'measure', 'must', 'later', 'non_goals', 'constraints', 'privacy', 'platform', 'time_note', 'budget_note', 'assumptions'] as const;
 const DECISIONS = { build: 'Build it', reuse: 'Use something that exists', defer: 'Not now' };
-export const fieldName = (f: BriefField) => (f === 'decision' ? 'Decision' : f in LISTS ? LISTS[f as BriefList] : TEXT[f as BriefText][0]);
+/** A name this page does not know is shown as it is, so that one new field cannot break the brief. */
+export const fieldName = (f: BriefField | 'locked'): string => (f === 'decision' ? 'Decision' : f === 'locked' ? 'Locks' : f in LISTS ? LISTS[f as BriefList] : TEXT[f as BriefText]?.[0] ?? f);
 const isList = (f: BriefField): f is BriefList => f in LISTS;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

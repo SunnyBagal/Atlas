@@ -15,7 +15,7 @@ export type BriefField = BriefText | BriefList | 'decision';
 export type BriefContent = Record<BriefText, string> & Record<BriefList, string[]> & { decision: 'build' | 'reuse' | 'defer' | null };
 export type Brief = BriefContent & {
   version: number; locked: BriefField[]; questions: { field: BriefField; question: string }[];
-  conflicts: { kind: string; text: string; fields: BriefField[] }[]; versions: { number: number; created_at: string; changed: BriefField[] }[];
+  conflicts: { kind: string; text: string; fields: BriefField[] }[]; versions: { number: number; created_at: string; changed: (BriefField | 'locked')[] }[];
 };
 export type Part = 'brief' | 'slices' | 'architecture' | 'alternatives';
 export type Suggestion = {

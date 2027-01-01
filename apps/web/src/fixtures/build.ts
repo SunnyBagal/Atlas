@@ -219,8 +219,9 @@ function writeBrief(id: string, body: Body) {
   const changed = Object.keys(emptyBrief()).filter((k) => k in body && !same(body[k], b[k as B.BriefField])) as B.BriefField[];
   if (body.version !== undefined && body.version !== b.version) throw new Fail(409, 'version_conflict', 'This was changed somewhere else. Reload it and try again.');
   if (changed.some((f) => b.locked.includes(f))) throw new Fail(409, 'locked', 'This field is locked. Unlock it first.');
+  const noted = body.locked && !same(body.locked, b.locked) ? [...changed, 'locked' as const] : changed;
   bump(b, { ...Object.fromEntries(changed.map((f) => [f, body[f]])), ...(body.locked ? { locked: body.locked } : {}) });
-  if (changed.length) b.versions = [{ number: (b.versions[0]?.number ?? 0) + 1, created_at: now(), changed }, ...b.versions];
+  if (noted.length) b.versions = [{ number: (b.versions[0]?.number ?? 0) + 1, created_at: now(), changed: noted }, ...b.versions];
   return brief(b);
 }
 const own = <R extends { product_id: string }>(list: R[], search: URLSearchParams) => list.filter((x) => !search.get('product_id') || x.product_id === search.get('product_id'));
