@@ -2,7 +2,7 @@
 
 A local-first personal AI workspace for one person. Nine specialist agents share one app, one API and one database, and your data stays on your computer unless you choose otherwise.
 
-**Status: in development.** FORGE, LENS, VECTOR and HELM work today. The other five agents are planned and say so in the app.
+**Status: in development.** FORGE, LENS, VECTOR, HELM, SIGNAL and FOUNDRY work today. The other three agents are planned and say so in the app.
 
 | Agent | Purpose | Status |
 |---|---|---|
@@ -10,7 +10,7 @@ A local-first personal AI workspace for one person. Nine specialist agents share
 | LENS | Compare two AI systems on the same cases and apply a locked release rule | Working |
 | HELM | Goals, tasks, day plans and weekly reviews | Works |
 | VECTOR | Job matching, applications, resumes and interviews | Works. Text written by a real model is experimental |
-| SIGNAL, FOUNDRY | Content and building | In progress |
+| SIGNAL, FOUNDRY | Content and building | Working. Not yet tried with a real model, apart from one test request |
 | PRISM, RADAR, LOOM | Research, product, agent design | Planned |
 
 ## What makes it different
