@@ -1,0 +1,308 @@
+[
+ {
+  "text": "",
+  "used": 0,
+  "certain": true,
+  "why": "Nothing to count"
+ },
+ {
+  "text": "Hello, world!",
+  "used": 13,
+  "certain": true,
+  "why": "Latin letters and punctuation weigh 1"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "used": 279,
+  "certain": true,
+  "why": "One below the limit"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "used": 280,
+  "certain": true,
+  "why": "Exactly at the limit"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "used": 281,
+  "certain": true,
+  "why": "One above the limit"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d\ude00",
+  "used": 280,
+  "certain": true,
+  "why": "An emoji weighs 2, so this is exactly at the limit"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d\ude00",
+  "used": 281,
+  "certain": true,
+  "why": "280 characters to read, but the emoji weighs 2"
+ },
+ {
+  "text": "\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5",
+  "used": 280,
+  "certain": true,
+  "why": "140 CJK characters weigh 2 each"
+ },
+ {
+  "text": "\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5",
+  "used": 282,
+  "certain": true,
+  "why": "141 CJK characters are over"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa https://example.com/notes",
+  "used": 280,
+  "certain": true,
+  "why": "256 letters, a space and a link of 23"
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa https://example.com/notes",
+  "used": 281,
+  "certain": true,
+  "why": "One letter more"
+ },
+ {
+  "text": "caf\u00e9",
+  "used": 4,
+  "certain": true,
+  "why": "One composed letter"
+ },
+ {
+  "text": "cafe\u0301",
+  "used": 4,
+  "certain": true,
+  "why": "A combining mark that NFC joins to its letter"
+ },
+ {
+  "text": "x\u030c",
+  "used": 2,
+  "certain": true,
+  "why": "A combining mark that NFC cannot join counts on its own"
+ },
+ {
+  "text": "\u0928\u092e\u0938\u094d\u0924\u0947",
+  "used": 6,
+  "certain": true,
+  "why": "Devanagari is below 4352: each sign weighs 1"
+ },
+ {
+  "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35",
+  "used": 6,
+  "certain": true,
+  "why": "Thai weighs 1"
+ },
+ {
+  "text": "\ud55c\uae00",
+  "used": 4,
+  "certain": true,
+  "why": "Two Hangul syllables weigh 2 each"
+ },
+ {
+  "text": "\u1112\u1161\u11ab",
+  "used": 2,
+  "certain": true,
+  "why": "NFC joins three Hangul parts to one syllable"
+ },
+ {
+  "text": "one\ntwo\n\nthree",
+  "used": 14,
+  "certain": true,
+  "why": "Each line break weighs 1"
+ },
+ {
+  "text": "\u201cquoted\u201d \u2014 yes\u2026",
+  "used": 16,
+  "certain": true,
+  "why": "Curly quotes and the dash weigh 1, the ellipsis character weighs 2"
+ },
+ {
+  "text": "\u2192",
+  "used": 2,
+  "certain": true,
+  "why": "An arrow is outside the light ranges"
+ },
+ {
+  "text": "\ud83d\udc4d",
+  "used": 2,
+  "certain": true,
+  "why": "One emoji"
+ },
+ {
+  "text": "\ud83d\udc4d\ud83c\udffd",
+  "used": 2,
+  "certain": true,
+  "why": "A skin tone adds nothing"
+ },
+ {
+  "text": "\u2764\ufe0f",
+  "used": 2,
+  "certain": true,
+  "why": "The emoji style mark adds nothing"
+ },
+ {
+  "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+  "used": 2,
+  "certain": true,
+  "why": "A family is one emoji"
+ },
+ {
+  "text": "\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb",
+  "used": 2,
+  "certain": true,
+  "why": "Person, skin tone and profession are one emoji"
+ },
+ {
+  "text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08",
+  "used": 2,
+  "certain": true,
+  "why": "The rainbow flag is one emoji"
+ },
+ {
+  "text": "\ud83c\uddee\ud83c\uddf3",
+  "used": 2,
+  "certain": true,
+  "why": "Two letters make one flag"
+ },
+ {
+  "text": "\ud83c\uddee\ud83c\uddf3\ud83c\uddef\ud83c\uddf5",
+  "used": 4,
+  "certain": true,
+  "why": "Two flags"
+ },
+ {
+  "text": "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f",
+  "used": 2,
+  "certain": true,
+  "why": "The flag of Scotland is one emoji"
+ },
+ {
+  "text": "1\ufe0f\u20e3",
+  "used": 2,
+  "certain": true,
+  "why": "A keycap is one emoji"
+ },
+ {
+  "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+  "used": 6,
+  "certain": true,
+  "why": "Three emoji in a row"
+ },
+ {
+  "text": "\ud83c\udf4e\u200d\ud83d\ude97",
+  "used": 5,
+  "certain": false,
+  "why": "Nothing says this joined pair is one emoji: 2, 1 and 2"
+ },
+ {
+  "text": "\ud83c\uddfd",
+  "used": 2,
+  "certain": false,
+  "why": "Half a flag"
+ },
+ {
+  "text": "https://example.com",
+  "used": 23,
+  "certain": true,
+  "why": "A short link still weighs 23"
+ },
+ {
+  "text": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "used": 23,
+  "certain": true,
+  "why": "A long link weighs 23"
+ },
+ {
+  "text": "http://example.com",
+  "used": 23,
+  "certain": true,
+  "why": "Without encryption it is the same"
+ },
+ {
+  "text": "See https://example.com.",
+  "used": 28,
+  "certain": true,
+  "why": "The full stop is not part of the link"
+ },
+ {
+  "text": "(https://example.com/a)",
+  "used": 25,
+  "certain": true,
+  "why": "The brackets are not part of the link"
+ },
+ {
+  "text": "https://example.com https://example.org",
+  "used": 47,
+  "certain": true,
+  "why": "Two links and a space"
+ },
+ {
+  "text": "https://example.com?q=1&r=2#top",
+  "used": 23,
+  "certain": true,
+  "why": "Query and fragment belong to the link"
+ },
+ {
+  "text": "example.com",
+  "used": 23,
+  "certain": false,
+  "why": "X may turn a bare name into a link, so the higher count is used"
+ },
+ {
+  "text": "main.py",
+  "used": 23,
+  "certain": false,
+  "why": "A file name that could be a link, because .py is a country"
+ },
+ {
+  "text": "model.safetensors",
+  "used": 17,
+  "certain": true,
+  "why": "No ending of this name exists"
+ },
+ {
+  "text": "name@example.com",
+  "used": 16,
+  "certain": true,
+  "why": "An email address is not a link"
+ },
+ {
+  "text": "https://localhost:3000",
+  "used": 23,
+  "certain": false,
+  "why": "Not a public address, so it may stay text"
+ },
+ {
+  "text": "https://example.com/\u65e5\u672c",
+  "used": 27,
+  "certain": false,
+  "why": "The link may stop before the CJK part"
+ },
+ {
+  "text": "version 3.13",
+  "used": 12,
+  "certain": true,
+  "why": "A number with a point is not a link"
+ },
+ {
+  "text": "@name #topic",
+  "used": 12,
+  "certain": true,
+  "why": "Mentions and hashtags count as text"
+ },
+ {
+  "text": "zero\u200bwidth",
+  "used": 10,
+  "certain": false,
+  "why": "An invisible character may be removed"
+ },
+ {
+  "text": "\u00a9 2027",
+  "used": 7,
+  "certain": false,
+  "why": "This sign may be read as a letter or as an emoji"
+ }
+]
