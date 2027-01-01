@@ -1,4 +1,6 @@
 import asyncio
+import time
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Header
@@ -20,7 +22,7 @@ from atlas.core.models import ListPage, Run, RunResult
 
 router = APIRouter()
 TERMINAL = ("succeeded", "failed", "cancelled")
-RUN = "id,agent,kind,title,status,created_at,started_at,finished_at,duration_ms,provider,model,is_mock,prompt_version,usage,error,parent_run_id,result"
+RUN = "id,agent,kind,title,status,created_at,started_at,finished_at,duration_ms,provider,model,is_mock,prompt_version,usage,error,parent_run_id,result,revision_id,failure"
 
 
 async def audit(db, action, kind, id, summary, actor="owner"):
@@ -46,18 +48,122 @@ async def event(db, id, kind, **data):
     )
 
 
+# Steps of a run, for LOOM. Labels are fixed words or names from the code, never
+# text of the owner, a model or a provider.
+WAITING, SAVING = "Waiting in the queue", "Save the result"
+
+
+def moment(job):
+    """Now, by the database clock at the claim and a clock that is never set back."""
+    at, mark = job["clock"]
+    return at + timedelta(seconds=time.monotonic() - mark)
+
+
+async def _span(db, run_id, attempt, kind, label, start, end, state):
+    return (
+        await one(
+            db,
+            """insert into architect.spans(run_id,attempt,kind,label,started_at,ended_at,state)
+    values(:r,:n,:k,:l,:s,:e,:state) returning id""",
+            r=run_id,
+            n=attempt,
+            k=kind,
+            l=label,
+            s=start,
+            e=end and max(start, end),
+            state=state,
+        )
+    )["id"]
+
+
+async def flush_spans(db, job):
+    """Writes the steps that ended since the last transaction."""
+    ended = job["spans"]
+    while ended:
+        await _span(db, job["run_id"], job["attempts"], *ended[0])
+        ended.pop(0)
+
+
+async def open_span(db, job, kind, label):
+    """A step that may take long. It is visible before it ends. The caller holds the lease."""
+    await flush_spans(db, job)
+    return await _span(
+        db, job["run_id"], job["attempts"], kind, label, moment(job), None, "running"
+    )
+
+
+async def close_span(db, job, id, state="done"):
+    await execute(
+        db,
+        "update architect.spans set ended_at=greatest(started_at,:e),state=:s where id=:i and state='running'",
+        i=id,
+        e=moment(job),
+        s=state,
+    )
+    await flush_spans(db, job)
+
+
+def note_span(job, kind, label, start, state="done"):
+    """A short step that has ended. It is written with the next transaction."""
+    job["spans"].append((kind, label, start, moment(job), state))
+
+
+async def stop_spans(db, run_id, state):
+    await execute(
+        db,
+        """update architect.spans set state=:s,
+    ended_at=case when :s='lost' then null else greatest(started_at,clock_timestamp()) end
+    where run_id=:r and state='running'""",
+        r=run_id,
+        s=state,
+    )
+
+
+async def requeue_span(db, job):
+    await stop_spans(db, job["run_id"], "failed")
+    await flush_spans(db, job)
+    await open_span(db, job, "queue", WAITING)
+
+
+def blame(exc, failure):
+    """Notes what went wrong where it is known. The first note stays."""
+    if not hasattr(exc, "atlas_failure"):
+        exc.atlas_failure = failure
+
+
+def failure_of(exc):
+    """The note nearest to the error that ended the run."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if hasattr(exc, "atlas_failure"):
+            return exc.atlas_failure
+        if isinstance(exc, TimeoutError):
+            return "timeout"
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return "other"
+
+
 def sentence(run, status):
     return f'{run["agent"].upper()} {run["kind"]} "{run["title"]}" {status}'
 
 
 async def enqueue(
-    db, agent, kind, title, payload, timeout=120, parent=None, profile=None
+    db, agent, kind, title, payload, timeout=None, parent=None, profile=None
 ):
+    """Without a timeout the job gets the one of the revision that it uses."""
+    from atlas.core.settings import setup
+
     p = profile or {}
+    # The profile and the rest of the setup must come from one revision.
+    # A retry names its old run. It uses what is active now, never a withdrawn setup.
+    used = await setup(db, agent, None if parent else p.get("revision_id"))
     run = await one(
         db,
-        f"""insert into core.runs(agent,kind,title,prompt_version,provider,model,is_mock,parent_run_id)
-    values(:a,:k,:t,(select max(version) from core.prompt_versions where agent=:a),:p,:m,:mock,:parent) returning {RUN}""",
+        f"""insert into core.runs(agent,kind,title,prompt_version,revision_id,provider,model,is_mock,parent_run_id)
+    values(:a,:k,:t,:v,:revision,:p,:m,:mock,:parent) returning {RUN}""",
+        v=used["prompt_version"],
+        revision=used["revision_id"],
         a=agent,
         k=kind,
         t=title,
@@ -71,14 +177,14 @@ async def enqueue(
         "insert into core.jobs(run_id,payload,timeout_s) values(:id,:data,:t)",
         id=run["id"],
         data=encode(payload),
-        t=timeout,
+        t=used["manifest"]["budget"]["timeout_s"] if timeout is None else timeout,
     )
     await event(db, run["id"], "status", status="queued")
     await audit(db, "queued", "run", run["id"], sentence(run, "queued"))
     return run
 
 
-async def finish(db, id, status, result=None, error=None):
+async def finish(db, id, status, result=None, error=None, failure=None):
     if result:
         result = RunResult.model_validate(result).model_dump(mode="json")
         await event(db, id, "result", **result)
@@ -88,11 +194,21 @@ async def finish(db, id, status, result=None, error=None):
         db,
         """update core.runs set status=:s,finished_at=clock_timestamp(),
     duration_ms=extract(epoch from (clock_timestamp()-coalesce(started_at,created_at)))*1000,
-    error=:e,result=:r where id=:id""",
+    error=:e,result=:r,failure=:f where id=:id""",
         s=status,
+        f={"cancelled": "cancelled", "failed": failure or "other"}.get(status),
         e=encode(error) if error else None,
         r=encode(result) if result else None,
         id=id,
+    )
+    await stop_spans(db, id, "cancelled" if status == "cancelled" else "failed")
+    # A run that never started has only waited.
+    await execute(
+        db,
+        """insert into architect.spans(run_id,attempt,kind,label,started_at,ended_at,state)
+    select id,0,'queue',:l,created_at,greatest(created_at,finished_at),'cancelled' from core.runs where id=:id and started_at is null""",
+        id=id,
+        l=WAITING,
     )
     await execute(
         db,
@@ -121,6 +237,14 @@ async def claim(db):
     if not job:
         return None
     id = job["run_id"]
+    # Another worker had this job and died. Nobody knows when its step ended.
+    died = job["lease_until"]
+    if died:
+        await execute(
+            db,
+            "update architect.spans set state='lost' where run_id=:id and state='running'",
+            id=id,
+        )
     if job["attempts"] >= 3:
         await finish(
             db,
@@ -132,10 +256,21 @@ async def claim(db):
     job.update(
         await one(
             db,
-            "update core.jobs set attempts=attempts+1,lease_id=gen_random_uuid(),lease_until=now()+interval '15 seconds' where run_id=:id returning lease_id,attempts",
+            "update core.jobs set attempts=attempts+1,lease_id=gen_random_uuid(),lease_until=now()+interval '15 seconds' where run_id=:id returning lease_id,attempts,clock_timestamp() at",
             id=id,
         )
     )
+    at = job.pop("at")
+    job |= {"clock": (at, time.monotonic()), "spans": []}
+    waited = await first(
+        db,
+        "update architect.spans set state='done',ended_at=greatest(started_at,:at) where run_id=:id and kind='queue' and state='running' returning id",
+        id=id,
+        at=at,
+    )
+    if not waited:
+        since = min(at, died or job["created_at"])
+        await _span(db, id, job["attempts"], "queue", WAITING, since, at, "done")
     await execute(
         db,
         "update core.runs set status='running',started_at=coalesce(started_at,now()) where id=:id",
@@ -190,13 +325,20 @@ async def retry(id: UUID, db: DB):
         from atlas.agents.lens.router import retry_eval
 
         return await retry_eval(db, id)
+    from atlas.core.settings import pinned
+
+    # A new run uses the setup that is active now, but the model of the old run.
+    before = (await pinned(db, id))["manifest"]["budget"]["timeout_s"]
+    if "profile" in payload:
+        payload["profile"].pop("revision_id", None)
+    timeout = None if j["timeout_s"] == before else j["timeout_s"]
     from atlas.agents.plugin import plugins
 
     owner = plugins().get(old["agent"])
     if owner and old["kind"] in owner.retries:
-        return await owner.retries[old["kind"]](db, old, payload, j["timeout_s"])
+        return await owner.retries[old["kind"]](db, old, payload, timeout)
     run = await enqueue(
-        db, old["agent"], old["kind"], old["title"], payload, j["timeout_s"], id, old
+        db, old["agent"], old["kind"], old["title"], payload, timeout, id, old
     )
     await execute(
         db,

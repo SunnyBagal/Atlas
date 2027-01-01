@@ -120,6 +120,9 @@ class Run(BaseModel):
     error: dict[str, str] | None
     parent_run_id: UUID | None
     result: RunResult | None
+    # The setup this run keeps to its end, and the computed kind of a failure.
+    revision_id: UUID | None = None
+    failure: str | None = None
 
 
 class Message(BaseModel):

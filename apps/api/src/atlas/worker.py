@@ -6,7 +6,19 @@ import signal
 from contextlib import suppress
 
 from atlas.core.db import engine, execute, first, uid
-from atlas.core.jobs import claim, event, finish
+from atlas.core.jobs import (
+    SAVING,
+    claim,
+    close_span,
+    event,
+    failure_of,
+    finish,
+    flush_spans,
+    moment,
+    note_span,
+    open_span,
+    requeue_span,
+)
 
 
 async def heartbeat():
@@ -24,6 +36,19 @@ async def heartbeat():
         await asyncio.sleep(3)
 
 
+async def local(job, label, perform):
+    """One step for a job that runs on this computer and measures nothing itself."""
+    async with engine.begin() as db:
+        if not await valid(db, job):
+            raise ValueError("Lease lost")
+        span = await open_span(db, job, "local", label)
+    commit = await perform(job)
+    async with engine.begin() as db:
+        if await valid(db, job):
+            await close_span(db, job, span)
+    return commit
+
+
 async def dispatch(job):
     from atlas.agents.plugin import plugins
 
@@ -33,11 +58,11 @@ async def dispatch(job):
     if job["kind"] == "attempt":
         from atlas.agents.forge.router import perform as attempt
 
-        return await attempt(job)
+        return await local(job, "Run the code", attempt)
     elif job["kind"] == "replay":
         from atlas.agents.lens.router import perform as replay
 
-        return await replay(job)
+        return await local(job, "Score the cases", replay)
     else:
         from atlas.core.chat import perform
     return await perform(job)
@@ -55,6 +80,7 @@ async def valid(db, job):
 async def process(job):
     id = job["run_id"]
     task = asyncio.create_task(dispatch(job))
+    saving = None
     try:
         async with asyncio.timeout(job["timeout_s"]):
             while not (await asyncio.wait([task], timeout=0.35))[0]:
@@ -67,12 +93,15 @@ async def process(job):
                         id=id,
                     )
             commit = await task
+            saving = moment(job)
             async with engine.begin() as db:
                 if not await valid(db, job):
                     return
                 result = await commit(db)
                 await event(db, id, "step", label=job["kind"], state="done")
                 await finish(db, id, "succeeded", result=result)
+                note_span(job, "local", SAVING, saving)
+                await flush_spans(db, job)
     except Exception as exc:  # noqa: BLE001 - job failure boundary
         logging.getLogger(__name__).warning(
             "Job %s attempt %s: %s", id, job["attempts"], type(exc).__name__
@@ -81,6 +110,9 @@ async def process(job):
             if not await valid(db, job):
                 return
             await event(db, id, "step", label=job["kind"], state="failed")
+            if saving and not any(s[1] == SAVING for s in job["spans"]):
+                note_span(job, "local", SAVING, saving, "failed")
+            await flush_spans(db, job)
             if (
                 isinstance(exc, (ConnectionError, OSError))
                 and not isinstance(exc, TimeoutError)
@@ -96,6 +128,7 @@ async def process(job):
                     db, "update core.runs set status='queued' where id=:id", id=id
                 )
                 await event(db, id, "status", status="queued")
+                await requeue_span(db, job)
             else:
                 timeout = isinstance(exc, TimeoutError)
                 await finish(
@@ -108,6 +141,7 @@ async def process(job):
                         if timeout
                         else "Execution failed. Check inputs, provider and budget.",
                     },
+                    failure="timeout" if timeout else failure_of(exc),
                 )
     finally:
         if not task.done():

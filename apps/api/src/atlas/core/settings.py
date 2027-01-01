@@ -212,13 +212,69 @@ async def set_preferences(db: DB, body: UpdatePrefs):
     return await preferences(db)
 
 
+SETUP = """select a.manifest,r.id revision_id,coalesce(r.prompt,v.body) prompt,
+coalesce(r.prompt_version,v.version) prompt_version,r.model_profile,r.tools,r.max_calls,r.max_tokens,r.timeout_s
+from """
+
+
+def _setup(row) -> dict:
+    """A revision only narrows the tools: the code decides which ones exist."""
+    manifest = row["manifest"]
+    if row["revision_id"]:
+        manifest |= {
+            "tools": [t for t in manifest["tools"] if t["name"] in row["tools"]],
+            "model_profile": row["model_profile"],
+            "budget": {k: row[k] for k in ("max_calls", "max_tokens", "timeout_s")},
+            "prompt": {
+                "version": row["prompt_version"],
+                "hash": digest(row["prompt"]),
+            },
+        }
+    return {k: row[k] for k in ("revision_id", "prompt", "prompt_version")} | {
+        "manifest": manifest
+    }
+
+
+async def setup(db, slug: str, revision_id=None) -> dict:
+    """What a new run of this agent uses: the revision given, or the active one.
+    Without a revision it is the setup in the code."""
+    return _setup(
+        await one(
+            db,
+            SETUP
+            + """core.agents a
+    left join architect.revisions r on r.agent=a.slug and
+      case when cast(:r as uuid) is null then r.status='active' else r.id=:r end
+    left join lateral (select body,version from core.prompt_versions where agent=a.slug order by version desc limit 1) v on true
+    where a.slug=:s""",
+            s=slug,
+            r=revision_id,
+        )
+    )
+
+
+async def pinned(db, run_id) -> dict:
+    """What this run started with, whatever has been promoted since."""
+    return _setup(
+        await one(
+            db,
+            SETUP
+            + """core.runs x join core.agents a on a.slug=x.agent
+    left join architect.revisions r on r.id=x.revision_id
+    left join core.prompt_versions v on v.agent=x.agent and v.version=x.prompt_version
+    where x.id=:i""",
+            i=run_id,
+        )
+    )
+
+
 @router.get("/agents", response_model=ListPage[Agent])
 async def agents(db: DB, page: Page):
     return page.page(
         [
-            r["manifest"]
+            await agent(r["slug"], db)
             for r in await rows(
-                db, "select manifest from core.agents order by created_at, slug"
+                db, "select slug from core.agents order by created_at, slug"
             )
         ]
     )
@@ -226,6 +282,4 @@ async def agents(db: DB, page: Page):
 
 @router.get("/agents/{slug}", response_model=Agent)
 async def agent(slug: str, db: DB):
-    return (
-        await one(db, "select manifest from core.agents where slug=:slug", slug=slug)
-    )["manifest"]
+    return (await setup(db, slug))["manifest"]

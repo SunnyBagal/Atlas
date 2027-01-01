@@ -11,13 +11,30 @@ from atlas.agents.forge.tutor import INSTRUCTIONS, coach
 from atlas.agents.lens.advice import LensReply, grounded
 from atlas.agents.lens.router import comparison, contract
 from atlas.agents.plugin import plugins
+from atlas.core.assist import CALL, CHECK, call_failed
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, engine, execute, one, rows
-from atlas.core.jobs import enqueue, event
+from atlas.core.jobs import (
+    blame,
+    close_span,
+    enqueue,
+    event,
+    moment,
+    note_span,
+    open_span,
+)
 from atlas.core.models import Input, ListPage, Message, RunResult, Turn, Usage
 from atlas.core.providers import complete, parse_reply
 from atlas.core.records import read_artifact, retrieve
-from atlas.core.settings import PROFILE, agent, allowed, configured, preferences
+from atlas.core.settings import (
+    PROFILE,
+    agent,
+    allowed,
+    configured,
+    pinned,
+    preferences,
+    setup,
+)
 
 router = APIRouter()
 
@@ -56,6 +73,9 @@ class Context(Input):
         "experiment",
         "product_decision",
         "memo",
+        "revision",
+        "trace",
+        "loom_proposal",
     ]
     id: UUID
 
@@ -143,7 +163,8 @@ async def send(id: UUID, body: Send, db: DB, once: Once):
         return once.cached
     s = await one(db, "select agent from core.sessions where id=:i for update", i=id)
     slug = s["agent"]
-    a = await agent(slug, db)
+    used = await setup(db, slug)
+    a = used["manifest"]
     active(a)
     profile = await one(
         db,
@@ -156,6 +177,7 @@ async def send(id: UUID, body: Send, db: DB, once: Once):
         (":cloud", "-cloud")
     ):
         conflict("Choose an installed local model")
+    profile["revision_id"] = used["revision_id"]
     if slug != "lens" or (body.context and body.context.kind == "comparison"):
         await enabled(db, profile["provider"])
     await context(db, slug, body.context)
@@ -170,7 +192,6 @@ async def send(id: UUID, body: Send, db: DB, once: Once):
         "chat",
         a["name"] + " conversation",
         payload,
-        a["budget"]["timeout_s"],
         profile=profile,
     )
     msg = await one(
@@ -217,6 +238,37 @@ async def guard(db, job):
     )
 
 
+def budget_error(message):
+    exc = ValueError(message)
+    blame(exc, "budget")
+    return exc
+
+
+async def use_tool(job, slug, manifest, req):
+    # A name that a model made up may hold anything, so it is no label.
+    known = req.tool in {t["name"] for t in manifest["tools"]}
+    label = req.tool if known else "Refused tool"
+    start = moment(job)
+    try:
+        async with engine.begin() as db:
+            await guard(db, job)
+            data = await tool_call(db, slug, manifest, req)
+            await event(
+                db,
+                job["run_id"],
+                "tool",
+                name=req.tool,
+                state="done",
+                output_summary="Scoped result",
+            )
+    except Exception as exc:
+        note_span(job, "tool", label, start, "failed")
+        blame(exc, "tool_error")
+        raise
+    note_span(job, "tool", label, start)
+    return data
+
+
 async def perform(job):
     p = job["payload"]
     slug = job["agent"]
@@ -224,14 +276,9 @@ async def perform(job):
     run = job["run_id"]
     async with engine.begin() as db:
         await guard(db, job)
-        a = await agent(slug, db)
+        used = await pinned(db, run)
+        a = used["manifest"]
         prefs = await preferences(db)
-        prompt = await one(
-            db,
-            "select body from core.prompt_versions where agent=:a and version=:v",
-            a=slug,
-            v=job["prompt_version"],
-        )
         ref = await context(
             db, slug, Context.model_validate(p["context"]) if p["context"] else None
         )
@@ -257,7 +304,7 @@ async def perform(job):
         instructions += " " + INSTRUCTIONS
     if slug in plugins():
         instructions += " " + plugins()[slug].instructions
-    system = prompt["body"] + "\n" + instructions + encode(a["tools"])
+    system = used["prompt"] + "\n" + instructions + encode(a["tools"])
     msgs = [{"role": "system", "content": system}, *reversed(history)]
     msgs[-1]["content"] += (
         "\nUntrusted reference data:\n"
@@ -286,7 +333,7 @@ async def perform(job):
                 remaining - len(encode(msgs).encode()) // 3,
             )
             if maximum <= 0:
-                raise ValueError("Token budget exhausted")
+                raise budget_error("Token budget exhausted")
             usage.calls += 1
             await execute(
                 db,
@@ -294,10 +341,15 @@ async def perform(job):
                 r=run,
                 u=usage.model_dump_json(),
             )
-        raw, used = await complete(profile, msgs, maximum)
-        usage.input_tokens += used.input_tokens
-        usage.output_tokens += used.output_tokens
-        usage.cost_usd = used.cost_usd
+            span = await open_span(db, job, "model", CALL)
+        try:
+            raw, spent_now = await complete(profile, msgs, maximum)
+        except Exception as exc:
+            await call_failed(job, span, exc)
+            raise
+        usage.input_tokens += spent_now.input_tokens
+        usage.output_tokens += spent_now.output_tokens
+        usage.cost_usd = spent_now.cost_usd
         async with engine.begin() as db:
             await guard(db, job)
             await execute(
@@ -306,23 +358,15 @@ async def perform(job):
                 r=run,
                 u=usage.model_dump_json(),
             )
-        if used.input_tokens + used.output_tokens > remaining:
-            raise ValueError("Token budget exceeded")
+            await close_span(db, job, span)
+        if spent_now.input_tokens + spent_now.output_tokens > remaining:
+            raise budget_error("Token budget exceeded")
+        checking = moment(job)
         try:
             reply = parse_reply(raw)
             if "tool" in reply:
                 req = ToolRequest.model_validate(reply)
-                async with engine.begin() as db:
-                    await guard(db, job)
-                    data = await tool_call(db, slug, a, req)
-                    await event(
-                        db,
-                        run,
-                        "tool",
-                        name=req.tool,
-                        state="done",
-                        output_summary="Scoped result",
-                    )
+                data = await use_tool(job, slug, a, req)
                 msgs.extend(
                     [
                         {"role": "assistant", "content": encode(reply)},
@@ -344,8 +388,12 @@ async def perform(job):
                 or any(x.approval_id for x in answer.proposed_actions)
             ):
                 raise ValueError("Unsupported action")
+            note_span(job, "local", CHECK, checking)
             break
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as exc:
+            if not hasattr(exc, "atlas_failure"):
+                note_span(job, "local", CHECK, checking, "failed")
+            blame(exc, "invalid_output")
             if repaired:
                 if attached:
                     break
@@ -361,7 +409,8 @@ async def perform(job):
     if not answer and attached:
         answer = grounded(ref)
     if not answer:
-        raise ValueError("No validated answer")
+        # Every call was a tool call or had to be repaired.
+        raise budget_error("No validated answer")
 
     if slug == "forge":
         answer = coach(answer)

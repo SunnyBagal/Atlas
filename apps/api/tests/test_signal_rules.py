@@ -492,11 +492,11 @@ def test_unlisted_sentences():
     ids=range(27),
 )
 def test_hostile_text_is_fast(text):
-    begin = time.perf_counter()
+    begin = time.process_time()
     claims.reconcile([Claim("a", text[:3000], "confirmed", "1")], [("a", text)])
     counting.measure(text)
     flags.find("a", text, text[:1000], ["some word"], False)
-    assert time.perf_counter() - begin < 2
+    assert time.process_time() - begin < 2
 
 
 # Flags

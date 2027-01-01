@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import ValidationError
 
-from atlas.core.auth import Once, digest
+from atlas.core.auth import Once, digest, response
 from atlas.core.db import (
     DATA,
     DB,
@@ -357,6 +357,18 @@ async def decide(id: UUID, body: Decision, db: DB):
             id=id,
             s="accepted" if approve else "rejected",
         )
+    from atlas.agents.plugin import plugins
+
+    for plugin in plugins().values():
+        if a["action"] not in plugin.decisions:
+            continue
+        if stale := await plugin.decisions[a["action"]](db, a, approve):
+            await execute(
+                db, "update core.approvals set status='expired' where id=:id", id=id
+            )
+            await audit(db, "expired", "approval", id, f"{a['title']}: expired")
+            # Returned, not raised: a rollback would keep this approval open.
+            return response(409, stale, "stale")
     decided = await one(
         db,
         f"update core.approvals set status=:s,note=:note where id=:id returning {APP}",

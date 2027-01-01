@@ -209,6 +209,26 @@ async def test_model_defaults(client, monkeypatch):
         )["model"] == "llama3.1:8b"
 
 
+async def promote_tool(client, agent, name):
+    """A tool in the code is in use only after the owner approved a version with it."""
+    used = (await client.get(f"architect/revisions?agent={agent}")).json()["items"][0]
+    draft = (
+        await client.post(
+            "architect/revisions", json={"agent": agent, "from_id": used["id"]}
+        )
+    ).json()
+    url = f"architect/revisions/{draft['id']}"
+    edit = {"expected_sha256": draft["sha256"], "tools": [*draft["tools"], name]}
+    assert (await client.patch(url, json=edit)).status_code == 200
+    reason = {"without_evaluation_reason": "Synthetic test"}
+    approval = (await client.post(url + "/request", json=reason)).json()
+    decided = await client.post(
+        f"approvals/{approval['id']}/decision",
+        json={"decision": "approve", "payload_hash": approval["payload_hash"]},
+    )
+    assert decided.status_code == 200
+
+
 @pytest.mark.parametrize("name,allowed", [("list_notes", True), ("read_secret", False)])
 async def test_plugin_tools_stay_in_scope(client, monkeypatch, name, allowed):
     from fastapi import APIRouter
@@ -235,6 +255,7 @@ async def test_plugin_tools_stay_in_scope(client, monkeypatch, name, allowed):
             (manifest->'tools')::jsonb||cast(:t as jsonb)) where slug='forge'""",
             t=json.dumps([tool.model_dump()]),
         )
+    await promote_tool(client, "forge", "list_notes")
     replies = iter([json.dumps({"tool": name}), '{"summary":"done"}'])
     seen = []
 

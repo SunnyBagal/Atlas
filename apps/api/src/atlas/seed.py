@@ -3,6 +3,7 @@ import os
 import secrets
 
 from atlas.agents.forge.curriculum import import_curriculum
+from atlas.agents.loom.store import offer_setup
 from atlas.agents.manifests import MANIFESTS, manifest
 from atlas.core.auth import digest
 from atlas.core.db import DATA, ROOT, WORKSPACE, encode, engine, execute, first
@@ -68,6 +69,7 @@ async def seed(db):
             h=h,
             b=prompt,
         )
+        await offer_setup(db, slug, data, prompt, v)
     for id, (_, _, key) in PROVIDERS.items():
         await execute(
             db,

@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter
 from pydantic import ValidationError
 
-from atlas.core.assist import guard
+from atlas.core.assist import choose_profile, guard
 from atlas.core.auth import Once
 from atlas.core.db import DB, Page, conflict, encode, engine, execute, one
 from atlas.core.jobs import enqueue, event
@@ -177,14 +177,13 @@ async def start(id: UUID, body: m.BuildSuggest, db: DB, once: Once):
         return once.cached
     await s.record(db, "products", id, True)
     sid = uuid4()
-    profile, timeout = await assist.choose(db)
+    profile = await choose_profile(db, "foundry")
     run = await enqueue(
         db,
         "foundry",
         "build_suggest",
         "Project suggestion",
         {"suggestion_id": sid, "profile": profile},
-        timeout=timeout,
         profile=profile,
     )
     basis = await s.brief(db, id)
