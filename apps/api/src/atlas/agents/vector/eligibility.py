@@ -8,11 +8,12 @@ such sentence makes the answer "unknown", whatever the location says.
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal
 
 from .places import AREAS, COUNTRIES, STATE_CODES, TOWNS
-from .terms import locate
+from .terms import fold, locate, options
 
 Status = Literal["ok", "fail", "unknown"]
 Region = Mapping[str, Any]  # {region, status, ...} from the owner's profile
@@ -57,7 +58,7 @@ ABOUT = re.compile(
     |remote(?:ly)?\ (?:from|within|in|outside|across|only)|(?:un)?available\ (?:in|to|for|from|within|outside)
     |(?:hired|employed|engaged|contracted|paid)\ (?:through|via|by|under)
     |open\ (?:only|to|in|for)|closed\ (?:to|in|for)|barred|prohibited|embargo\w*|sanction\w*|domicil\w*)\b""",
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE,
 )
 # Legal status or permission limits wherever it stands.
 LEGAL = re.compile(
@@ -72,7 +73,7 @@ LEGAL = re.compile(
     |clearances?|cleared|clearable|top\ secret|ts/sci|polygraph|public\ trust|vett(?:ed|ing)
     |(?:background|criminal|police|security|government|reference|pre-employment)\ (?:\w+\ )?(?:checks?|screen\w*|records?|investigation\w*|certificate)
     |export[ -](?:control\w*|licen[cs]\w*|regulat\w*|restrict\w*|complian\w*)|deemed\ export|(?:us|u\.s\.|foreign)\ persons?)\b""",
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE,
 )
 # Short forms, only in capitals: "opt" and "ear" are also words.
 LEGAL_CODES = re.compile(
@@ -84,7 +85,7 @@ OBLIGATION = re.compile(
     |ha(?:ve|s)\ to|required?|requires|requiring|obliged|obligat\w*|mandatory|essential|compulsory|necessary|prerequisites?
     |expect(?:ed|s)?\ to|only\ if|provided\ (?:that\ )?you|as\ long\ as\ you|on\ condition|conditional\w*|subject\ to
     |insist\w*|nothing\ less)\b""",
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE,
 )
 # A plain section title is not a sentence about the applicant.
 TITLE = re.compile(
@@ -96,6 +97,12 @@ TITLE = re.compile(
 # else ("hold", "own", "here", "papers", "local") do not belong here.
 ASKING = frozenset(
     [
+        "not",
+        "but",
+        "preferred",
+        "nice",
+        "bonus",
+        "optional",
         "a",
         "an",
         "and",
@@ -204,38 +211,53 @@ HIRING = re.compile(
     |contractors?|freelancers?|talent|roles?|positions?|vacanc\w*|openings?|jobs?|opportunit\w*|contracts?|engage|entit\w*
     |offices?|locals?|locally|global(?:ly)?|international(?:ly)?|domestic\w*|foreign\w*|regions?|regional|locations?
     |remote|legal(?:ly)?|there|join\w*|prefer\w*|priorit\w*|based)\b""",
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE,
 )
 LIMIT = re.compile(
     r"""\b(?:not|no|non|nor|neither|never|none|cannot|can't|only|solely|unable|unless|but|without|outside|inside|within
     |limit\w*|paus\w*|stopp?\w*|freez\w*|froz\w*|suspend\w*|hold|halt\w*|ceas\w*|declin\w*|reject\w*|refus\w*|avoid\w*
     |unavailable|must\ be|should\ be|need\ to\ be|needs\ to\ be|have\ to\ be|has\ to\ be|required\ to\ be|certain|selected
     |some|specific|following|other\ than|apart\ from|aside\ from|save\ for|minus|bar|lack\w*)\b|n't\b""",
-    re.IGNORECASE | re.VERBOSE,
+    re.VERBOSE,
 )
 # "US" and "EU" only in capitals: "contact us" names no country.
 SHORT = {"us", "uk", "eu", "uae"}
 
 
-def _names(words: Iterable[str]) -> str:
-    return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+@dataclass(frozen=True)
+class Places:
+    """Finds names of places. "Indian" and "India-based" also name India."""
+
+    long: re.Pattern[str] | None  # searched in folded text
+    short: re.Pattern[str] | None  # only in capitals
+
+    def named(self, sentence: str, folded: str) -> bool:
+        return bool(
+            (self.long and self.long.search(folded))
+            or (self.short and self.short.search(sentence))
+        )
 
 
 @lru_cache(maxsize=64)
-def _place_pattern(words: frozenset[str]) -> re.Pattern[str]:
-    long = _names(w for w in words if w not in SHORT)
-    short = _names(w.upper() for w in words if w in SHORT)
-    options = [f"(?i:{long})"] if long else []
-    options += [short] if short else []
-    # "Indian" and "India-based" also name India.
-    return re.compile(rf"(?<!\w)(?:{'|'.join(options)})(?:n|ns)?(?!\w)")
+def _places(words: frozenset[str]) -> Places:
+    def pattern(names: list[str]) -> re.Pattern[str] | None:
+        if not names:
+            return None
+        return re.compile(rf"(?<!\w)(?:{options(names)})(?:n|ns)?(?!\w)")
+
+    return Places(
+        pattern([w for w in words if w not in SHORT]),
+        pattern([w.upper() for w in words if w in SHORT]),
+    )
 
 
-PLACE = _place_pattern(COUNTRIES | AREAS)
+PLACE = _places(COUNTRIES | AREAS)
 
 
 def flatten(text: str) -> str:
     """One spelling of quotes, dashes and spaces, without invisible characters."""
+    if text.isascii():  # nothing below but the backtick can apply
+        return " ".join(text.replace("`", "'").split())
     text = unicodedata.normalize("NFKC", text)
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = re.sub(r"[‘’ʼ`´]", "'", text)
@@ -299,15 +321,21 @@ def read_rule(text: str, regions: Sequence[Region]) -> tuple[list[Region], bool]
     known = _known(regions)
     if not known:
         return None
-    one = f"(?:{_names(known)})"
+    one = f"(?:{options(known)})"
     flat = flatten(text)
     for value in (flat, flat.rstrip(".! ")):
         found = re.fullmatch(POSITIVE.replace("{one}", one), value, re.IGNORECASE)
         if found:
             names = re.findall(rf"(?<!\w){one}(?!\w)", found["regions"], re.IGNORECASE)
-            unique = {id(known[n.lower()]): known[n.lower()] for n in names}
+            named = [known.get(fold(n)) for n in names]
+            if None in named:
+                return None
+            unique = {id(r): r for r in named if r}
             return list(unique.values()), bool(found["form"] or found["only"])
     return None
+
+
+MODE_WORDS = re.compile(rf"\b(?:{options(MODES)}|remotely)\b")
 
 
 def asks_for_skills_only(sentence: str, skills: Iterable[str] = ()) -> bool:
@@ -322,7 +350,7 @@ def asks_for_skills_only(sentence: str, skills: Iterable[str] = ()) -> bool:
             known += 1
     rest.append(sentence[end:])
     text = " ".join(rest).lower()
-    text, modes = re.subn(rf"\b(?:{_names(MODES)}|remotely)\b", " ", text)
+    text, modes = MODE_WORDS.subn(" ", text)
     text, amounts = re.subn(
         r"\b\d+(?:\s*-\s*\d+)?\+?\s*(?:years?|yrs?|months?)\b", " ", text
     )
@@ -334,23 +362,28 @@ def asks_for_skills_only(sentence: str, skills: Iterable[str] = ()) -> bool:
 
 
 def may_restrict(
-    sentence: str, regions: Sequence[Region] = (), skills: Iterable[str] = ()
+    sentence: str, own_places: Places | None = None, skills: Iterable[str] = ()
 ) -> bool:
-    """Broad on purpose. A false alarm asks the owner to read one sentence."""
-    if LEGAL.search(sentence) or LEGAL_CODES.search(sentence):
+    """Broad on purpose. A false alarm asks the owner to read one sentence.
+    `own_places` finds the regions of the owner's profile."""
+    # Searching lower-case text is several times faster than ignoring case.
+    folded = fold(sentence)
+    if LEGAL.search(folded) or LEGAL_CODES.search(sentence):
         return True
-    body = TITLE.sub("", sentence, count=1) if TITLE.match(sentence) else sentence
-    if OBLIGATION.search(body):
+    title = TITLE.match(sentence)
+    body = sentence[title.end() :] if title else sentence
+    if OBLIGATION.search(fold(body) if title else folded):
         return not asks_for_skills_only(body, skills)
-    if ABOUT.search(sentence):
+    if ABOUT.search(folded):
         return True
-    known = _known(regions)
-    if known and _place_pattern(frozenset(known)).search(sentence):
+    if own_places and own_places.named(sentence, folded):
         return True
-    place = PLACE.search(sentence)
-    hiring = HIRING.search(sentence)
-    limit = LIMIT.search(sentence)
-    return bool((hiring and (limit or place)) or (place and limit))
+    # Any two of the three.
+    place = PLACE.named(sentence, folded)
+    hiring = HIRING.search(folded)
+    if place and hiring:
+        return True
+    return bool((place or hiring) and LIMIT.search(folded))
 
 
 def doubts(
@@ -363,9 +396,11 @@ def doubts(
     unclear: list[str] = []
     stated: list[Region] = []
     own = list(own)
+    known = _known(regions)
+    own_places = _places(frozenset(known)) if known else None
     for sentence in sentences(text):
         # Every clear rule also names a region, so it passes this test.
-        if not may_restrict(sentence, regions, skills):
+        if not may_restrict(sentence, own_places, skills):
             continue
         label = LABEL.match(sentence)
         body = sentence[label.end() :] if label else sentence

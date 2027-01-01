@@ -1,7 +1,7 @@
 """Recognise skill names in free text. Pure functions, no I/O."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -73,35 +73,65 @@ def canonical(name: str) -> str:
     return ALIASES.get(value.lower(), value)
 
 
-@lru_cache(maxsize=64)
-def _pattern(names: tuple[str, ...]) -> re.Pattern[str]:
-    # Longest first, so "LLM evaluation" wins over "LLM".
-    options = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    return re.compile(rf"(?<![\w+#])(?:{options})(?![\w+#])", re.IGNORECASE)
+def fold(text: str) -> str:
+    """Lower case. Patterns that ignore case also match these letters to s and i,
+    but lower() keeps them, so a lookup of the matched text would fail."""
+    return text.lower().replace("ſ", "s").replace("i̇", "i").replace("ı", "i")
+
+
+def options(names: Iterable[str]) -> str:
+    """One pattern for many names. Longest first, so "LLM evaluation" wins over
+    "LLM". Names are grouped by first letter, which spares most comparisons."""
+    groups: dict[str, list[str]] = {}
+    for name in sorted(names, key=len, reverse=True):
+        groups.setdefault(name[0], []).append(re.escape(name[1:]))
+    return "|".join(
+        f"{re.escape(first)}(?:{'|'.join(rest)})" for first, rest in groups.items()
+    )
+
+
+class Search:
+    """Finds a pattern written in lower case, whatever the case of the text.
+    Plain text is lowered first, which is much faster than ignoring case and
+    keeps every position. Other letters can change length, so they are not."""
+
+    def __init__(self, pattern: str) -> None:
+        self.lower = re.compile(pattern)
+        self.any = re.compile(pattern, re.IGNORECASE)
+
+    def finditer(self, text: str) -> Iterator[re.Match[str]]:
+        if text.isascii():
+            return self.lower.finditer(text.lower())
+        return self.any.finditer(text)
 
 
 @lru_cache(maxsize=64)
-def _table(names: tuple[str, ...]) -> tuple[dict[str, str], frozenset[str]]:
+def _table(names: tuple[str, ...]) -> tuple[dict[str, str], frozenset[str], Search]:
     given = {
         n.lower(): canonical(n)
         for n in names
         if n.strip() and n.strip().capitalize() not in UNCLEAR
     }
-    return ALIASES | given, frozenset(given)
+    table = ALIASES | given
+    search = Search(rf"(?<![\w+#])(?:{options(table)})(?![\w+#])")
+    return table, frozenset(given), search
 
 
 def locate(text: str, names: Iterable[str] = ()) -> list[tuple[str, int, int]]:
     """(term, start, end) for each known term or given name, in reading order.
     Positions refer to the text with its white space collapsed."""
     flat = " ".join(text.split())
-    table, given = _table(tuple(names))
+    table, given, search = _table(tuple(names))
     result = [(m[0], m.start(), m.end()) for m in UNCLEAR_PATTERN.finditer(flat)]
-    for hit in _pattern(tuple(table)).finditer(flat):
-        word = hit[0]
-        name = table[word.lower()]
+    for hit in search.finditer(flat):
+        start, end = hit.span()
+        word = flat[start:end]
+        name = table.get(word.lower()) or table.get(fold(word))
+        if name is None:
+            continue
         if name in CASED and word.lower() not in given and word[0].islower():
             continue
-        result.append((name, hit.start(), hit.end()))
+        result.append((name, start, end))
     return sorted(result, key=lambda r: r[1])
 
 
@@ -133,22 +163,25 @@ class _Part:
     text: str
 
 
-JOINT = re.compile(
+JOINT = Search(
     r"(?P<any>\band/or\b|\bor\b)|(?P<comma>,)"
     r"|(?P<all>\b(?:and|plus|as well as|along with|together with|in addition to)\b"
     r"|[;/&|()\[\]:]|(?<=\s)[+-](?=\s)|[.!?](?=\s|$))",
-    re.IGNORECASE,
 )
 TOKEN = re.compile(r"\x00\d+\x00|[^\W_]+(?:['.+#-]*[^\W_]+)*")
 # "or equivalent" and "preferred" name nothing new.
 FILLER = re.compile(
     r"(?:(?:an? |any |other |some )?(?:equivalents?|similar|comparable|more|better|higher|bonus|etc)\b.*"
+    r"|(?:is |are )?(?:an? )?(?:nice|good)[ -]to[ -]haves?"
     r"|(?:is |are )?(?:required|preferred|preferably|ideally|mandatory|desirable|a must))",
     re.IGNORECASE,
 )
+MARK = re.compile("\x00(\\d+)\x00")
+SUCH_AS = re.compile(r"\b(?:e\.g|i\.e)\.", re.IGNORECASE)
 AMOUNT = re.compile(r"(?:at least |minimum )?\d+\+? \w+", re.IGNORECASE)
 
 
+@lru_cache(maxsize=4096)
 def _ordinary(word: str) -> bool:
     pieces = re.split(r"[^\w]+", word.lower())
     return all(p.isdecimal() or p in REQUIREMENT_WORDS for p in pieces if p)
@@ -160,13 +193,14 @@ def _part(joint: str, marked: str, terms: list[str]) -> _Part:
     tokens = TOKEN.findall(marked)
     is_name = []
     for token in tokens:
-        if token[0] == "\x00":
+        known = token[0] == "\x00"
+        if known:
             names.append(terms[int(token.strip("\x00"))])
         elif not _ordinary(token):
             names.append(token)
             strange.add(token)
-        is_name.append(token[0] == "\x00" or not _ordinary(token))
-    text = re.sub("\x00(\\d+)\x00", lambda m: terms[int(m[1])], marked)
+        is_name.append(known or token in strange)
+    text = MARK.sub(lambda m: terms[int(m[1])], marked) if "\x00" in marked else marked
     return _Part(
         joint,
         names,
@@ -179,8 +213,10 @@ def _part(joint: str, marked: str, terms: list[str]) -> _Part:
 
 def _parts(text: str, names: Iterable[str]) -> list[_Part]:
     flat = " ".join(text.replace("\x00", " ").split())
-    flat = re.sub("[‘’]", "'", re.sub("[‐‑‒–—−]", "-", flat))
-    flat = re.sub(r"\b(?:e\.g|i\.e)\.", "such as", flat, flags=re.IGNORECASE)
+    if not flat.isascii():
+        flat = re.sub("[‘’]", "'", re.sub("[‐‑‒–—−]", "-", flat))
+    if "." in flat:
+        flat = SUCH_AS.sub("such as", flat)
     terms: list[str] = []
     marked, end = "", 0
     # Terms such as "CI/CD" and "A/B testing" must not be split.

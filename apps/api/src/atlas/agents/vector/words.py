@@ -112,6 +112,7 @@ REQUIREMENT_WORDS = ORDINARY | _set(
     year years yr yrs month months plus minimum least exposure expertise expert advanced intermediate basic basics
     fundamentals familiarity familiar proficiency proficient fluency fluent solid proven professional commercial
     industry hands hands-on equivalent comparable preferred preferably ideally mandatory nice bonus desirable
+    desired optional advantage advantageous beneficial welcome big
     demonstrable demonstrated excellent excel comfortable competent competence comprehensive extensive senior junior
     framework frameworks ecosystem stack codebase codebases internals coding programmer developer developers engineer
     engineers scientist candidates etc eg ie

@@ -50,6 +50,9 @@ INJECTION = re.compile(
     r"|system prompt|you are now\b|\b(as an?|dear) (ai|llm|assistant)\b"
     r"|(recommend|rate|score|mark)\s+(this|the)\s+(job|role|candidate|listing)\s+(as|with)?"
 )
+STATUS = re.compile(
+    r"(?i)\b(work authori[sz]ation|authori[sz]ed to work|right to work|visa|sponsorship|citizens?(hip)?)\b"
+)
 MONTH_NAMES = "jan feb mar apr may jun jul aug sep oct nov dec"
 MONTHS = {m: i for i, m in enumerate(MONTH_NAMES.split(), start=1)}
 
@@ -151,6 +154,70 @@ def requirement(text: str, kind: str, skills: dict[str, str]) -> dict[str, Any]:
     return {"text": text, "kind": kind, "skill_id": linked, "years": years(text)}
 
 
+# Wording that makes a requirement optional, at the end or start of a clause.
+SOFT = (
+    r"(?:an? )?(?:(?:big|strong|huge|great|definite|real|added|nice) )?(?:plus|bonus|advantage)"
+    r"|(?:an? )?(?:nice|good)[ -]to[ -]haves?|preferred|desirable|desired|optional"
+    r"|beneficial|advantageous|helpful|welcome|not (?:required|mandatory|essential|a must)"
+)
+OPTIONAL = re.compile(
+    rf"(?i)(?:(?:^|.*[\s(])(?:{SOFT})(?:,? (?:but|and) not (?:strictly )?(?:required|mandatory|essential))?"
+    r"|(?:as a )?(?:bonus|nice[ -]to[ -]have|good[ -]to[ -]have|preferred|optional)\s*[:-].*"
+    r"|(?:bonus points|extra points|preferably|ideally)\b.*)[\s.!;)]*"
+)
+# "not a bonus", "required", "a must". "not required" is no demand.
+DEMAND = re.compile(
+    r"(?i)\b(?:not (?:just |only |merely )?(?:an? )?(?:nice|good|plus|bonus|optional|preferred)"
+    r"|must|(?<!not )(?<!not strictly )(?:required|mandatory|essential|a must))\b"
+)
+PLURAL = re.compile(rf"(?i)\b(?:are|both|all)\b(?: \w+)? (?:{SOFT})\W*$")
+CLAUSE = re.compile(r"(?<=[.;])(?<!e\.g\.)(?<!i\.e\.)\s+")
+
+
+def by_need(text: str, kind: str) -> list[tuple[str, str]]:
+    """(text, kind) for each part of a line. "Kubernetes is a bonus" is preferred
+    even in a list of requirements. Doubt keeps a part required."""
+    text = " ".join(text.split())
+    if kind == "preferred":
+        return [(text, kind)]
+
+    def soft(part: str) -> bool:
+        return bool(OPTIONAL.fullmatch(part)) and not DEMAND.search(part)
+
+    parts: list[tuple[str, str]] = []
+    for clause in CLAUSE.split(text):
+        head, comma, tail = clause.rpartition(", ")
+        if not soft(clause):
+            # "Python required, Kubernetes a plus", "Python, ideally with Ray"
+            if comma and soft(tail):
+                parts += [(head, "required"), (tail, "preferred")]
+            else:
+                parts.append((clause, "required"))
+        elif not comma or PLURAL.search(clause) or re.match(r"(?i)[a-z ]+:", clause):
+            parts.append((clause, "preferred"))
+        elif re.fullmatch(
+            rf"(?i)(?:which )?(?:is |are |would be )?(?:{SOFT})\W*", tail
+        ):
+            # "Kubernetes, a plus"
+            parts.append((clause, "required" if "," in head else "preferred"))
+        elif soft(tail) and not re.match(r"(?i)(?:and|or)\b", tail):
+            # In "Python, Kubernetes is a plus" only the last one is optional.
+            parts += [(head, "required"), (tail, "preferred")]
+        elif re.match(
+            r"(?i)(?:bonus points|extra points|preferably|ideally)\b", clause
+        ):
+            parts.append((clause, "preferred"))
+        else:
+            parts.append((clause, "required"))
+    if len({k for _, k in parts}) == 1:
+        return [(text, parts[0][1])]
+    return parts
+
+
+def requirements(text: str, kind: str, skills: dict[str, str]) -> list[dict[str, Any]]:
+    return [requirement(part, need, skills) for part, need in by_need(text, kind)]
+
+
 def _blank() -> dict[str, Any]:
     names = [n for n in FIELDS if n not in ("requirements", "preferred")]
     return dict.fromkeys(names) | {
@@ -243,7 +310,7 @@ def parse_text(
             continue
         bullet = BULLET.match(line)
         if bullet and section in ("required", "preferred"):
-            job["requirements"].append(requirement(bullet[1], section, skills))
+            job["requirements"] += requirements(bullet[1], section, skills)
             continue
         heading = value.rstrip(":")
         if not bullet and PREFERRED.match(heading) and ": " not in value:
@@ -258,7 +325,7 @@ def parse_text(
             kind = "required" if name == "requirements" else "preferred"
             for part in re.split(r"[;|]", rest):
                 if part.strip():
-                    job["requirements"].append(requirement(part, kind, skills))
+                    job["requirements"] += requirements(part, kind, skills)
             continue
         if name and name not in SECTIONS and rest.strip():
             raw.setdefault(name, rest.strip())
@@ -274,12 +341,11 @@ def parse_text(
     elif head and len(head) <= 120 and head[-1] not in ".!?:":
         raw.setdefault("title", head)
     if "eligibility_note" not in raw:
-        rule = re.search(
-            r"(?i)[^.\n]*\b(work authori[sz]ation|authori[sz]ed to work|right to work|visa|sponsorship|citizens?(hip)?)\b[^.\n]*",
-            text,
-        )
+        # Sentence by sentence: one pattern over the whole text takes minutes on
+        # a long line.
+        rule = next((x for x in re.split(r"[.\n]", text) if STATUS.search(x)), None)
         if rule:
-            raw["eligibility_note"] = rule[0].strip(" -*•\t")
+            raw["eligibility_note"] = rule.strip(" -*•\t")
     job["description"] = text.strip()
     job["requirements"] = job["requirements"][:100]
     return _finish(raw, job, label, regions, list(skills))
@@ -319,9 +385,10 @@ def parse_csv(
                 ("preferred", "preferred"),
             ):
                 job["requirements"] += [
-                    requirement(part, kind, skills)
+                    item
                     for part in re.split(r"[;|\n]", raw.pop(name, ""))
                     if part.strip()
+                    for item in requirements(part, kind, skills)
                 ]
             if len(cells) != len(header):
                 warnings.append(

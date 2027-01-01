@@ -177,7 +177,7 @@ def assess(
     for one, other in (("go", "golang"), ("golang", "go")):
         if one in by_name:
             by_name.setdefault(other, by_name[one])
-    names = [s.name for s in skills]
+    names = tuple(s.name for s in skills)
     result = []
     for r in requirements:
         linked = by_id.get(r.skill_id or "")
@@ -251,18 +251,23 @@ def _skills(assessed: Sequence[Assessed]) -> Scored:
     if not assessed:
         return None, "The listing has no requirements to compare."
     known = [a for a in assessed if a.state != "unknown"]
+    many = f"{len(assessed)} requirement{'s' * (len(assessed) != 1)}"
     total, weight = sum(map(size, assessed)), sum(map(size, known))
     if weight * 2 < total:
         return (
             None,
-            f"Only {len(known)} of {len(assessed)} requirements can be judged from your skills.",
+            f"Only {len(known)} of {many} can be judged from your skills."
+            if known
+            else f"None of {many} can be judged from your skills.",
         )
     count = {
         s: sum(a.state == s for a in assessed) for s in ("evidence", "claimed", "gap")
     }
+    proven, claimed, gap = count["evidence"], count["claimed"], count["gap"]
     reason = (
-        f"{count['evidence']} of {len(assessed)} requirements have confirmed evidence, "
-        f"{count['claimed']} are only claimed, {count['gap']} are gaps."
+        f"{proven} of {many} {'has' if proven == 1 else 'have'} confirmed evidence, "
+        f"{claimed} {'is' if claimed == 1 else 'are'} only claimed, "
+        f"{gap} {'is a gap' if gap == 1 else 'are gaps'}."
     )
     return sum(size(a) * value[a.state] for a in known) / weight, reason
 
