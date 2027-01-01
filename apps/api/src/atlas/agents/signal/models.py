@@ -551,6 +551,10 @@ class MetricSnapshot(Input):
         return self
 
 
+class SavedSnapshot(MetricSnapshot):
+    id: UUID
+
+
 class MetricRows(Input):
     rows: list[MetricSnapshot] = Field(min_length=1, max_length=5000)
 
@@ -572,7 +576,7 @@ class ParsedMetrics(BaseModel):
 
 
 class SavedMetrics(BaseModel):
-    items: list[MetricSnapshot]
+    items: list[SavedSnapshot]
 
 
 class EngagementRate(BaseModel):
@@ -583,7 +587,7 @@ class EngagementRate(BaseModel):
 
 class PostResult(BaseModel):
     publication: Publication
-    latest: MetricSnapshot | None
+    latest: SavedSnapshot | None
     engagement: EngagementRate
 
 

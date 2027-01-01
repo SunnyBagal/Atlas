@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import text
@@ -22,17 +22,18 @@ from .models import (
     ExperimentPatch,
     MetricFile,
     MetricRows,
-    MetricSnapshot,
     ParsedMetrics,
     Publication,
     PublicationInput,
     SavedMetrics,
+    SavedSnapshot,
     SlotFields,
     SlotPatch,
 )
 from .store import (
     TITLE,
     exclusive,
+    get_draft,
     insert,
     load_voice,
     lock,
@@ -40,9 +41,10 @@ from .store import (
     recheck,
     revised,
     today,
+    unready,
     update,
 )
-from .writing import Format
+from .writing import Format, Part, fingerprint
 
 router = APIRouter()
 PLACES = {"x": "X", "linkedin": "LinkedIn", "other": "another site"}
@@ -126,6 +128,46 @@ async def record(body: PublicationInput, db: DB):
         f"Owner recorded a post on {PLACES[post.platform]}",
     )
     return await get_publication(db, id)
+
+
+@router.delete("/publications/{id}", status_code=204)
+async def delete_publication(id: UUID, db: DB):
+    """Removes a wrong record and its measurements. The post itself is not touched."""
+    await exclusive(db)
+    p = await one(
+        db,
+        "delete from content.publications where id=:i returning draft_id,platform,approved_sha256",
+        i=id,
+    )
+    if p["draft_id"]:
+        await _take_back(db, p["draft_id"], p["approved_sha256"])
+    await note(
+        db,
+        "deleted",
+        "publication",
+        id,
+        f"Owner deleted a wrong record of a post on {PLACES[p['platform']]}",
+    )
+
+
+async def _take_back(db, draft_id: UUID, approved: str) -> None:
+    """The draft is ready again only if everything that was approved still holds."""
+    if await first(
+        db, "select id from content.publications where draft_id=:i limit 1", i=draft_id
+    ):
+        return
+    await update(db, "drafts", draft_id, {"status": "ready"})
+    d = await get_draft(db, draft_id)
+    parts = [Part(b["text"], b["alt_text"]) for b in d["blocks"]]
+    if fingerprint(d["format"], parts) != approved:
+        await unready(db, draft_id)
+    await recheck(db, draft_id)
+    await execute(
+        db,
+        """update content.ideas i set status='drafting',version=version+1 where id=:i and status='used'
+    and not exists(select 1 from content.drafts d where d.idea_id=i.id and d.status='published')""",
+        i=d["idea_id"],
+    )
 
 
 # Calendar
@@ -280,13 +322,13 @@ async def save_metrics(body: MetricRows, db: DB):
         r
         for r in await rows(
             db,
-            f"select {SNAPSHOT} from content.metric_snapshots where publication_id=any(:ids) order by publication_id,measured_on",
+            f"select id,{SNAPSHOT} from content.metric_snapshots where publication_id=any(:ids) order by publication_id,measured_on",
             ids=ids,
         )
         if (r["publication_id"], r["measured_on"]) in keys
     ]
     if saved:
-        items = [MetricSnapshot(**r).model_dump(mode="json") for r in saved]
+        items = [SavedSnapshot(**r).model_dump(mode="json") for r in saved]
         raise HTTPException(
             409,
             {
@@ -295,17 +337,26 @@ async def save_metrics(body: MetricRows, db: DB):
                 "details": {"items": items},
             },
         )
-    names = SNAPSHOT.split(",")
+    names = ["id", *SNAPSHOT.split(",")]
+    saving = [SavedSnapshot(id=uuid4(), **r.model_dump()) for r in body.rows]
     await db.execute(
         text(
-            f"insert into content.metric_snapshots({SNAPSHOT}) values({','.join(':' + n for n in names)})"
+            f"insert into content.metric_snapshots({','.join(names)}) values({','.join(':' + n for n in names)})"
         ),
-        [r.model_dump(include=set(names)) for r in body.rows],
+        [i.model_dump() for i in saving],
     )
     await note(
         db, "imported", "metrics", ids[0], f"{len(body.rows)} measurements saved"
     )
-    return {"items": body.rows}
+    return {"items": saving}
+
+
+@router.delete("/metrics/{id}", status_code=204)
+async def delete_measurement(id: UUID, db: DB):
+    """An earlier measurement counts again. Without one the numbers are unknown."""
+    await exclusive(db)
+    await one(db, "delete from content.metric_snapshots where id=:i returning id", i=id)
+    await note(db, "deleted", "metrics", id, "Owner deleted a wrong measurement")
 
 
 @router.get("/analytics", response_model=ContentAnalytics)
@@ -329,7 +380,7 @@ async def analytics(
         s["publication_id"]: s
         for s in await rows(
             db,
-            f"select distinct on (publication_id) {SNAPSHOT} from content.metric_snapshots where publication_id=any(:ids) order by publication_id,measured_on desc",
+            f"select distinct on (publication_id) id,{SNAPSHOT} from content.metric_snapshots where publication_id=any(:ids) order by publication_id,measured_on desc",
             ids=[p["id"] for p in found],
         )
     }

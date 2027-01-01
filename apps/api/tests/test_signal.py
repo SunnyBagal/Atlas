@@ -1133,3 +1133,78 @@ async def test_demo_is_labelled_and_can_be_removed(client):
     ideas = (await ok(client.get("content/ideas")))["items"]
     assert [i["id"] for i in ideas] == [mine["id"]]
     assert (await ok(client.get("content/drafts")))["items"] == []
+
+
+async def measure(client, p, days, likes):
+    row = {
+        "publication_id": p["id"],
+        "measured_on": str(TODAY - timedelta(days=days)),
+        "impressions": 10,
+        "likes": likes,
+        "replies": 0,
+        "reposts": 0,
+        "clicks": 0,
+    }
+    return (await ok(client.post("content/metrics", json={"rows": [row]})))["items"][0]
+
+
+async def test_wrong_measurement_is_deleted(client):
+    p = await publish(client, None, days=5)
+    await measure(client, p, 3, 1)
+    wrong = await measure(client, p, 1, 9)
+
+    async def shown():
+        return (await ok(client.get("content/analytics")))["posts"][0]
+
+    assert (await shown())["latest"]["id"] == wrong["id"]
+    await ok(client.delete(f"content/metrics/{wrong['id']}"), 204)
+    old = (await shown())["latest"]
+    assert old["likes"] == 1
+    await ok(client.delete(f"content/metrics/{old['id']}"), 204)
+    # Nothing measured is unknown, not 0.
+    assert (await shown())["engagement"]["value"] is None
+    assert (await shown())["latest"] is None
+    await fails(client.delete(f"content/metrics/{wrong['id']}"), 404)
+    await measure(client, p, 1, 2)  # the day is free again
+
+
+async def test_wrong_publication_is_deleted(client):
+    idea = await add_idea(client, MARK)
+    await patch(client, "ideas", idea, privacy="ok_to_publish")
+    d = await approve(client, await by_hand(client, "Calm", idea_id=idea["id"]))
+    path, sha = f"content/drafts/{d['id']}", d["ready_sha256"]
+    first = await publish(client, d, 1, days=5)
+    second = await publish(client, d, 2, days=5)
+    await measure(client, first, 1, 1)
+    await ok(client.delete(f"content/publications/{first['id']}"), 204)
+    assert (await ok(client.get(path)))["status"] == "published"  # one record is left
+    await ok(client.delete(f"content/publications/{second['id']}"), 204)
+    d = await ok(client.get(path))
+    assert (d["status"], d["ready_sha256"]) == ("ready", sha)
+    assert (await ok(client.get(f"content/ideas/{idea['id']}")))["status"] == "drafting"
+    assert (await ok(client.get("content/analytics")))["posts"] == []
+    async with engine.connect() as db:
+        assert await rows(db, "select id from content.metric_snapshots") == []
+    await fails(client.delete(f"content/publications/{second['id']}"), 404)
+    log = (await client.get("activity")).text
+    assert "deleted a wrong record" in log and MARK not in log
+    await publish(client, d, 1)  # the same address can be recorded again
+
+
+@pytest.mark.parametrize("change", ["privacy", "limit", "text"])
+async def test_draft_is_not_ready_again_when_something_changed(client, change):
+    idea = await add_idea(client)
+    idea = await patch(client, "ideas", idea, privacy="ok_to_publish")
+    d = await approve(client, await by_hand(client, "Calm", idea_id=idea["id"]))
+    p = await publish(client, d)
+    if change == "privacy":
+        idea = await ok(client.get(f"content/ideas/{idea['id']}"))
+        await patch(client, "ideas", idea, privacy="private")
+    elif change == "limit":
+        await ok(client.put("content/voice", json={"x_limit": 2}))
+    else:
+        async with engine.begin() as db:
+            await execute(db, "update content.draft_blocks set text='Other'")
+    await ok(client.delete(f"content/publications/{p['id']}"), 204)
+    d = await ok(client.get(f"content/drafts/{d['id']}"))
+    assert (d["status"], d["ready_sha256"]) == ("editing", None)
