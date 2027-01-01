@@ -20,3 +20,4 @@
 - 2027-01-01: **Phase 3 closed.** T-208 passed: 10 of 10 e2e twice, 38 VECTOR wordings, 0 P0 to P2, 1 P3 (two-word unknown tool in an or-list gives unknown). T-209 accepted after rerunning 884 tests. Phase 4 contract v3 and briefs issued.
 - 2027-01-01: T-301 rules reviewed by the orchestrator: 191 rule tests pass, approval and export code read, no findings. T-302 accepted for safety; T-305 open.
 - Follow-up after phase 4 (P3): VECTOR, SIGNAL and FOUNDRY each have nearly the same `assist.py` (provider check, budgets, one repair). Move it to `core/assist.py` with the agent as a parameter, once T-301 and T-305 are finished. Candidate: atlas-vector.
+- P3, after phase 4: the FOUNDRY text filter still removes slash commands and web routes such as "/help" from prose (safe, slightly less useful).

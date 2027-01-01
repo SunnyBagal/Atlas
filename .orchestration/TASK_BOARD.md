@@ -13,7 +13,7 @@
 | T-301 | SIGNAL backend | P0 | atlas-helm t1b9 | phase 3 | agents/signal, 005 | tasks/T-301.md | VERIFIED | - | - |
 | T-302 | FOUNDRY backend | P0 | Codex t1b4 | phase 3 | agents/foundry, 006 | tasks/T-301.md | VERIFIED | - | - |
 | T-305 | FOUNDRY summaries, chat and model suggestions | P1 | Codex t1b4 | T-302 | agents/foundry | tasks/T-305.md | VERIFIED | - | - |
-| T-306 | FOUNDRY text filter keeps ordinary words | P2 | Codex t1b4 | T-305 | agents/foundry | tasks/T-306.md | IN_PROGRESS | - | - |
+| T-306 | FOUNDRY text filter keeps ordinary words | P2 | Codex t1b4 | T-305 | agents/foundry | tasks/T-306.md | VERIFIED | - | - |
 | T-307 | Phase 4 review and acceptance | P0 | AGY t1b5 | T-301, T-305 | tests/acceptance_phase4 | tasks/T-307.md | IN_PROGRESS | - | - |
 | T-303 | SIGNAL screens | P0 | atlas-ui t1b6 | phase 3 | apps/web | tasks/T-303.md | VERIFIED | - | - |
 | T-304 | FOUNDRY screens | P0 | atlas-curriculum t1b7 | phase 3 | features/build | tasks/T-303.md | VERIFIED | - | - |
