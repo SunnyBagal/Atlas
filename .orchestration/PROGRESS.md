@@ -18,3 +18,5 @@
 - 2026-12-31: T-204 and T-207 accepted; AGY retest of T-207 passed 20 of 20. T-206 accepted except one eligibility gap (T-206b, in progress). T-203 fixing a focus bug. Phase 3 is open.
 - 2027-01-01: resumed by the owner. T-208 and T-209 continue; phase 4 contract being written.
 - 2027-01-01: **Phase 3 closed.** T-208 passed: 10 of 10 e2e twice, 38 VECTOR wordings, 0 P0 to P2, 1 P3 (two-word unknown tool in an or-list gives unknown). T-209 accepted after rerunning 884 tests. Phase 4 contract v3 and briefs issued.
+- 2027-01-01: T-301 rules reviewed by the orchestrator: 191 rule tests pass, approval and export code read, no findings. T-302 accepted for safety; T-305 open.
+- Follow-up after phase 4 (P3): VECTOR, SIGNAL and FOUNDRY each have nearly the same `assist.py` (provider check, budgets, one repair). Move it to `core/assist.py` with the agent as a parameter, once T-301 and T-305 are finished. Candidate: atlas-vector.
