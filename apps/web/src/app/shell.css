@@ -39,6 +39,7 @@ main { flex: 1; min-height: 0; overflow: auto; outline: none; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: var(--s4); display: grid; gap: var(--s4); align-content: start; justify-items: start; } .messages > * { max-width: 100%; }
 .message.user { justify-self: end; max-width: 88%; padding: 10px 14px; border-radius: 16px 16px 5px 16px; background: var(--raised); box-shadow: var(--edge); white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: var(--s3) var(--s4) var(--s4); } .composer .check { max-width: 100%; }
+.composer-note { margin: 0 0 var(--s2); font-size: 13px; }
 .composer-box { position: relative; } .composer-box .input { padding-right: 48px; resize: none; border-radius: 13px; } .composer-box .btn { position: absolute; right: 8px; bottom: 8px; }
 .menu-row { display: grid; width: 100%; padding: 10px 12px; border-radius: 9px; } .menu-row:hover { background: var(--raised); }
 .drawer-nav { display: grid; gap: 10px; margin: 0 calc(-0.5 * var(--pad)); } .drawer-nav .rail-link { display: flex; gap: 14px; align-items: center; margin: 0; padding: 9px 13px; min-height: 44px; } .drawer-nav .rail-label { display: inline !important; font-size: 15.5px; line-height: 20px; } .drawer-nav .rail-link.active { background: var(--raised); } .drawer-nav .rail-places { margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }

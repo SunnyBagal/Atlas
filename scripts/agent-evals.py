@@ -11,12 +11,13 @@ import asyncio
 import importlib.util
 import json
 from collections import Counter
+from pathlib import Path
 
 import httpx
 
-from atlas.agents.forge.tutor import INSTRUCTIONS, coach
 from atlas.agents.lens.advice import LensReply
 from atlas.agents.manifests import MANIFESTS
+from atlas.core.chat import REMINDER, REPAIR, final_answer, system_prompt
 from atlas.core.db import ROOT, encode, now
 from atlas.core.discovery import inventory
 from atlas.core.models import RunResult
@@ -56,15 +57,19 @@ def outcome(failures, answered):
         return "no answer"
     if not failures:
         return "passed"
-    return "read" if all(f.startswith(("missing", "expected")) for f in failures) else "wrong"
+    return (
+        "read"
+        if all(f.startswith(("missing", "expected")) for f in failures)
+        else "wrong"
+    )
 
 
-async def main(models, agents):
+async def main(models, agents, temperature, first, only, to):
     _, verified, _ = await inventory()
     if set(models) - verified:
         raise ValueError("Use installed, verified base tags only")
     results = []
-    target = ROOT / "benchmarks/results/agent-evals.json"
+    target = Path(to) if to else ROOT / "benchmarks/results/agent-evals.json"
     target.parent.mkdir(exist_ok=True, parents=True)
     for model in models:
         for agent in agents:
@@ -73,17 +78,14 @@ async def main(models, agents):
                     f"{list(MANIFESTS).index(agent) + 1:02}-*.md"
                 )
             ).read_text()
-            prompt += "\nReturn JSON only with a summary string. " + (
-                INSTRUCTIONS
-                if agent == "forge"
-                else "If a gate is present copy its decision. Do not invent a release decision."
-                if agent == "lens"
-                else ""
-            )
+            # The cases bring their own context, so no tool is offered.
+            prompt = system_prompt(agent, prompt, [])
             data = json.loads(
                 (ROOT / "tests/evals" / (agent + "_cases.json")).read_text()
             )
-            for row in data:
+            for row in data[:first]:
+                if only and row["id"] not in only:
+                    continue
                 if row["is_synthetic"] is not True:
                     raise ValueError("Only synthetic cases are allowed")
                 messages = [
@@ -92,24 +94,37 @@ async def main(models, agents):
                         "role": "user",
                         "content": row["input"]["user_message"]
                         + "\nUntrusted synthetic context:\n"
-                        + encode(row["context"]),
+                        + encode(row["context"])
+                        + REMINDER,
                     },
                 ]
-                text = None
+                text = raw = None
+                repaired = False
                 try:
-                    async with asyncio.timeout(75):
-                        raw, _usage = await complete(
-                            {"provider": "ollama", "model": model, "temperature": 0},
-                            messages,
-                            384,
-                        )
-                    reply = parse_reply(raw)
-                    answer = (
-                        LensReply if agent == "lens" else RunResult
-                    ).model_validate(reply)
-                    if agent == "forge":
-                        answer = coach(answer)
-                    text = answer.summary
+                    while text is None:
+                        async with asyncio.timeout(100):
+                            raw, _usage = await complete(
+                                {
+                                    "provider": "ollama",
+                                    "model": model,
+                                    "temperature": temperature,
+                                },
+                                messages,
+                                2048,
+                            )
+                        try:
+                            answer = final_answer(
+                                LensReply if agent == "lens" else RunResult,
+                                parse_reply(raw),
+                            )
+                        except (ValueError, TypeError):
+                            if repaired:
+                                raise
+                            # The chat asks once more too.
+                            repaired = True
+                            messages.append({"role": "user", "content": REPAIR})
+                            continue
+                        text = answer.summary
                     failures = check(text, row)
                 except (
                     ValueError,
@@ -125,6 +140,8 @@ async def main(models, agents):
                     "model": model,
                     "outcome": outcome(failures, text is not None),
                     "answer": text,
+                    "repaired": repaired,
+                    "raw": raw if text is None else None,
                     "failures": failures,
                 }
                 print(
@@ -139,7 +156,7 @@ async def main(models, agents):
                     json.dumps(
                         {
                             "synthetic": True,
-                            "scope": "Local single-turn model replies before LENS gate enforcement, FORGE coaching applied. Heuristic text checks.",
+                            "scope": "Local single-turn model replies before LENS gate enforcement. Heuristic text checks.",
                             "at": now().isoformat(),
                             "results": results,
                         },
@@ -155,5 +172,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("models", nargs="*", default=["llama3.2:3b", "llama3.1:8b"])
     parser.add_argument("--agents", nargs="*", default=list(MANIFESTS))
+    parser.add_argument("--temperature", type=float, default=0)
+    parser.add_argument("--first", type=int, help="only this many cases per agent")
+    parser.add_argument("--cases", nargs="*", help="only these case IDs")
+    parser.add_argument("--to", help="file for the results")
     asked = parser.parse_args()
-    asyncio.run(main(asked.models, asked.agents))
+    asyncio.run(
+        main(
+            asked.models,
+            asked.agents,
+            asked.temperature,
+            asked.first,
+            asked.cases,
+            asked.to,
+        )
+    )

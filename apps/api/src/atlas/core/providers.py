@@ -44,7 +44,8 @@ async def complete(profile, messages, max_tokens):
     payload: dict = {"model": profile["model"], "messages": messages, "stream": False}
     if provider == "ollama":
         url += "/api/chat"
-        options = {"num_predict": max_tokens}
+        # Ollama's own default is 4096 tokens. It drops the start of a longer text, and there the rules are.
+        options = {"num_predict": max_tokens, "num_ctx": 8192}
         if profile.get("temperature") is not None:
             options["temperature"] = profile["temperature"]
         payload.update(format="json", options=options)

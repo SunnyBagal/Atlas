@@ -1,13 +1,16 @@
 import json
+import re
 
 import httpx
 import pytest
 
 from atlas.agents.forge.curriculum import key
+from atlas.agents.manifests import MANIFESTS
 from atlas.core import chat, providers
-from atlas.core.db import engine, execute, one
+from atlas.core.chat import PAGES, final_answer, system_prompt
+from atlas.core.db import ROOT, encode, engine, execute, one
 from atlas.core.jobs import claim
-from atlas.core.models import Usage
+from atlas.core.models import RunResult, Usage
 from atlas.worker import process
 
 
@@ -270,3 +273,42 @@ async def test_plugin_tools_stay_in_scope(client, monkeypatch, name, allowed):
     assert run["status"] == ("succeeded" if allowed else "failed")
     assert calls == ([None] if allowed else [])
     assert ("Synthetic note" in seen[-1]) == allowed
+
+
+def test_chat_rules_come_after_the_role_and_name_the_other_agents():
+    tools = [{"name": "read_tasks", "description": "List tasks."}]
+    text = system_prompt("helm", "ROLE", tools)
+    assert (
+        text.index("ROLE")
+        < text.index("The server computes")
+        < text.index("# This chat")
+    )
+    assert (
+        "nothing was changed" in text
+        and "VECTOR:" in text
+        and "HELM (this page):" in text
+    )
+    # The tools stand next to the sentence that announces them.
+    assert text.split("Available tools: ")[1] == encode(tools)
+    assert "Available tools" not in system_prompt("forge", "ROLE", [])
+    assert '"decision"' in system_prompt("lens", "ROLE", [])
+
+
+def test_an_extra_field_does_not_lose_the_answer():
+    reply = {"summary": "Two tasks fit.", "top_outcomes": [{"title": "x"}], "date": "1"}
+    assert final_answer(RunResult, reply).summary == "Two tasks fit."
+    for bad in ({}, {"summary": ""}, {"summary": ["a"]}, {"answer": "x"}):
+        with pytest.raises(ValueError):
+            final_answer(RunResult, bad)
+
+
+def test_the_built_in_roles_name_no_tools_in_the_chat():
+    made_up = r"\b(?:create|propose|update|record|read|run|import|request|save|inspect|link|export|compute|validate|draft|replay|diff|enqueue|summarize|submit|schedule)_[a-z_]+"
+    for n, slug in enumerate(MANIFESTS, 1):
+        role = next((ROOT / "Atlas_build/runtime").glob(f"{n:02}-*.md")).read_text()
+        text = system_prompt(slug, role, [])
+        assert re.findall(made_up, text) == [], slug
+        assert any(line not in text for line in role.splitlines()), slug
+        assert set(PAGES) == set(MANIFESTS)
+        # Most of the role is still there.
+        assert sum(line in text for line in role.splitlines()) >= 3

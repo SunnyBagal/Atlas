@@ -2,7 +2,7 @@
 
 A local-first personal AI workspace for one person. Nine specialist agents share one web app, one FastAPI API, one background worker, and one PostgreSQL database. Your data stays on this computer unless you choose otherwise.
 
-**Status: in development.** All nine agents are **IMPLEMENTED** and **TESTED** against automated backend and web suites, and **VERIFIED** end-to-end on the local API with the `mock` provider. Writing quality with real language models is **not measured** (see [docs/LIMITS.md](docs/LIMITS.md)).
+**Status: in development.** All nine agents are **IMPLEMENTED** and **TESTED** against automated backend and web suites, and **VERIFIED** end-to-end on the local API with the `mock` provider. Answers of a small local model were read once and often need checking (see [docs/LIMITS.md](docs/LIMITS.md)).
 
 | Agent | Purpose | Status |
 |---|---|---|
@@ -139,7 +139,7 @@ End-to-end Playwright browser tests live in `tests/e2e/` (see [docs/testing/E2E_
 
 ## Known limits
 See [docs/LIMITS.md](docs/LIMITS.md) for the full list. Key points:
-- Writing quality with real models is not measured; hosted providers and live arXiv search are untested against the real external services.
+- Answers of a small local model (`llama3.1:8b`) need checking, larger models are not measured; hosted providers and live arXiv search are untested against the real external services.
 - Old conversations are hidden by `retention_days`, not deleted from PostgreSQL or backups.
 - Backups are CLI-only and have no screen or schedule in Settings.
 - The macOS `sandbox-exec` isolation is for your own code and PDFs; it is not proven safe against a determined attacker and does not exist on Linux or in Docker.

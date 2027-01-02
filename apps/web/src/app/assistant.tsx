@@ -77,6 +77,7 @@ function Assistant({ agent }: { agent: AgentSlug }) {
       <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <InlineError error={send.error} />
         {subject ? <label className="check muted"><input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /><span className="clip">Include {subject.label}</span></label> : null}
+        <p className="muted composer-note">Answers here change nothing in your work, even if they say so.</p>
         <div className="composer-box">
           <textarea className="input" rows={3} aria-label={`Message to ${agentName(agent)}`} placeholder="Ask a question" value={draft} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
